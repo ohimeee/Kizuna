@@ -178,8 +178,10 @@ impl PageOps for Page {
     }
     fn run(&self, js: &str) -> Result<serde_json::Value> {
         // WKWebView hands back plain values; stringify in the page so this matches WebView2's
-        // JSON results.
-        let raw = self.plugin().eval(&format!("JSON.stringify(({js}))")).map_err(|e| anyhow!(e))?;
+        // JSON results. `eval` (not `(js)`) because some scripts are statement lists
+        // ("window.__kzOld = true; true"), like WebView2's ExecuteScript accepts.
+        let wrapped = format!("JSON.stringify(eval({}))", serde_json::to_string(js)?);
+        let raw = self.plugin().eval(&wrapped).map_err(|e| anyhow!(e))?;
         Ok(raw.and_then(|r| serde_json::from_str(&r).ok()).unwrap_or(serde_json::Value::Null))
     }
     fn reveal(&self) {
