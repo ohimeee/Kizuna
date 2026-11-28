@@ -21,6 +21,10 @@ concurrency:
 jobs:
   build:
     runs-on: macos-latest
+    env:
+      # Release builds (LTO, slow) only for version tags; everyday pushes build debug, which is
+      # still a working IPA for testing.
+      PROFILE_FLAG: ${{ startsWith(github.ref, 'refs/tags/v') && ' ' || '--debug' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -50,14 +54,14 @@ jobs:
       # --no-sign leaves signing to SideStore. It also runs beforeBuildCommand (the frontend).
       - name: Build for device (unsigned IPA)
         run: |
-          npx tauri ios build --no-sign --ci
+          npx tauri ios build --no-sign --ci $PROFILE_FLAG
           IPA=$(find src-tauri/gen/apple -name '*.ipa' | head -1)
           echo "Built: $IPA"
           mkdir -p out && cp "$IPA" out/Kizuna.ipa
 
       - name: Build for Simulator
         run: |
-          npx tauri ios build --no-sign --ci --target aarch64-sim
+          npx tauri ios build --no-sign --ci --target aarch64-sim $PROFILE_FLAG
           APP=$(find src-tauri/gen/apple -path '*arm64-sim*' -name '*.app' -type d -prune | head -1)
           [ -n "$APP" ] || APP=$(find src-tauri/gen/apple -name '*.app' -type d -prune | grep -i sim | head -1)
           echo "Built: $APP"

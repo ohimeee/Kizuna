@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isMobile } from "$lib/platform";
   import { onMount } from "svelte";
   import { api } from "$lib/api";
   import Icon from "$lib/components/Icon.svelte";
@@ -31,8 +32,10 @@
   <header class="top-bar">
     <a class="icon-btn" href="/more" title="Back"><Icon name="arrow_back" /></a>
     <h1>Download queue</h1>
-    {#if size !== null}<span class="body-small muted">{fmtSize(size)} on disk</span>{/if}
-    <button class="icon-btn" title="Open downloads folder" onclick={() => downloadLocation.openFolder()}><Icon name="folder" /></button>
+    {#if size !== null}<span class="body-small muted size">{fmtSize(size)}{isMobile ? "" : " on disk"}</span>{/if}
+    {#if !isMobile}
+      <button class="icon-btn" title="Open downloads folder" onclick={() => downloadLocation.openFolder()}><Icon name="folder" /></button>
+    {/if}
     <button class="icon-btn" title={downloads.paused ? "Resume" : "Pause"} disabled={!downloads.count} onclick={togglePause}>
       <Icon name={downloads.paused ? "play_arrow" : "schedule"} />
     </button>
@@ -69,6 +72,7 @@
 </div>
 
 <style>
+  .size { white-space: nowrap; }
   ul { list-style: none; margin: 0; padding: 8px 16px; }
   li { display: flex; align-items: center; gap: 16px; padding: 8px 12px; border-radius: var(--radius-m); color: var(--on-surface-variant); }
   li.active { background: var(--secondary-container); color: var(--on-secondary-container); }
