@@ -25,6 +25,20 @@ struct Report {
     attempts: Vec<Attempt>,
     seconds: f64,
     error: Option<String>,
+    /// The JS manga chain (MangaDex): popular → chapters → pages → one page image.
+    manga: Option<MangaAttempt>,
+}
+
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct MangaAttempt {
+    ok: bool,
+    source: String,
+    title: Option<String>,
+    chapters: usize,
+    pages: usize,
+    image_bytes: u64,
+    error: Option<String>,
 }
 
 #[derive(Serialize, Default)]
@@ -52,6 +66,11 @@ pub fn start(state: Arc<AppState>, out: PathBuf) {
         if let Err(e) = run(&state, &mut report) {
             report.error = Some(format!("{e:#}"));
         }
+        let mut manga = MangaAttempt::default();
+        if let Err(e) = try_manga(&state, &out, &mut manga) {
+            manga.error = Some(format!("{e:#}"));
+        }
+        report.manga = Some(manga);
         report.seconds = started.elapsed().as_secs_f64();
         let text = serde_json::to_string_pretty(&report).unwrap_or_default();
         let _ = std::fs::write(&out, &text);
@@ -97,5 +116,36 @@ fn try_source(state: &AppState, entry: &plugins::IndexEntry, a: &mut Attempt) ->
     let text = plugins::content(&path, &chapter.url).context("chapter text")?;
     a.chapter_chars = text.chars().count();
     anyhow::ensure!(a.chapter_chars > 200, "chapter text is suspiciously short ({} chars)", a.chapter_chars);
+    Ok(())
+}
+
+fn try_manga(state: &AppState, out: &std::path::Path, m: &mut MangaAttempt) -> Result<()> {
+    let index = plugins::fetch_index(plugins::MANGA_INDEX_URL).context("manga index")?;
+    let entry = index.first().context("manga index is empty")?;
+    m.source = entry.name.clone();
+    let info = state.plugins.install(entry).context("install")?;
+    anyhow::ensure!(info.kind == "manga", "{} isn't a manga plugin", info.name);
+    let path = state.plugins.path_for(&info.id)?;
+    let page = plugins::popular(&path, 1).context("popular")?;
+    // Licensed titles can have no chapters hosted on the site: take the first that has some.
+    let (novel, list) = page
+        .novels
+        .iter()
+        .take(8)
+        .find_map(|n| plugins::chapters(&path, &n.url).ok().filter(|c| !c.is_empty()).map(|c| (n, c)))
+        .context("no title with chapters")?;
+    m.title = Some(novel.title.clone());
+    m.chapters = list.len();
+    let id = state.db.upsert_listed(&info.id, &novel.url, &novel.title, novel.cover.as_deref(), "manga")?;
+    state.db.sync_chapters(id, &list)?;
+    state.db.set_favorite(id, true)?;
+    let images = plugins::pages(&path, &list[0].url).context("pages")?;
+    m.pages = images.len();
+    let first = images.first().context("chapter has no pages")?;
+    let file = out.with_file_name("smoke-page");
+    plugins::http::HTTP.download_with(&first.url, &first.headers, &file).context("page image")?;
+    m.image_bytes = std::fs::metadata(&file)?.len();
+    anyhow::ensure!(m.image_bytes > 10_000, "page image is only {} bytes", m.image_bytes);
+    m.ok = true;
     Ok(())
 }

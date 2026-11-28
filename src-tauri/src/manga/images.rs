@@ -14,8 +14,15 @@ use tauri::http::{Response, StatusCode, header};
 
 use super::ExtHost;
 
-pub fn handle(host: &ExtHost, cache_dir: &Path, downloads: &crate::downloads::Downloads, db: &crate::db::Db, uri: &str) -> Response<Vec<u8>> {
-    match serve(host, cache_dir, downloads, db, uri) {
+pub fn handle(
+    host: &ExtHost,
+    plugins: &crate::plugins::PluginStore,
+    cache_dir: &Path,
+    downloads: &crate::downloads::Downloads,
+    db: &crate::db::Db,
+    uri: &str,
+) -> Response<Vec<u8>> {
+    match serve(host, plugins, cache_dir, downloads, db, uri) {
         Ok((bytes, mime)) => Response::builder()
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, mime)
@@ -32,7 +39,14 @@ pub fn handle(host: &ExtHost, cache_dir: &Path, downloads: &crate::downloads::Do
     }
 }
 
-fn serve(host: &ExtHost, cache_dir: &Path, downloads: &crate::downloads::Downloads, db: &crate::db::Db, uri: &str) -> Result<(Vec<u8>, &'static str)> {
+fn serve(
+    host: &ExtHost,
+    plugins: &crate::plugins::PluginStore,
+    cache_dir: &Path,
+    downloads: &crate::downloads::Downloads,
+    db: &crate::db::Db,
+    uri: &str,
+) -> Result<(Vec<u8>, &'static str)> {
     let parsed = url::Url::parse(uri).with_context(|| format!("bad image url {uri}"))?;
     // A downloaded page: `?l=<chapter id>/<file>`, only ever a page of a downloaded chapter.
     if let Some((_, l)) = parsed.query_pairs().find(|(k, _)| k == "l") {
@@ -60,6 +74,17 @@ fn serve(host: &ExtHost, cache_dir: &Path, downloads: &crate::downloads::Downloa
     };
     let path: PathBuf = cache_dir.join(format!("{:x}", md5::compute(key.as_bytes())));
 
+    if !path.is_file() && let Ok(plugin) = plugins.path_for(&source) {
+        // A JS manga plugin: page URLs are already image URLs; send the site as Referer, which
+        // image hosts commonly require.
+        let url = image.clone().or_else(|| page.clone()).ok_or_else(|| anyhow!("missing image url"))?;
+        let mut headers = std::collections::HashMap::new();
+        if let Ok(info) = crate::plugins::load_info(&plugin) {
+            headers.insert("Referer".to_string(), format!("{}/", info.base_url.trim_end_matches('/')));
+        }
+        std::fs::create_dir_all(cache_dir)?;
+        crate::plugins::http::HTTP.download_with(&url, &headers, &path)?;
+    }
     if !path.is_file() {
         let url = match (image, page) {
             (Some(u), _) => u,

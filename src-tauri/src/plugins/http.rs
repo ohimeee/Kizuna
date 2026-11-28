@@ -92,6 +92,24 @@ impl HttpClient {
         Ok(())
     }
 
+    /// Downloads an image for a JS manga source, with the plugin's headers (e.g. Referer).
+    pub fn download_with(&self, url: &str, headers: &HashMap<String, String>, out: &std::path::Path) -> Result<()> {
+        let mut map = HeaderMap::new();
+        for (k, v) in headers {
+            if let (Ok(k), Ok(v)) = (HeaderName::from_bytes(k.as_bytes()), HeaderValue::from_str(v)) {
+                map.insert(k, v);
+            }
+        }
+        let mut response = self.client.get(url).headers(map).send().map_err(friendly_error)?;
+        anyhow::ensure!(response.status().is_success(), "HTTP {} for {url}", response.status().as_u16());
+        let tmp = out.with_extension("part");
+        let mut file = std::fs::File::create(&tmp)?;
+        response.copy_to(&mut file)?;
+        drop(file);
+        std::fs::rename(&tmp, out)?;
+        Ok(())
+    }
+
     /// Value of cookie `name` that would be sent to `url`, or "" (matches Android's contract).
     pub fn get_cookie(&self, url: &str, name: &str) -> String {
         let Ok(parsed) = Url::parse(url) else { return String::new() };
