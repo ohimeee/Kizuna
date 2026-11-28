@@ -157,6 +157,10 @@ fn request_in(
 }
 
 fn window(app: &AppHandle) -> Result<WebviewWindow> {
+    // iOS gets its own WKWebView plugin for this (todo Phase 5); a second window isn't the way there.
+    #[cfg(mobile)]
+    bail!("sites behind Cloudflare don't work on iOS yet");
+    #[allow(unreachable_code)]
     if let Some(w) = app.get_webview_window(LABEL) {
         return Ok(w);
     }
@@ -191,6 +195,7 @@ fn open(w: &WebviewWindow, url: &str) -> Result<()> {
                 if !shown && (s.interactive || since.elapsed() >= SHOW_AFTER) {
                     shown = true;
                     let _ = w.show();
+                    #[cfg(desktop)]
                     let _ = w.unminimize();
                     let _ = w.set_focus();
                 }
