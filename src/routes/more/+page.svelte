@@ -16,9 +16,18 @@
   import { renderReleaseNotes } from "$lib/releaseNotes";
   import FeedbackDialog from "$lib/components/FeedbackDialog.svelte";
 
-  const REPO = "https://github.com/ohimeee/Kizuna-Desktop";
+  // Release notes, issues and links: the iOS build lives in its own repo.
+  const REPO_NAME = isMobile ? "ohimeee/Kizuna-iOS" : "ohimeee/Kizuna-Desktop";
+  const REPO = `https://github.com/${REPO_NAME}`;
   const ANDROID = "https://github.com/ohimeee/Kizuna";
   const KOFI = "https://ko-fi.com/kizunaorg";
+
+  /** "iOS 18.2" / "iPadOS 18.2" from the user agent ("CPU iPhone OS 18_2 like Mac OS X"). */
+  function iosVersion() {
+    const m = navigator.userAgent.match(/OS (\d+)_(\d+)(?:_(\d+))? like Mac OS X/);
+    const os = /iPad|Macintosh/.test(navigator.userAgent) ? "iPadOS" : "iOS";
+    return m ? `${os} ${m[1]}.${m[2]}${m[3] ? `.${m[3]}` : ""}` : os;
+  }
 
   /** "Windows 11 (build 26300)": Windows 11 still reports NT 10.0, so ask for the platform version. */
   async function windowsVersion(): Promise<string> {
@@ -35,7 +44,7 @@
   let feedbackKind = $state<"bug" | "idea">("bug");
   let env = $state("");
   async function openIssue(kind: "bug" | "idea") {
-    env = `Kizuna Desktop ${version} · ${await windowsVersion()}`;
+    env = isMobile ? `Kizuna for iOS ${version} · ${iosVersion()}` : `Kizuna Desktop ${version} · ${await windowsVersion()}`;
     feedbackKind = kind;
     feedbackOpen = true;
   }
@@ -48,7 +57,7 @@
     if (whatsNew && "html" in whatsNew) return;
     whatsNew = null;
     try {
-      const r = await fetch(`https://api.github.com/repos/ohimeee/Kizuna-Desktop/releases/tags/v${version}`);
+      const r = await fetch(`https://api.github.com/repos/${REPO_NAME}/releases/tags/v${version}`);
       if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
       const body = ((await r.json()) as { body?: string }).body ?? "";
       whatsNew = { html: renderReleaseNotes(body) || "<p>No notes for this version.</p>" };
@@ -196,7 +205,7 @@
         <h2 class="label-large">Help & support</h2>
         <button class="row link btn-row" onclick={() => openIssue("bug")}>
           <Icon name="bug_report" />
-          <span class="two-line"><span>Report a problem</span><span class="body-small muted">Tell us what went wrong; your app and Windows version are added for you</span></span>
+          <span class="two-line"><span>Report a problem</span><span class="body-small muted">Tell us what went wrong; your app and {isMobile ? "iOS" : "Windows"} version are added for you</span></span>
         </button>
         <button class="row link btn-row" onclick={() => openIssue("idea")}>
           <Icon name="lightbulb" />
