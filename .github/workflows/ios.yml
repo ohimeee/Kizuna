@@ -41,36 +41,22 @@ jobs:
       - name: Generate the Xcode project
         run: npx tauri ios init --ci
 
-      - name: Build the frontend
-        run: npm run build
-
-      - name: Find project and scheme
-        id: xc
+      # `tauri ios build` must drive Xcode itself (its Rust build phase talks back to the CLI).
+      # --no-sign leaves signing to SideStore. It also runs beforeBuildCommand (the frontend).
+      - name: Build for device (unsigned IPA)
         run: |
-          PROJ=$(ls -d src-tauri/gen/apple/*.xcodeproj | head -1)
-          SCHEME=$(xcodebuild -list -json -project "$PROJ" | python3 -c 'import json,sys; s=json.load(sys.stdin)["project"]["schemes"]; print(next((x for x in s if x.endswith("_iOS")), s[0]))')
-          echo "proj=$PROJ" >> "$GITHUB_OUTPUT"
-          echo "scheme=$SCHEME" >> "$GITHUB_OUTPUT"
-          echo "Project: $PROJ  Scheme: $SCHEME"
-
-      - name: Build for device (unsigned)
-        run: |
-          xcodebuild -project "${{ steps.xc.outputs.proj }}" -scheme "${{ steps.xc.outputs.scheme }}" \
-            -configuration release -sdk iphoneos -destination 'generic/platform=iOS' \
-            -derivedDataPath build/device ARCHS=arm64 \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
-          APP=$(find build/device/Build/Products -maxdepth 2 -name '*.app' -type d | head -1)
-          mkdir -p out/Payload && cp -R "$APP" out/Payload/
-          (cd out && zip -qry Kizuna.ipa Payload && rm -rf Payload)
+          npx tauri ios build --no-sign --ci
+          IPA=$(find src-tauri/gen/apple -name '*.ipa' | head -1)
+          echo "Built: $IPA"
+          mkdir -p out && cp "$IPA" out/Kizuna.ipa
 
       - name: Build for Simulator
         run: |
-          xcodebuild -project "${{ steps.xc.outputs.proj }}" -scheme "${{ steps.xc.outputs.scheme }}" \
-            -configuration release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build/sim ARCHS=arm64 \
-            CODE_SIGNING_ALLOWED=NO build
-          APP=$(find build/sim/Build/Products -maxdepth 2 -name '*.app' -type d | head -1)
-          echo "SIM_APP=$APP" >> "$GITHUB_ENV"
+          npx tauri ios build --no-sign --ci --target aarch64-sim
+          APP=$(find src-tauri/gen/apple -path '*arm64-sim*' -name '*.app' -type d -prune | head -1)
+          [ -n "$APP" ] || APP=$(find src-tauri/gen/apple -name '*.app' -type d -prune | grep -i sim | head -1)
+          echo "Built: $APP"
+          echo "SIM_APP=$PWD/$APP" >> "$GITHUB_ENV"
           (cd "$(dirname "$APP")" && zip -qry "$GITHUB_WORKSPACE/out/Kizuna-sim.zip" "$(basename "$APP")")
 
       - name: Smoke test in the Simulator
