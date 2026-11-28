@@ -304,7 +304,9 @@ fn open(w: &Page, url: &str) -> Result<()> {
     let mut shown = false;
     let mut challenged_at: Option<Instant> = None;
     let result = loop {
-        let limit = if shown { SOLVE_TIMEOUT } else { LOAD_TIMEOUT };
+        // The CI self-test has nobody to solve a check: give up quickly there.
+        let solve = if std::env::var_os("KIZUNA_SMOKE").is_some() { Duration::from_secs(20) } else { SOLVE_TIMEOUT };
+        let limit = if shown { solve } else { LOAD_TIMEOUT };
         if started.elapsed() > limit {
             break Err(if shown {
                 anyhow!("the Cloudflare check wasn't completed")
