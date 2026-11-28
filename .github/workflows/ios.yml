@@ -84,14 +84,31 @@ jobs:
           echo "Installing $SIM_APP"
           xcrun simctl install "$UDID" "$SIM_APP"
           BUNDLE=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$SIM_APP/Info.plist")
-          echo "Launching $BUNDLE"
-          xcrun simctl launch "$UDID" "$BUNDLE"
+          echo "Launching $BUNDLE with the self-test (src-tauri/src/smoke.rs)"
+          SIMCTL_CHILD_KIZUNA_SMOKE=1 xcrun simctl launch "$UDID" "$BUNDLE"
           mkdir -p out/screens
-          for t in 5 15 30; do
-            sleep $t
-            xcrun simctl io "$UDID" screenshot "out/screens/after-${t}s.png"
+          sleep 8
+          xcrun simctl io "$UDID" screenshot out/screens/after-launch.png
+          DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
+          REPORT=""
+          for i in $(seq 1 60); do
+            REPORT=$(find "$DATA" -name smoke.json 2>/dev/null | head -1)
+            [ -n "$REPORT" ] && break
+            sleep 3
           done
-          xcrun simctl spawn "$UDID" log show --last 2m --predicate "process CONTAINS 'kizuna' OR process CONTAINS 'Kizuna'" > out/screens/app-log.txt || true
+          if [ -n "$REPORT" ]; then
+            cp "$REPORT" out/screens/smoke.json
+            echo "---- smoke report ----"; cat "$REPORT"; echo
+          else
+            echo "::warning::no smoke report after 3 minutes"
+          fi
+          # The self-test favorites the novel it read: relaunch so the library shows it.
+          xcrun simctl terminate "$UDID" "$BUNDLE" || true
+          xcrun simctl launch "$UDID" "$BUNDLE"
+          sleep 10
+          xcrun simctl io "$UDID" screenshot out/screens/library.png
+          xcrun simctl spawn "$UDID" log show --last 5m --predicate "process CONTAINS 'kizuna' OR process CONTAINS 'Kizuna'" > out/screens/app-log.txt || true
+          grep -q '"ok": true' out/screens/smoke.json 2>/dev/null || { echo "::error::the iOS self-test did not read a chapter (see smoke.json)"; exit 1; }
 
       - name: Upload the generated Xcode project
         if: always()

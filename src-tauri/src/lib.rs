@@ -5,6 +5,7 @@ pub mod db;
 pub mod downloads;
 pub mod manga;
 pub mod plugins;
+mod smoke;
 
 use std::sync::Arc;
 
@@ -56,7 +57,7 @@ pub fn run() {
             downloads.migrate_numeric(&db);
             let engine_dir = data_dir.join("manga-engine");
             let manga = manga::ExtHost::new(manga::EnginePaths::resolve(&engine_dir, data_dir.join("manga")));
-            app.manage(Arc::new(AppState {
+            let state = Arc::new(AppState {
                 db,
                 plugins,
                 downloads,
@@ -64,7 +65,12 @@ pub fn run() {
                 manga_tmp: data_dir.join("manga-tmp"),
                 default_downloads,
                 image_cache: data_dir.join("image-cache"),
-            }));
+            });
+            app.manage(state.clone());
+            // CI only: the Simulator smoke test launches the app with KIZUNA_SMOKE set.
+            if smoke::enabled() {
+                smoke::start(state, data_dir.join("smoke.json"));
+            }
             downloads::Downloads::start(app.handle().clone());
             // The UI shows the (initially hidden) window once its splash is painted. Safety
             // net in case the frontend fails to load: show it anyway after a few seconds.
