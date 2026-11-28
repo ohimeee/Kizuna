@@ -118,6 +118,7 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
   downloads_location: () => ({ path: "/preview/downloads", isDefault: true }),
   now_ms: () => Date.now(),
   "plugin:window|show": () => null,
+  status_bar_set_hidden: () => null,
   "plugin:app|version": () => "0.4.3",
 };
 
