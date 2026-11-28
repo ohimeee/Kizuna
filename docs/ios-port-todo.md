@@ -45,7 +45,7 @@ Tick items as they land. Each phase ends with something testable in the CI Simul
 - [x] Respect Reduce Motion (global rule in app.css)
 
 ## Phase 4: Platform features
-- [ ] Backup import through the iOS Files picker
+- [x] Backup import through the iOS Files picker (no `accept` filter on iOS: .tachibk has no UTType)
 - [ ] Downloads queue runs while the app is open, pauses in the background, resumes on return
 - [ ] Share sheet for novel links
 - [x] App icon set (opaque, `src-tauri/icons/ios/`)

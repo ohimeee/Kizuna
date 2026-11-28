@@ -3,6 +3,7 @@
 import { toast } from "$lib/components/Toasts.svelte";
 import { api, errorText, type BackupImportResult } from "./api";
 import { settings } from "./settings.svelte";
+import { isIOS } from "./platform";
 
 class BackupImportStore {
   importing = $state(false);
@@ -15,7 +16,9 @@ class BackupImportStore {
     if (this.importing) return;
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = ".tachibk,.proto.gz,.gz";
+    // iOS maps `accept` to known file types and greys out the rest, and .tachibk isn't one; there,
+    // allow any file (the import itself rejects anything that isn't a backup).
+    if (!isIOS) input.accept = ".tachibk,.proto.gz,.gz";
     input.onchange = () => {
       const file = input.files?.[0];
       if (file) this.run(file);
