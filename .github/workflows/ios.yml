@@ -48,7 +48,9 @@ jobs:
         run: npm ci
 
       - name: Generate the Xcode project
-        run: npx tauri ios init --ci
+        run: |
+          npx tauri ios init --ci
+          python3 scripts/patch-ios-project.py src-tauri/gen/apple
 
       # `tauri ios build` must drive Xcode itself (its Rust build phase talks back to the CLI).
       # --no-sign leaves signing to SideStore. It also runs beforeBuildCommand (the frontend).
