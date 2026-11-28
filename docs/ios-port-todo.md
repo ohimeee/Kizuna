@@ -17,10 +17,10 @@ Tick items as they land. Each phase ends with something testable in the CI Simul
 - [x] Onboarding on phones: no download-folder step or manga choice, compact stepper, stacked choices
 - [x] Manga engine off on iOS (no Java spawn; manga tab hidden or "coming soon")
 - [ ] Data dirs inside the app sandbox (database, sources, downloads, image cache)
-- [ ] Novel sources: install a plugin, browse, open a novel, read a chapter
+- [x] Novel sources on iOS: CI self-test installed NovelFire, browsed, opened Shadow Slave (3256 chapters), read a chapter (11k chars) in 52 s
 - [x] On-screen error/log view (no Safari inspector without a Mac)
 
-- [~] CI self-test: `KIZUNA_SMOKE=1` runs index → install → popular → details → chapters → text in the Simulator (`src-tauri/src/smoke.rs`)
+- [x] CI self-test: `KIZUNA_SMOKE=1` runs index → install → popular → details → chapters → text in the Simulator (`src-tauri/src/smoke.rs`)
 
 ## Phase 2: Mobile layout
 - [x] iPhone preview on Windows: `node scripts/preview-ios.mjs [--live] [page]` (fake backend, Playwright WebKit)
@@ -51,10 +51,11 @@ Tick items as they land. Each phase ends with something testable in the CI Simul
 - [ ] Downloads queue runs while the app is open, pauses in the background, resumes on return
 - [ ] Share sheet for novel links
 - [x] App icon set (opaque, `src-tauri/icons/ios/`)
-- [~] Launch screen in splash pink (`scripts/patch-ios-project.py`, run after `tauri ios init`)
+- [x] Launch screen in splash pink (`scripts/patch-ios-project.py`, run after `tauri ios init`)
 - [ ] Dark/light follows the system theme option
 
 ## Phase 5: Cloudflare sites
+- [ ] On iOS the page `fetch` for Royal Road/Webnovel fails fast with WebKit's "Load failed" (errors now include the page's href/title to find out why)
 - [~] Swift Tauri plugin `plugins/kizuna-browser`: WKWebView page doing page `fetch`; `browser.rs` talks to a `PageOps` (desktop window / iOS plugin). Written, needs CI build + a real Cloudflare site test
 - [~] Show the WKWebView as a "Verify you're human" sheet when a check needs the user (Close / swipe down ends the wait; never auto-solve or hide it)
 - [~] Cookies: the page uses the default WKWebsiteDataStore (shared with the main UI); `cookie()` reads it for Rust

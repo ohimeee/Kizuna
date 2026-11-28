@@ -366,7 +366,14 @@ fn page_fetch(w: &Page, url: &str, method: &str, body: Option<&str>, headers: &[
         if let Some(raw) = w.run(&poll)?.as_str() {
             let r: FetchResult = serde_json::from_str(raw)?;
             if let Some(e) = r.error {
-                bail!("the browser couldn't fetch {url}: {e}");
+                // Say where the page was: "Load failed" alone doesn't tell a cross-origin page
+                // from a challenge page or a navigation that cut the fetch off.
+                let at = w
+                    .run("JSON.stringify({ href: location.href, title: document.title, ready: document.readyState })")
+                    .ok()
+                    .and_then(|v| v.as_str().map(str::to_string))
+                    .unwrap_or_default();
+                bail!("the browser couldn't fetch {url}: {e} (page: {at})");
             }
             return Ok((r.status.unwrap_or(0), r.cf, r.body.unwrap_or_default()));
         }
