@@ -10,6 +10,7 @@
   import { updater } from "$lib/updater.svelte";
   import { toast } from "$lib/components/Toasts.svelte";
   import { mangaEngine } from "$lib/mangaEngine.svelte";
+  import { isMobile } from "$lib/platform";
   import Dialog from "$lib/components/Dialog.svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { renderReleaseNotes } from "$lib/releaseNotes";
@@ -65,8 +66,10 @@
   let version = $state("");
   onMount(async () => (version = await getVersion()));
   onMount(() => {
-    mangaEngine.refresh();
-    downloadLocation.refresh();
+    if (!isMobile) {
+      mangaEngine.refresh();
+      downloadLocation.refresh();
+    }
   });
 
   const mb = (bytes: number) => `${Math.round(bytes / 1048576)} MB`;
@@ -107,6 +110,8 @@
         <button class="row link btn-row" disabled={backupImport.importing} onclick={() => backupImport.pick()}>
           <Icon name="settings_backup_restore" /><span>{backupImport.importing ? "Importing…" : "Import backup from the phone app"}</span>
         </button>
+        <!-- iOS keeps downloads inside the app's own storage: no folder picker or Explorer -->
+        {#if !isMobile}
         <div class="row location">
           <Icon name="folder" />
           <div class="loc-text">
@@ -121,8 +126,10 @@
             <button class="btn tonal" disabled={downloadLocation.moving} onclick={() => downloadLocation.choose()}>{downloadLocation.moving ? "Moving…" : "Change…"}</button>
           </div>
         </div>
+        {/if}
       </section>
 
+      {#if !isMobile}
       <section>
         <h2 class="label-large">Manga</h2>
         <div class="row">
@@ -167,15 +174,19 @@
         {/if}
       </section>
 
+      {/if}
+
       <section>
         <h2 class="label-large">About</h2>
-        <div class="row"><span>Kizuna Desktop</span><span class="muted">{version}</span></div>
+        <div class="row"><span>{isMobile ? "Kizuna for iOS" : "Kizuna Desktop"}</span><span class="muted">{version}</span></div>
         <button class="row link btn-row" onclick={showWhatsNew}>
           <Icon name="article" /><span>What's new in {version}</span>
         </button>
+        {#if !isMobile}
         <button class="row link btn-row" disabled={updater.checking} onclick={checkUpdates}>
           <Icon name="update" /><span>{updater.checking ? "Checking…" : "Check for updates"}</span>
         </button>
+        {/if}
         <button class="row link btn-row" onclick={() => (onboarding.open = true)}>
           <Icon name="explore" /><span>Onboarding guide</span>
         </button>

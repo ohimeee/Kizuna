@@ -67,4 +67,28 @@
     background: var(--secondary-container);
     color: var(--on-secondary-container);
   }
+  /* Phones: bottom tab bar (Android bottom bar sizes), above the home indicator. */
+  @media (max-width: 600px) {
+    .rail {
+      flex-direction: row;
+      justify-content: space-around;
+      gap: 0;
+      width: 100%;
+      padding: 12px 0 calc(12px + env(safe-area-inset-bottom));
+    }
+    .logo {
+      display: none;
+    }
+    .item {
+      flex: 1;
+      min-height: 48px;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .item:hover .pill {
+      background: none;
+    }
+    .item.on .pill {
+      background: var(--secondary-container);
+    }
+  }
 </style>

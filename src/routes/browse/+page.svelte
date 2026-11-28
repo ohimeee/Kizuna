@@ -8,8 +8,10 @@
   import { sources } from "$lib/sources.svelte";
   import MangaBrowse from "$lib/components/MangaBrowse.svelte";
   import { page } from "$app/state";
+  import { isMobile } from "$lib/platform";
 
-  let kind = $state<"novels" | "manga">(page.url.searchParams.get("kind") === "manga" ? "manga" : "novels");
+  // Manga needs the Java engine, which mobile can't run (WASM sources come later).
+  let kind = $state<"novels" | "manga">(!isMobile && page.url.searchParams.get("kind") === "manga" ? "manga" : "novels");
 
   let tab = $state<"sources" | "extensions">("sources");
   let filter = $state("");
@@ -90,10 +92,12 @@
 <div class="screen">
   <header class="top-bar">
     <h1>Browse</h1>
+    {#if !isMobile}
     <div class="seg">
       <button class:on={kind === "novels"} onclick={() => (kind = "novels")}><Icon name="menu_book" size={18} />Novels</button>
       <button class:on={kind === "manga"} onclick={() => (kind = "manga")}><Icon name="auto_stories" size={18} />Manga</button>
     </div>
+    {/if}
     <input class="text-field search" placeholder="Search sources" bind:value={filter} />
   </header>
 

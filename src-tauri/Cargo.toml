@@ -54,6 +54,10 @@ tauri-plugin-window-state = "2.5.0"
 tauri-plugin-updater = "2.14.1"
 tauri-plugin-process = "2.4.0"
 
+# rquickjs ships no prebuilt iOS bindings, so generate them there (needs libclang, which Xcode has).
+[target.'cfg(target_os = "ios")'.dependencies]
+rquickjs = { version = "0.14.0", features = ["loader", "bindgen"] }
+
 # Real-browser fetching for Cloudflare-protected sites (src/browser.rs).
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"

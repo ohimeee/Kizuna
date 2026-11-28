@@ -4,6 +4,8 @@
   import NavRail from "$lib/components/NavRail.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import Toasts from "$lib/components/Toasts.svelte";
+  import ErrorLog from "$lib/components/ErrorLog.svelte";
+  import { isMobile } from "$lib/platform";
   import { settings } from "$lib/settings.svelte";
   import { downloads } from "$lib/downloads.svelte";
   import UpdateDialog from "$lib/components/UpdateDialog.svelte";
@@ -76,13 +78,30 @@
 <BackupImportDialog />
 <Toasts />
 <UpdateDialog />
+{#if isMobile}<ErrorLog />{/if}
 
 <style>
-  .shell { display: flex; flex-direction: column; height: 100vh; }
+  /* dvh: iOS's 100vh includes the area under the toolbar. Safe areas: notch/status bar on top
+     (bottom is handled by the tab bar). All insets are 0 on desktop. */
+  .shell {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+    padding-top: env(safe-area-inset-top);
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+    box-sizing: border-box;
+  }
   .app {
     display: flex;
     flex: 1;
     min-height: 0;
+  }
+  /* Phones: the rail becomes a bottom tab bar (NavRail.svelte), like the Android app. */
+  @media (max-width: 600px) {
+    .app { flex-direction: column-reverse; }
+    main { height: auto; flex: 1; min-height: 0; }
   }
   .incognito-bar {
     flex: none;

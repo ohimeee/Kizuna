@@ -41,6 +41,7 @@
   .dialog {
     max-width: calc(100vw - 48px);
     max-height: calc(100vh - 48px);
+    max-height: calc(100dvh - 48px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     display: flex;
     flex-direction: column;
     padding: 24px;

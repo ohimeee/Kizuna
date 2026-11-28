@@ -439,6 +439,7 @@
   .reader {
     position: relative;
     height: 100vh;
+    height: 100dvh;
     overflow: hidden;
     background: var(--page-bg);
     color: var(--page-fg);
