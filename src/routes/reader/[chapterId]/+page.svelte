@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isMobile } from "$lib/platform";
   // The novel reader. Behaviour follows the Android reader's regression log
   // (Kizuna/docs/novel-reader-ui-notes.md); desktop-specific choices are noted inline.
   import { saveProgress } from "$lib/progress";
@@ -402,7 +403,9 @@
       {#if chapter}
         <button class="icon-btn" title="Open in browser" onclick={() => chapter && openUrl(chapter.url)}><Icon name="public" /></button>
       {/if}
-      <button class="icon-btn" title="Fullscreen (F11)" onclick={() => settings.set("fullscreen", !s.fullscreen)}><Icon name={s.fullscreen ? "fullscreen_exit" : "fullscreen"} /></button>
+{#if !isMobile}
+            <button class="icon-btn" title="Fullscreen (F11)" onclick={() => settings.set("fullscreen", !s.fullscreen)}><Icon name={s.fullscreen ? "fullscreen_exit" : "fullscreen"} /></button>
+      {/if}
       <button class="icon-btn" title="Settings (S)" onclick={() => (showSettings = true)}><Icon name="tune" /></button>
     </header>
 
@@ -524,6 +527,7 @@
     z-index: 20;
     color: var(--on-surface);
     background: color-mix(in srgb, var(--surface-container) 92%, transparent);
+    -webkit-backdrop-filter: blur(6px);
     backdrop-filter: blur(6px);
   }
   .chrome.top {
@@ -545,7 +549,10 @@
     right: 0;
     display: flex;
     justify-content: space-evenly;
-    height: 64px;
+    /* content height 64px, plus the home indicator on iPhones */
+    height: calc(64px + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom);
+    box-sizing: border-box;
     align-items: center;
     animation: from-bottom 200ms var(--ease);
   }

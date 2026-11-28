@@ -246,9 +246,44 @@ kbd {
 :focus:not(:focus-visible) { outline: none; }
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
-/* Keyboard/mouse hints (keycaps, Ctrl+click) mean nothing on a touch screen. */
+/* Keep iOS from inflating text on rotation; no grey flash on tap (pressed states show instead). */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Touch screens: keyboard/mouse hints mean nothing, controls get Apple's 44 px minimum, and
+   hover tints don't stick after a tap (WebKit keeps :hover on the last tapped element). */
 @media (hover: none) and (pointer: coarse) {
   .desktop-only {
     display: none !important;
+  }
+  .icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+  .btn {
+    height: auto;
+    min-height: 44px;
+  }
+  .chip {
+    height: 36px;
+  }
+  /* Under 16 px, iOS zooms the page when a field gets focus. */
+  input,
+  textarea,
+  select,
+  .text-field {
+    font-size: 16px;
+  }
+  .icon-btn:hover {
+    background: transparent;
+  }
+  .btn:hover {
+    filter: none;
+  }
+  .btn.text:hover {
+    background: transparent;
   }
 }

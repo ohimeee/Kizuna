@@ -67,4 +67,36 @@
   }
   @keyframes fade { from { opacity: 0; } }
   @keyframes pop { from { opacity: 0; transform: scale(0.95); } }
+
+  /* Phones: a bottom sheet (full width, slides up, above the home indicator). */
+  @media (max-width: 600px) {
+    .scrim {
+      place-items: end stretch;
+    }
+    .dialog {
+      width: auto !important;
+      max-width: none;
+      max-height: calc(100dvh - 48px - env(safe-area-inset-top));
+      padding: 12px 24px calc(24px + env(safe-area-inset-bottom));
+      border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+      animation: sheet 260ms var(--ease);
+    }
+    .dialog::before {
+      content: "";
+      align-self: center;
+      width: 32px;
+      height: 4px;
+      margin-bottom: 16px;
+      border-radius: 2px;
+      background: var(--on-surface-variant);
+      opacity: 0.4;
+    }
+    .actions {
+      flex-wrap: wrap;
+    }
+  }
+  @keyframes sheet { from { transform: translateY(100%); } }
+  @media (prefers-reduced-motion: reduce) {
+    .dialog { animation: none; }
+  }
 </style>
