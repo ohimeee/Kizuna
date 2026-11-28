@@ -89,6 +89,17 @@ jobs:
           done
           xcrun simctl spawn "$UDID" log show --last 2m --predicate "process CONTAINS 'kizuna' OR process CONTAINS 'Kizuna'" > out/screens/app-log.txt || true
 
+      - name: Upload the generated Xcode project
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcode-project
+          path: |
+            src-tauri/gen/apple
+            !src-tauri/gen/apple/build
+            !src-tauri/gen/apple/Externals
+          if-no-files-found: warn
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
