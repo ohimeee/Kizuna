@@ -146,9 +146,9 @@
   .kinds { display: flex; gap: 6px; margin-right: 8px; }
   /* Phones: the kind chips get their own row under the title instead of squeezing it. */
   @media (max-width: 600px) {
-    .top-bar { flex-wrap: wrap; row-gap: 0; }
+    .top-bar { flex-wrap: wrap; row-gap: 10px; padding-bottom: 12px; }
     .top-bar h1 { flex: 1; }
-    .kinds { order: 10; flex-basis: 100%; margin: 0 0 8px; }
+    .kinds { order: 10; flex-basis: 100%; margin: 0; padding-left: 4px; }
   }
   .tabs {
     display: flex;
