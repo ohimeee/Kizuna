@@ -1,5 +1,6 @@
 <script lang="ts">
   import { isMobile } from "$lib/platform";
+  import * as haptics from "$lib/haptics";
   // The novel reader. Behaviour follows the Android reader's regression log
   // (Kizuna/docs/novel-reader-ui-notes.md); desktop-specific choices are noted inline.
   import { saveProgress } from "$lib/progress";
@@ -218,6 +219,34 @@
     pullReset = setTimeout(() => (pull = 0), 700);
   }
 
+  // Touch version (Android's pull-down-past-the-top): a drag that starts at the top of the
+  // chapter fills the same meter; iOS's own bounce is the rubber band. Only finger movement
+  // counts, so momentum from a fling can't trigger it, and reaching the end is the confirmation.
+  const TOUCH_PULL_PX = 140;
+  let touchStartY: number | null = null;
+  function onTouchStart(e: TouchEvent) {
+    touchStartY = prev && scroller && scroller.scrollTop <= 0 && e.touches.length === 1 ? e.touches[0].clientY : null;
+  }
+  function onTouchMove(e: TouchEvent) {
+    if (touchStartY === null) return;
+    const dy = e.touches[0].clientY - touchStartY;
+    if (dy <= 0) {
+      pull = 0;
+      return;
+    }
+    pull = Math.min(PULL_PREVIOUS_THRESHOLD, (dy / TOUCH_PULL_PX) * PULL_PREVIOUS_THRESHOLD);
+    if (pull >= PULL_PREVIOUS_THRESHOLD) {
+      touchStartY = null;
+      pull = 0;
+      haptics.impact("medium");
+      goChapter(prev);
+    }
+  }
+  function onTouchEnd() {
+    touchStartY = null;
+    pull = 0;
+  }
+
   // ---- seekbar ----------------------------------------------------------------------------
   function seek(e: Event) {
     showControls = true; // seeking never hides the chrome
@@ -335,10 +364,14 @@
   style:--reader-font={fontCss}
 >
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="page" bind:this={scroller} onscroll={onScroll} onwheel={onWheel} onclick={onPageClick}>
+  <div class="page" bind:this={scroller} onscroll={onScroll} onwheel={onWheel} onclick={onPageClick} ontouchstart={onTouchStart} ontouchmove={onTouchMove} ontouchend={onTouchEnd} ontouchcancel={onTouchEnd}>
     {#if pull > 0}
       <div class="pull-hint" style:opacity={Math.min(1, pull / 120)}>
-        {pull > PULL_PREVIOUS_THRESHOLD * 0.6 ? "Keep scrolling for previous chapter" : "Scroll up for previous chapter"}
+        {#if isMobile}
+          {pull > PULL_PREVIOUS_THRESHOLD * 0.6 ? "Keep pulling for previous chapter" : "Pull down for previous chapter"}
+        {:else}
+          {pull > PULL_PREVIOUS_THRESHOLD * 0.6 ? "Keep scrolling for previous chapter" : "Scroll up for previous chapter"}
+        {/if}
       </div>
     {/if}
 
