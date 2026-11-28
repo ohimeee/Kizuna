@@ -5,6 +5,9 @@
 //! talks to a real browser with its own cookies. When Cloudflare wants a human check, the window
 //! is shown so the user can solve it, then hidden again. The pass is kept in the WebView2
 //! profile, shared with the main window, so covers from that site load there too.
+//!
+//! On iOS the page is a WKWebView from the `kizuna-browser` plugin (plugins/kizuna-browser),
+//! shown as a sheet for the check. The logic below only talks to a [`PageOps`].
 
 use std::collections::HashSet;
 use std::sync::{LazyLock, Mutex, OnceLock, mpsc};
@@ -12,7 +15,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 use serde::Deserialize;
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::AppHandle;
+#[cfg(desktop)]
+use tauri::{Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use url::Url;
 
 const LABEL: &str = "browser";
@@ -103,9 +108,124 @@ const STATE_JS: &str = r#"JSON.stringify({
 /// A cookie the browser window holds for `url` (HttpOnly ones included), if the window exists.
 /// Sites fetched through the window set their cookies there, not in the plugins' own jar.
 pub fn cookie(url: &str, name: &str) -> Option<String> {
-    let w = APP.get()?.get_webview_window(LABEL)?;
-    let cookies = w.cookies_for_url(Url::parse(url).ok()?).ok()?;
-    cookies.into_iter().find(|c| c.name() == name).map(|c| c.value().to_string())
+    existing_page(APP.get()?)?.cookie_value(url, name)
+}
+
+/// What the fetching logic needs from a page: the hidden desktop window, or the iOS plugin's
+/// WKWebView.
+trait PageOps {
+    fn go(&self, url: &str) -> Result<()>;
+    /// Runs JavaScript and returns its JSON value.
+    fn run(&self, js: &str) -> Result<serde_json::Value>;
+    /// Shows the page so the user can complete a check.
+    fn reveal(&self);
+    fn conceal(&self);
+    /// The user closed the page while it was shown.
+    fn closed(&self) -> bool;
+    fn cookie_value(&self, url: &str, name: &str) -> Option<String>;
+}
+
+#[cfg(desktop)]
+type Page = WebviewWindow;
+
+#[cfg(desktop)]
+impl PageOps for WebviewWindow {
+    fn go(&self, url: &str) -> Result<()> {
+        self.navigate(url.parse().with_context(|| format!("bad url {url}"))?)?;
+        Ok(())
+    }
+    fn run(&self, js: &str) -> Result<serde_json::Value> {
+        eval(self, js)
+    }
+    fn reveal(&self) {
+        let _ = self.show();
+        let _ = self.unminimize();
+        let _ = self.set_focus();
+    }
+    fn conceal(&self) {
+        let _ = self.hide();
+    }
+    fn closed(&self) -> bool {
+        self.is_visible().is_err()
+    }
+    fn cookie_value(&self, url: &str, name: &str) -> Option<String> {
+        let cookies = self.cookies_for_url(Url::parse(url).ok()?).ok()?;
+        cookies.into_iter().find(|c| c.name() == name).map(|c| c.value().to_string())
+    }
+}
+
+#[cfg(desktop)]
+fn existing_page(app: &AppHandle) -> Option<Page> {
+    app.get_webview_window(LABEL)
+}
+
+#[cfg(target_os = "ios")]
+#[derive(Clone)]
+struct Page(AppHandle);
+
+#[cfg(target_os = "ios")]
+impl Page {
+    fn plugin(&self) -> tauri::State<'_, tauri_plugin_kizuna_browser::Browser<tauri::Wry>> {
+        use tauri::Manager;
+        self.0.state()
+    }
+}
+
+#[cfg(target_os = "ios")]
+impl PageOps for Page {
+    fn go(&self, url: &str) -> Result<()> {
+        self.plugin().navigate(url).map_err(|e| anyhow!(e))
+    }
+    fn run(&self, js: &str) -> Result<serde_json::Value> {
+        // WKWebView hands back plain values; stringify in the page so this matches WebView2's
+        // JSON results.
+        let raw = self.plugin().eval(&format!("JSON.stringify(({js}))")).map_err(|e| anyhow!(e))?;
+        Ok(raw.and_then(|r| serde_json::from_str(&r).ok()).unwrap_or(serde_json::Value::Null))
+    }
+    fn reveal(&self) {
+        let _ = self.plugin().show();
+    }
+    fn conceal(&self) {
+        let _ = self.plugin().hide();
+    }
+    fn closed(&self) -> bool {
+        self.plugin().status().is_ok_and(|s| s.closed_by_user)
+    }
+    fn cookie_value(&self, url: &str, name: &str) -> Option<String> {
+        self.plugin().cookie(url, name).ok().flatten()
+    }
+}
+
+#[cfg(target_os = "ios")]
+fn existing_page(app: &AppHandle) -> Option<Page> {
+    Some(Page(app.clone()))
+}
+
+#[cfg(target_os = "android")]
+#[derive(Clone)]
+struct Page;
+
+#[cfg(target_os = "android")]
+impl PageOps for Page {
+    fn go(&self, _url: &str) -> Result<()> {
+        bail!("browser fetching is not available on Android")
+    }
+    fn run(&self, _js: &str) -> Result<serde_json::Value> {
+        bail!("browser fetching is not available on Android")
+    }
+    fn reveal(&self) {}
+    fn conceal(&self) {}
+    fn closed(&self) -> bool {
+        true
+    }
+    fn cookie_value(&self, _url: &str, _name: &str) -> Option<String> {
+        None
+    }
+}
+
+#[cfg(target_os = "android")]
+fn existing_page(_app: &AppHandle) -> Option<Page> {
+    None
 }
 
 /// Makes a request through the browser window and returns the response body.
@@ -117,12 +237,12 @@ pub fn request(url: &str, method: &str, body: Option<&str>, headers: &[(String, 
     let w = window(app)?;
     let result = request_in(&w, &target, &origin, url, method, body, headers);
     // Whatever happened, don't leave the window up once the request is over.
-    let _ = w.hide();
+    w.conceal();
     result
 }
 
 fn request_in(
-    w: &WebviewWindow,
+    w: &Page,
     target: &Url,
     origin: &str,
     url: &str,
@@ -133,7 +253,7 @@ fn request_in(
     let w = w.clone();
 
     // Be on the site first, so the page's fetch is same-origin and carries its cookies.
-    let on_origin = |w: &WebviewWindow| state(w).is_ok_and(|s| Url::parse(&s.href).is_ok_and(|u| u.origin().ascii_serialization() == origin));
+    let on_origin = |w: &Page| state(w).is_ok_and(|s| Url::parse(&s.href).is_ok_and(|u| u.origin().ascii_serialization() == origin));
     if !on_origin(&w) {
         open(&w, &format!("{origin}/"))?;
         // Some sites send their home page elsewhere (m.webnovel.com/ redirects a desktop browser
@@ -156,11 +276,13 @@ fn request_in(
     Ok(r.2)
 }
 
-fn window(app: &AppHandle) -> Result<WebviewWindow> {
-    // iOS gets its own WKWebView plugin for this (todo Phase 5); a second window isn't the way there.
-    #[cfg(mobile)]
-    bail!("sites behind Cloudflare don't work on iOS yet");
-    #[allow(unreachable_code)]
+#[cfg(mobile)]
+fn window(app: &AppHandle) -> Result<Page> {
+    existing_page(app).context("sites behind Cloudflare are not supported here")
+}
+
+#[cfg(desktop)]
+fn window(app: &AppHandle) -> Result<Page> {
     if let Some(w) = app.get_webview_window(LABEL) {
         return Ok(w);
     }
@@ -173,9 +295,9 @@ fn window(app: &AppHandle) -> Result<WebviewWindow> {
 }
 
 /// Navigates and waits for the page, showing the window while Cloudflare checks the user.
-fn open(w: &WebviewWindow, url: &str) -> Result<()> {
-    let _ = eval(w, "window.__kzOld = true; true");
-    w.navigate(url.parse().with_context(|| format!("bad url {url}"))?)?;
+fn open(w: &Page, url: &str) -> Result<()> {
+    let _ = w.run("window.__kzOld = true; true");
+    w.go(url)?;
     let started = Instant::now();
     let mut shown = false;
     let mut challenged_at: Option<Instant> = None;
@@ -189,37 +311,37 @@ fn open(w: &WebviewWindow, url: &str) -> Result<()> {
             });
         }
         // Errors are expected mid-navigation; the user closing the window ends the wait.
+        if shown && w.closed() {
+            break Err(anyhow!("the verification window was closed"));
+        }
         match state(w) {
             Ok(s) if !s.old && s.challenge => {
                 let since = *challenged_at.get_or_insert_with(Instant::now);
                 if !shown && (s.interactive || since.elapsed() >= SHOW_AFTER) {
                     shown = true;
-                    let _ = w.show();
-                    #[cfg(desktop)]
-                    let _ = w.unminimize();
-                    let _ = w.set_focus();
+                    w.reveal();
                 }
             }
             Ok(s) if !s.old && s.ready == "complete" => break Ok(()),
             Ok(_) => {}
-            Err(_) if w.is_visible().is_err() => break Err(anyhow!("the verification window was closed")),
+            Err(_) if w.closed() => break Err(anyhow!("the verification window was closed")),
             Err(_) => {}
         }
         std::thread::sleep(Duration::from_millis(300));
     };
     if shown {
-        let _ = w.hide();
+        w.conceal();
     }
     result
 }
 
-fn state(w: &WebviewWindow) -> Result<PageState> {
-    let raw = eval(w, STATE_JS)?;
+fn state(w: &Page) -> Result<PageState> {
+    let raw = w.run(STATE_JS)?;
     Ok(serde_json::from_str(raw.as_str().context("no page state")?)?)
 }
 
 /// The page's own `fetch`: (status, cf-mitigated header, body).
-fn page_fetch(w: &WebviewWindow, url: &str, method: &str, body: Option<&str>, headers: &[(String, String)]) -> Result<(u16, Option<String>, String)> {
+fn page_fetch(w: &Page, url: &str, method: &str, body: Option<&str>, headers: &[(String, String)]) -> Result<(u16, Option<String>, String)> {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let opts = serde_json::json!({
@@ -237,11 +359,11 @@ fn page_fetch(w: &WebviewWindow, url: &str, method: &str, body: Option<&str>, he
            return true; }})()",
         url = serde_json::to_string(url)?,
     );
-    eval(w, &start)?;
+    w.run(&start)?;
     let poll = format!("(() => {{ const k = window.__kz || {{}}; const v = k[{id}]; if (v) delete k[{id}]; return v ? JSON.stringify(v) : null; }})()");
     let started = Instant::now();
     loop {
-        if let Some(raw) = eval(w, &poll)?.as_str() {
+        if let Some(raw) = w.run(&poll)?.as_str() {
             let r: FetchResult = serde_json::from_str(raw)?;
             if let Some(e) = r.error {
                 bail!("the browser couldn't fetch {url}: {e}");
@@ -284,7 +406,7 @@ fn eval(w: &WebviewWindow, js: &str) -> Result<serde_json::Value> {
     Ok(serde_json::from_str(&raw).unwrap_or(serde_json::Value::Null))
 }
 
-#[cfg(not(windows))]
+#[cfg(all(desktop, not(windows)))]
 fn eval(_w: &WebviewWindow, _js: &str) -> Result<serde_json::Value> {
     bail!("browser fetching is only implemented on Windows")
 }

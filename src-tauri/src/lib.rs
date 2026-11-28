@@ -31,6 +31,8 @@ pub fn run() {
         );
     #[cfg(mobile)]
     let builder = builder.plugin(tauri_plugin_haptics::init());
+    #[cfg(target_os = "ios")]
+    let builder = builder.plugin(tauri_plugin_kizuna_browser::init());
     builder
         .setup(|app| {
             browser::init(app.handle().clone());

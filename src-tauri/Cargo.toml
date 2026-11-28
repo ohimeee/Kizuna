@@ -61,6 +61,8 @@ tauri-plugin-haptics = "2"
 # rquickjs ships no prebuilt iOS bindings, so generate them there (needs libclang, which Xcode has).
 [target.'cfg(target_os = "ios")'.dependencies]
 rquickjs = { version = "0.14.0", features = ["loader", "bindgen"] }
+# The WKWebView page for Cloudflare-protected sites (src/browser.rs).
+tauri-plugin-kizuna-browser = { path = "plugins/kizuna-browser" }
 
 # Real-browser fetching for Cloudflare-protected sites (src/browser.rs).
 [target.'cfg(windows)'.dependencies]

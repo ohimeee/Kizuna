@@ -53,9 +53,9 @@ Tick items as they land. Each phase ends with something testable in the CI Simul
 - [ ] Dark/light follows the system theme option
 
 ## Phase 5: Cloudflare sites
-- [ ] Swift Tauri plugin: hidden WKWebView doing page `fetch` (port of `browser.rs`)
-- [ ] Show the WKWebView when a check needs the user (never auto-solve or hide it)
-- [ ] Cookies shared between the WKWebView and Rust requests
+- [~] Swift Tauri plugin `plugins/kizuna-browser`: WKWebView page doing page `fetch`; `browser.rs` talks to a `PageOps` (desktop window / iOS plugin). Written, needs CI build + a real Cloudflare site test
+- [~] Show the WKWebView as a "Verify you're human" sheet when a check needs the user (Close / swipe down ends the wait; never auto-solve or hide it)
+- [~] Cookies: the page uses the default WKWebsiteDataStore (shared with the main UI); `cookie()` reads it for Rust
 
 ## Phase 6: Manga
 - [ ] WASM interpreter (no JIT) in the Rust core

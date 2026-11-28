@@ -1,0 +1,104 @@
+//! iOS side of Kizuna's browser fetching (`src/browser.rs` in the app): a WKWebView page that
+//! loads a site, runs JavaScript in it, and is shown as a sheet when Cloudflare wants the user to
+//! complete a check. The user always solves checks themselves; nothing here automates or hides
+//! one. Only the app's Rust code calls this (no JavaScript commands).
+
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use tauri::{
+    Manager, Runtime,
+    plugin::{Builder, PluginHandle, TauriPlugin},
+};
+
+#[cfg(target_os = "ios")]
+tauri::ios_plugin_binding!(init_plugin_kizuna_browser);
+
+/// Handle to the Swift `BrowserPlugin` (managed state; `app.state::<Browser<R>>()`).
+pub struct Browser<R: Runtime>(PluginHandle<R>);
+
+#[derive(Serialize)]
+struct UrlArgs<'a> {
+    url: &'a str,
+}
+
+#[derive(Serialize)]
+struct JsArgs<'a> {
+    js: &'a str,
+}
+
+#[derive(Serialize)]
+struct CookieArgs<'a> {
+    url: &'a str,
+    name: &'a str,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct EvalResult {
+    result: Option<String>,
+}
+
+/// Whether the sheet is up, and whether the user closed it (Close or swipe down).
+#[derive(Deserialize, Default, Clone, Copy)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Status {
+    pub open: bool,
+    pub closed_by_user: bool,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct CookieResult {
+    value: Option<String>,
+}
+
+impl<R: Runtime> Browser<R> {
+    fn call<T: DeserializeOwned>(&self, cmd: &str, args: impl Serialize) -> Result<T, String> {
+        self.0.run_mobile_plugin::<T>(cmd, args).map_err(|e| e.to_string())
+    }
+
+    /// Starts loading `url` in the page (returns at once; poll the page state to wait).
+    pub fn navigate(&self, url: &str) -> Result<(), String> {
+        self.call::<serde_json::Value>("navigate", UrlArgs { url }).map(|_| ())
+    }
+
+    /// Runs `js` in the page. The script's value must be a string (callers wrap it in
+    /// `JSON.stringify`); `None` when it evaluated to undefined/null.
+    pub fn eval(&self, js: &str) -> Result<Option<String>, String> {
+        self.call::<EvalResult>("eval", JsArgs { js }).map(|r| r.result)
+    }
+
+    /// Shows the page as a sheet so the user can complete a check.
+    pub fn show(&self) -> Result<(), String> {
+        self.call::<serde_json::Value>("show", ()).map(|_| ())
+    }
+
+    /// Takes the sheet down again (the page keeps running in the background).
+    pub fn hide(&self) -> Result<(), String> {
+        self.call::<serde_json::Value>("hide", ()).map(|_| ())
+    }
+
+    pub fn status(&self) -> Result<Status, String> {
+        self.call::<Status>("status", ())
+    }
+
+    /// A cookie the page's data store holds for `url` (HttpOnly ones included).
+    pub fn cookie(&self, url: &str, name: &str) -> Result<Option<String>, String> {
+        self.call::<CookieResult>("cookie", CookieArgs { url, name }).map(|r| r.value)
+    }
+}
+
+/// Registers the plugin. On iOS it manages a [`Browser`]; elsewhere it does nothing.
+pub fn init<R: Runtime>() -> TauriPlugin<R> {
+    Builder::new("kizuna-browser")
+        .setup(|app, api| {
+            #[cfg(target_os = "ios")]
+            {
+                let handle = api.register_ios_plugin(init_plugin_kizuna_browser)?;
+                app.manage(Browser(handle));
+            }
+            #[cfg(not(target_os = "ios"))]
+            let _ = (app, api);
+            Ok(())
+        })
+        .build()
+}
