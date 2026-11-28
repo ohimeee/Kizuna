@@ -6,6 +6,7 @@
   import Toasts from "$lib/components/Toasts.svelte";
   import ErrorLog from "$lib/components/ErrorLog.svelte";
   import { isMobile } from "$lib/platform";
+  import { swipeBack } from "$lib/swipeBack";
   import { settings } from "$lib/settings.svelte";
   import { downloads } from "$lib/downloads.svelte";
   import UpdateDialog from "$lib/components/UpdateDialog.svelte";
@@ -50,6 +51,10 @@
     applyTheme(settings.values.appTheme, settings.values.themeMode, settings.values.pureBlack);
   });
 
+  // Swipe back from the left edge on phones, except on the tab roots (nothing to go back to).
+  const TAB_ROOTS = ["/", "/library", "/updates", "/history", "/browse", "/more"];
+  const canSwipeBack = $derived(isMobile && !TAB_ROOTS.includes(page.url.pathname));
+
   // The reader is full-window, no rail.
   const immersive = $derived(page.url.pathname.startsWith("/reader") || page.url.pathname.startsWith("/manga-reader"));
 </script>
@@ -70,7 +75,7 @@
     {/if}
     <div class="app" class:immersive>
       {#if !immersive}<NavRail />{/if}
-      <main>{@render children()}</main>
+      <main use:swipeBack={{ enabled: canSwipeBack, onBack: () => history.back() }}>{@render children()}</main>
     </div>
   </div>
 {/if}

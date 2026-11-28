@@ -35,7 +35,7 @@ Tick items as they land. Each phase ends with something testable in the CI Simul
 - [ ] iPad layout (keeps the rail)
 
 ## Phase 3: Gestures and feel
-- [ ] Swipe-back from the left edge to go back
+- [x] Swipe-back from the left edge to go back (page follows the finger; off on tab roots)
 - [ ] Reader tap zones (prev/menu/next) and swipe between chapters
 - [ ] Momentum scrolling everywhere, no rubber-band glitches in nested scrollers
 - [ ] Haptics on key actions (favorite, download, mark read)
