@@ -48,6 +48,20 @@ const library: LibraryItem[] = titles.map((title, i) => ({
 
 const settings: Record<string, unknown> = { onboarded: true };
 
+const sources = ["Royal Road", "Scribble Hub", "Novel Updates", "Wattpad"].map((name, i) => ({
+  id: name.toLowerCase().replace(/\W+/g, ""),
+  pluginId: name.toLowerCase().replace(/\W+/g, ""),
+  name,
+  lang: "en",
+  baseUrl: "https://example.com",
+  version: "1.0." + i,
+  supportsLatest: true,
+  filters: [],
+  iconUrl: null,
+  file: `${name}.js`,
+  error: null,
+}));
+
 // Chapter ids are novelId * 1000 + n.
 const chapters = (novelId: number): Chapter[] =>
   Array.from({ length: 40 }, (_, i) => ({
@@ -93,8 +107,12 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
   categories_list: () => [],
   history_list: () => [],
   updates_list: () => [],
-  sources_installed: () => [],
+  sources_installed: () => sources,
   sources_index: () => [],
+  source_browse: () => ({
+    novels: library.map((n) => ({ id: n.id, title: n.title, url: n.url, cover: n.cover, favorite: n.id % 2 === 0 })),
+    hasNextPage: false,
+  }),
   downloads_state: () => ({ active: null, queue: [], paused: false }),
   downloads_size: () => 0,
   downloads_location: () => ({ path: "/preview/downloads", isDefault: true }),

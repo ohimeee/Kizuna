@@ -173,7 +173,7 @@
   .sep { width: 1px; background: var(--outline-variant); margin: 0 4px; }
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(var(--cover-min, 150px), 1fr));
     gap: 4px;
     padding: 8px 20px 20px;
   }

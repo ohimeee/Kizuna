@@ -27,7 +27,7 @@ Tick items as they land. Each phase ends with something testable in the CI Simul
 - [x] Safe areas (`viewport-fit=cover`, `env(safe-area-inset-*)`) for notch and home bar
 - [x] Touch targets 44 px minimum; hover-only affordances get a tap equivalent
 - [x] Hide keyboard-shortcut tables and keycaps on touch devices
-- [ ] Novel details, browse grids and library sized for phones (2-3 columns)
+- [x] Library and browse grids: 3 columns on phones (2 on SE); source rows like Android (row = Popular, "Latest" button)
 - [x] Settings (More) adapted: hide download location, updater, desktop-only options
 - [ ] Reader fullscreen = hide status bar, not window fullscreen (button hidden on iOS for now; needs a native status-bar call)
 - [x] Reader bars blur on older WebKit (`-webkit-backdrop-filter`) and clear the home indicator

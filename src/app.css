@@ -246,6 +246,13 @@ kbd {
 :focus:not(:focus-visible) { outline: none; }
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
+/* Cover grids (library, browse): ~3 columns on phones like the Android app, wider on desktop. */
+@media (max-width: 600px) {
+  :root {
+    --cover-min: 100px;
+  }
+}
+
 /* Keep iOS from inflating text on rotation; no grey flash on tap (pressed states show instead). */
 html {
   -webkit-text-size-adjust: 100%;

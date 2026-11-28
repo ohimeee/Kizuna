@@ -133,7 +133,7 @@
   .search { display: flex; margin-left: auto; }
   .search .text-field { width: min(360px, 40vw); }
   .chips { display: flex; gap: 8px; padding: 0 24px 12px; flex-wrap: wrap; flex: none; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px; padding: 0 20px 20px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--cover-min, 150px), 1fr)); gap: 4px; padding: 0 20px 20px; }
   .loading { display: grid; place-items: center; gap: 8px; padding: 32px; }
   .error-text { max-width: 640px; word-break: break-word; white-space: pre-line; }
   .sentinel { height: 1px; }

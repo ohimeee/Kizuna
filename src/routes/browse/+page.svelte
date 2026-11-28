@@ -132,7 +132,7 @@
                 </div>
                 <div class="actions">
                   <button
-                    class="btn text"
+                    class="btn text popular"
                     onclick={(e) => { e.preventDefault(); e.stopPropagation(); goto(`/browse/${s.id}?tab=popular`); }}
                   >Popular</button>
                   {#if s.supportsLatest}
@@ -251,6 +251,12 @@
   .actions .btn {
     flex: none;
     width: auto;
+  }
+  /* Phones: like Android, the row itself opens Popular and only "Latest" stays as a button. */
+  @media (max-width: 600px) {
+    .row { gap: 12px; }
+    .actions .popular { display: none; }
+    .text .body-large { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   }
   .section {
     margin: 16px 24px 0;
