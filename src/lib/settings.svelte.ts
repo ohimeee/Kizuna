@@ -17,6 +17,8 @@ export const defaults = {
   librarySort: "title" as LibrarySort,
   librarySortDesc: false,
   libraryUnreadOnly: false,
+  /** More → Downloaded only (Android): the library shows only titles with downloaded chapters. */
+  libraryDownloadedOnly: false,
   showUnreadBadge: true,
   /** Mint badge with the number of downloaded chapters. */
   showDownloadBadge: true,

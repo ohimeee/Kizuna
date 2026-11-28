@@ -15,6 +15,7 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { renderReleaseNotes } from "$lib/releaseNotes";
   import FeedbackDialog from "$lib/components/FeedbackDialog.svelte";
+  import { page } from "$app/state";
 
   // Release notes, issues and links: the iOS build lives in its own repo.
   const REPO_NAME = isMobile ? "ohimeee/Kizuna-iOS" : "ohimeee/Kizuna-Desktop";
@@ -84,6 +85,24 @@
   const mb = (bytes: number) => `${Math.round(bytes / 1048576)} MB`;
   const engine = $derived(mangaEngine.status);
 
+  // Phones get Android's More screen: a menu (logo, toggles, rows) whose entries open one part
+  // of this page at a time (/more?section=...). Desktop and iPad keep the single wide page.
+  let width = $state(typeof window === "undefined" ? 1024 : window.innerWidth);
+  const phone = $derived(isMobile && width <= 600);
+  type Section = "settings" | "data" | "about" | "help";
+  const SECTION_TITLES: Record<Section, string> = {
+    settings: "Settings",
+    data: "Data and storage",
+    about: "About",
+    help: "Help",
+  };
+  const section = $derived(page.url.searchParams.get("section") as Section | null);
+  /** Whether a block of the wide page shows: always on desktop, only its section on phones. */
+  const shows = (s: Section) => !phone || section === s;
+  const queueText = $derived(
+    downloads.count ? `${downloads.paused ? "Paused" : "Downloading"} · ${downloads.count} remaining` : "",
+  );
+
   let removeDialog = $state(false);
   function removeEngine() {
     removeDialog = false;
@@ -92,10 +111,52 @@
 
 </script>
 
+<svelte:window bind:innerWidth={width} />
+
 <div class="screen">
-  <header class="top-bar"><h1>More</h1></header>
+  {#if phone && section}
+    <header class="top-bar">
+      <button class="icon-btn" title="Back" onclick={() => history.back()}><Icon name="arrow_back" /></button>
+      <h1>{SECTION_TITLES[section] ?? "More"}</h1>
+    </header>
+  {:else if !phone}
+    <header class="top-bar"><h1>More</h1></header>
+  {/if}
   <div class="scroll">
-    <div class="content">
+    <div class="content" class:phone>
+      {#if phone && !section}
+        <!-- Android's More: logo, toggles, then rows -->
+        <div class="hero"><img src="/logo.png" alt="Kizuna" /></div>
+        <section class="menu">
+          <label class="row link toggle">
+            <Icon name="cloud_off" />
+            <span class="two-line"><span>Downloaded only</span><span class="body-small muted">Filters all entries in your library</span></span>
+            <input type="checkbox" checked={settings.values.libraryDownloadedOnly} onchange={(e) => settings.set("libraryDownloadedOnly", (e.target as HTMLInputElement).checked)} />
+            <span class="switch"></span>
+          </label>
+          <label class="row link toggle">
+            <Icon name="eyeglasses" />
+            <span class="two-line"><span>Incognito mode</span><span class="body-small muted">Pauses reading history</span></span>
+            <input type="checkbox" checked={settings.values.incognito} onchange={(e) => settings.set("incognito", (e.target as HTMLInputElement).checked)} />
+            <span class="switch"></span>
+          </label>
+        </section>
+        <section class="menu">
+          <a class="row link" href="/more/downloads">
+            <Icon name="download" />
+            <span class="two-line"><span>Download queue</span>{#if queueText}<span class="body-small muted">{queueText}</span>{/if}</span>
+          </a>
+          <a class="row link" href="/more/categories"><Icon name="label" /><span>Categories</span></a>
+          <a class="row link" href="/more?section=data"><Icon name="storage" /><span>Data and storage</span></a>
+        </section>
+        <section class="menu">
+          <a class="row link" href="/more?section=settings"><Icon name="settings" /><span>Settings</span></a>
+          <button class="row link btn-row" onclick={() => openUrl(KOFI)}><Icon name="volunteer_activism" /><span>Support Us</span></button>
+          <a class="row link" href="/more?section=about"><Icon name="info" /><span>About</span></a>
+          <a class="row link" href="/more?section=help"><Icon name="help" /><span>Help</span></a>
+        </section>
+      {/if}
+      {#if !phone}
       <section>
         <label class="row link toggle">
           <Icon name="visibility_off" />
@@ -104,11 +165,15 @@
           <span class="switch"></span>
         </label>
       </section>
+      {/if}
+      {#if shows("settings")}
       <section>
         <h2 class="label-large">Appearance</h2>
         <ThemePicker />
       </section>
+      {/if}
 
+      {#if shows("data")}
       <section>
         <h2 class="label-large">Library</h2>
         <a class="row link" href="/more/categories"><Icon name="label" /><span>Edit categories</span></a>
@@ -137,6 +202,7 @@
         </div>
         {/if}
       </section>
+      {/if}
 
       {#if !isMobile}
       <section>
@@ -185,6 +251,7 @@
 
       {/if}
 
+      {#if shows("about")}
       <section>
         <h2 class="label-large">About</h2>
         <div class="row"><span>{isMobile ? "Kizuna for iOS" : "Kizuna Desktop"}</span><span class="muted">{version}</span></div>
@@ -201,6 +268,9 @@
         </button>
       </section>
 
+      {/if}
+
+      {#if shows("help")}
       <section>
         <h2 class="label-large">Help & support</h2>
         <button class="row link btn-row" onclick={() => openIssue("bug")}>
@@ -230,6 +300,7 @@
           Free and open source under the Apache 2.0 license. Reader fonts Lora and Nunito are under the SIL Open Font License.
         </div>
       </section>
+      {/if}
     </div>
   </div>
 </div>
@@ -306,4 +377,25 @@
   .notes :global(li::marker) { color: var(--primary); }
   .notes :global(strong) { color: var(--on-surface); font-weight: 600; }
   .notes :global(code) { padding: 1px 5px; border-radius: 4px; font-size: 0.9em; background: var(--surface-container-highest); color: var(--on-surface); }
+  /* Phones: Android's More (logo, then groups split by dividers, rows with leading icons). */
+  .hero {
+    display: grid;
+    place-items: center;
+    padding: 28px 0 24px;
+  }
+  .hero img {
+    width: 72px;
+    height: 72px;
+  }
+  .content.phone section {
+    margin: 0;
+  }
+  .content.phone .menu {
+    padding: 4px 0;
+    border-top: 1px solid var(--outline-variant);
+  }
+  .content.phone .menu .row {
+    min-height: 56px;
+    gap: 20px;
+  }
 </style>

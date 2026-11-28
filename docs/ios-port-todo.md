@@ -31,6 +31,8 @@ Tick items as they land. Each phase ends with something testable in the CI Simul
 - [x] Hide keyboard-shortcut tables and keycaps on touch devices
 - [x] Library and browse grids: 3 columns on phones (2 on SE); source rows like Android (row = Popular, "Latest" button)
 - [x] Settings (More) adapted: hide download location, updater, desktop-only options
+- [x] Phone More = Android's More: logo, Downloaded only + Incognito toggles, Download queue / Categories / Data and storage, Settings / Support Us / About / Help (each opens `/more?section=...`)
+- [ ] Statistics row (subtitle like "12 h read · 340 chapters") once the Desktop stats work is merged into `ios`
 - [~] Reader: status bar hides with the reader's bars (plugin `statusBar`, overrides the root controller's prefersStatusBarHidden); needs a CI build + look
 - [x] Reader bars blur on older WebKit (`-webkit-backdrop-filter`) and clear the home indicator
 - [x] 16 px inputs on touch (iOS zooms on focus below that); no tap flash, no text inflation

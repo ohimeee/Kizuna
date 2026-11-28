@@ -67,6 +67,7 @@
     if (q) list = list.filter((i) => i.title.toLowerCase().includes(q) || i.author?.toLowerCase().includes(q));
     if (settings.values.libraryKind !== "all") list = list.filter((i) => i.kind === settings.values.libraryKind);
     if (settings.values.libraryUnreadOnly) list = list.filter((i) => i.unread > 0);
+    if (settings.values.libraryDownloadedOnly) list = list.filter((i) => i.downloaded > 0);
     const key = settings.values.librarySort;
     const cmp: Record<LibrarySort, (a: LibraryItem, b: LibraryItem) => number> = {
       title: (a, b) => a.title.localeCompare(b.title),
