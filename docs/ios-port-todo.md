@@ -57,9 +57,9 @@ Tick items as they land. Each phase ends with something testable in the CI Simul
 - [ ] Dark/light follows the system theme option
 
 ## Phase 5: Cloudflare sites
-- [ ] On iOS the page `fetch` for Royal Road/Webnovel fails fast with WebKit's "Load failed" (errors now include the page's href/title to find out why)
-- [~] Swift Tauri plugin `plugins/kizuna-browser`: WKWebView page doing page `fetch`; `browser.rs` talks to a `PageOps` (desktop window / iOS plugin). Written, needs CI build + a real Cloudflare site test
-- [~] Show the WKWebView as a "Verify you're human" sheet when a check needs the user (Close / swipe down ends the wait; never auto-solve or hide it)
+- [x] Fixed: page `fetch` ran on about:blank (statement-list script was a syntax error in the iOS eval wrapper); CI now shows the real Cloudflare check in the sheet
+- [x] Swift Tauri plugin `plugins/kizuna-browser`: WKWebView page doing page `fetch`; `browser.rs` talks to a `PageOps` (desktop window / iOS plugin). CI: Webnovel's real check appears in the sheet; solving it needs a person on a device
+- [x] Show the WKWebView as a "Verify you're human" sheet when a check needs the user (Close / swipe down ends the wait; never auto-solve or hide it)
 - [~] Cookies: the page uses the default WKWebsiteDataStore (shared with the main UI); `cookie()` reads it for Rust
 
 ## Phase 6: Manga (JS manga plugins, decided over WASM: reuses the proven QuickJS engine)
@@ -67,7 +67,8 @@ Tick items as they land. Each phase ends with something testable in the CI Simul
 - [x] Routing: browse saves the kind; refresh, library update and `manga_pages` use the JS plugin when the source is one; `kimg` images fetched with the plugin's Referer
 - [x] `manga-sources/` index (kept out of the Android novel index) merged into the source list
 - [x] MangaDex plugin (official API, honest `Kizuna/...` User-Agent): popular/latest/search/details/chapters/pages checked live in Node
-- [~] iOS self-test runs the manga chain incl. a page image download (needs CI)
+- [x] iOS self-test runs the manga chain: MangaDex, The Eminence in Shadow, 100 chapters, 37 pages, 377 KB page image
+- [x] Plugin `imageHeaders` (MangaDex's cover host rejects browser UAs)
 - [ ] Manga reader on touch: pinch-zoom, double-tap zoom, paged and webtoon modes
 - [ ] Manga downloads for JS sources (`downloads.rs` still asks the extension host)
 - [ ] More sources
