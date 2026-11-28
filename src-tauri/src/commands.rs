@@ -451,6 +451,20 @@ pub async fn settings_set(state: Shared<'_>, key: String, value: serde_json::Val
     blocking(&state, move |s| s.db.set_setting(&key, &value)).await
 }
 
+/// iOS: hides/shows the system status bar (the reader's immersive mode). No-op elsewhere.
+#[tauri::command]
+pub fn status_bar_set_hidden(app: tauri::AppHandle, hidden: bool) {
+    #[cfg(target_os = "ios")]
+    {
+        use tauri::Manager;
+        if let Some(b) = app.try_state::<tauri_plugin_kizuna_browser::Browser<tauri::Wry>>() {
+            let _ = b.set_status_bar_hidden(hidden);
+        }
+    }
+    #[cfg(not(target_os = "ios"))]
+    let _ = (app, hidden);
+}
+
 #[tauri::command]
 pub fn now_ms() -> i64 {
     db::now_ms()

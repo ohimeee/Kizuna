@@ -128,6 +128,7 @@ pub fn run() {
             commands::settings_get,
             commands::settings_set,
             commands::now_ms,
+            commands::status_bar_set_hidden,
             commands::backup_import,
             commands::downloads_location,
             commands::downloads_set_location,

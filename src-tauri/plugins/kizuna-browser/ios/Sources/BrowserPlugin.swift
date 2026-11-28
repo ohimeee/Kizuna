@@ -24,6 +24,33 @@ class CookieArgs: Decodable {
   let name: String
 }
 
+class StatusBarArgs: Decodable {
+  let hidden: Bool
+}
+
+/// The reader hides the status bar while its own bars are hidden (as on Android). iOS asks the
+/// root view controller, which Tauri owns, so its class gets a `prefersStatusBarHidden` that
+/// reads this flag (installed once, the first time the reader asks).
+enum StatusBar {
+  static var hidden = false
+  private static var installed: Set<String> = []
+
+  static func install(on controller: UIViewController) {
+    let cls: AnyClass = type(of: controller)
+    let name = NSStringFromClass(cls)
+    if installed.contains(name) { return }
+    let selector = #selector(getter: UIViewController.prefersStatusBarHidden)
+    let block: @convention(block) (AnyObject) -> Bool = { _ in StatusBar.hidden }
+    let imp = imp_implementationWithBlock(block)
+    let types = "B@:"
+    if !class_addMethod(cls, selector, imp, types) {
+      // The class already overrides it: replace that override.
+      class_replaceMethod(cls, selector, imp, types)
+    }
+    installed.insert(name)
+  }
+}
+
 /// The sheet's content: hosts the page, reports when the user closes it.
 class SheetController: UIViewController, UIAdaptivePresentationControllerDelegate {
   var onUserClose: (() -> Void)?
@@ -155,6 +182,20 @@ class BrowserPlugin: Plugin {
   @objc public func status(_ invoke: Invoke) {
     DispatchQueue.main.async { [self] in
       invoke.resolve(["open": sheet != nil, "closedByUser": closedByUser])
+    }
+  }
+
+  @objc public func statusBar(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(StatusBarArgs.self)
+    DispatchQueue.main.async { [self] in
+      guard let root = keyWindow()?.rootViewController else {
+        invoke.resolve()
+        return
+      }
+      StatusBar.install(on: root)
+      StatusBar.hidden = args.hidden
+      UIView.animate(withDuration: 0.2) { root.setNeedsStatusBarAppearanceUpdate() }
+      invoke.resolve()
     }
   }
 

@@ -20,6 +20,8 @@ Tick items as they land. Each phase ends with something testable in the CI Simul
 - [ ] Novel sources: install a plugin, browse, open a novel, read a chapter
 - [x] On-screen error/log view (no Safari inspector without a Mac)
 
+- [~] CI self-test: `KIZUNA_SMOKE=1` runs index → install → popular → details → chapters → text in the Simulator (`src-tauri/src/smoke.rs`)
+
 ## Phase 2: Mobile layout
 - [x] iPhone preview on Windows: `node scripts/preview-ios.mjs [--live] [page]` (fake backend, Playwright WebKit)
 - [x] Novel details stacks cleanly on phones; long-press selects chapters (taps then toggle)
@@ -29,7 +31,7 @@ Tick items as they land. Each phase ends with something testable in the CI Simul
 - [x] Hide keyboard-shortcut tables and keycaps on touch devices
 - [x] Library and browse grids: 3 columns on phones (2 on SE); source rows like Android (row = Popular, "Latest" button)
 - [x] Settings (More) adapted: hide download location, updater, desktop-only options
-- [ ] Reader fullscreen = hide status bar, not window fullscreen (button hidden on iOS for now; needs a native status-bar call)
+- [~] Reader: status bar hides with the reader's bars (plugin `statusBar`, overrides the root controller's prefersStatusBarHidden); needs a CI build + look
 - [x] Reader bars blur on older WebKit (`-webkit-backdrop-filter`) and clear the home indicator
 - [x] 16 px inputs on touch (iOS zooms on focus below that); no tap flash, no text inflation
 - [x] Dialogs as bottom sheets on phones
@@ -49,7 +51,7 @@ Tick items as they land. Each phase ends with something testable in the CI Simul
 - [ ] Downloads queue runs while the app is open, pauses in the background, resumes on return
 - [ ] Share sheet for novel links
 - [x] App icon set (opaque, `src-tauri/icons/ios/`)
-- [ ] Launch screen
+- [~] Launch screen in splash pink (`scripts/patch-ios-project.py`, run after `tauri ios init`)
 - [ ] Dark/light follows the system theme option
 
 ## Phase 5: Cloudflare sites

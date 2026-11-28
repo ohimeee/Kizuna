@@ -154,6 +154,8 @@ export const api = {
   downloadsDeleteNovel: (novelId: number) => invoke<void>("downloads_delete_novel", { novelId }),
   downloadsSize: () => invoke<number>("downloads_size"),
 
+  /** iOS reader immersive mode; no-op elsewhere. */
+  statusBarSetHidden: (hidden: boolean) => invoke<void>("status_bar_set_hidden", { hidden }),
   settingsGet: () => invoke<Record<string, unknown>>("settings_get"),
   settingsSet: (key: string, value: unknown) => invoke<void>("settings_set", { key, value }),
 };

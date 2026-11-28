@@ -45,6 +45,11 @@ pub struct Status {
     pub closed_by_user: bool,
 }
 
+#[derive(Serialize)]
+struct StatusBarArgs {
+    hidden: bool,
+}
+
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct CookieResult {
@@ -79,6 +84,11 @@ impl<R: Runtime> Browser<R> {
 
     pub fn status(&self) -> Result<Status, String> {
         self.call::<Status>("status", ())
+    }
+
+    /// Hides or shows the system status bar (the reader's immersive mode).
+    pub fn set_status_bar_hidden(&self, hidden: bool) -> Result<(), String> {
+        self.call::<serde_json::Value>("statusBar", StatusBarArgs { hidden }).map(|_| ())
     }
 
     /// A cookie the page's data store holds for `url` (HttpOnly ones included).
