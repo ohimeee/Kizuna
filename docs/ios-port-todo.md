@@ -9,11 +9,12 @@ Tick items as they land. Each phase ends with something testable in the CI Simul
 - [x] Capabilities split into shared `default.json` and `desktop.json`
 - [x] `tauri.ios.conf.json` (identifier `app.kizuna.ios`, iOS 15+)
 - [x] CI: `tauri ios init`, unsigned IPA via `tauri ios build --no-sign`
-- [ ] CI: Simulator build, launch, screenshots and app log as artifacts
+- [x] CI: Simulator build, launch, screenshots and app log as artifacts
 - [ ] CI: attach `Kizuna.ipa` to a GitHub release on tags
 
 ## Phase 1: Launch and core
-- [ ] App starts in the Simulator and shows the library (no crash, no blank screen)
+- [x] App starts in the Simulator (first run shows onboarding: Rust core, DB and settings work on iOS)
+- [x] Onboarding on phones: no download-folder step or manga choice, compact stepper, stacked choices
 - [x] Manga engine off on iOS (no Java spawn; manga tab hidden or "coming soon")
 - [ ] Data dirs inside the app sandbox (database, sources, downloads, image cache)
 - [ ] Novel sources: install a plugin, browse, open a novel, read a chapter
