@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { longpress } from "$lib/longpress";
   // Novel details. Two panes on a wide window (info | chapters), stacked when narrow.
   // Chapters default to chapter-1-first, like the Android app does for novels.
   import { page } from "$app/state";
@@ -155,6 +156,14 @@
     }
   }
 
+  // Touch: long-press selects a chapter (then taps toggle, via onRowClick).
+  function startSelection(c: Chapter) {
+    const next = new Set(selected);
+    next.add(c.id);
+    selected = next;
+    lastClicked = c.id;
+  }
+
   async function setRead(ids: number[], read: boolean) {
     if (!view) return;
     await api.chaptersSetRead(ids, read);
@@ -302,7 +311,7 @@
             {#each shown as c (c.id)}
               {@const dl = downloads.status[c.id]}
               <li class:read={c.read} class:sel={selected.has(c.id)}>
-                <a class="row" href={readerHref(view.novel.kind, c.id)} onclick={(e) => onRowClick(e, c)}>
+                <a class="row" href={readerHref(view.novel.kind, c.id)} onclick={(e) => onRowClick(e, c)} use:longpress={() => startSelection(c)}>
                   <div class="text">
                     <div class="body-medium name">
                       {#if c.bookmark}<Icon name="bookmark" fill size={16} class="bm" />{/if}
@@ -335,7 +344,7 @@
             {/each}
           </ul>
         </div>
-        <div class="hint body-small">
+        <div class="hint body-small desktop-only">
           {#if selected.size}
             <span><kbd>Shift</kbd> + click <em>a range</em></span>
             <span><kbd>Ctrl</kbd><kbd>A</kbd> <em>select all</em></span>
@@ -381,7 +390,9 @@
     padding: 0 16px 0 24px;
   }
   @media (max-width: 900px) {
-    .panes { grid-template-columns: minmax(0, 1fr); overflow-y: auto; }
+    /* Stacked: rows take their content height and the whole page scrolls; otherwise the
+       chapter panel could shrink the info row and slide over the description. */
+    .panes { grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; overflow-y: auto; }
     .panes .scroll { overflow: visible; }
   }
   .info {

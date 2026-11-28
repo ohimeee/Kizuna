@@ -81,6 +81,7 @@
     }
     .item {
       flex: 1;
+      min-width: 0;
       min-height: 48px;
       -webkit-tap-highlight-color: transparent;
     }
@@ -89,6 +90,10 @@
     }
     .item.on .pill {
       background: var(--secondary-container);
+    }
+    /* Narrow phones (SE): keep the pill inside its fifth of the bar. */
+    .pill {
+      width: min(56px, 100%);
     }
   }
 </style>

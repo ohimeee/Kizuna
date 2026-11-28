@@ -1,7 +1,7 @@
 // Fake Tauri backend for previewing the UI in a plain browser (Playwright WebKit with an iPhone
 // profile: `npm run preview:ios`). Only loaded when VITE_MOCK_IPC is set; never in real builds.
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import type { LibraryItem } from "$lib/api";
+import type { Chapter, LibraryItem, NovelView } from "$lib/api";
 
 const day = 86_400_000;
 const now = Date.now();
@@ -48,12 +48,48 @@ const library: LibraryItem[] = titles.map((title, i) => ({
 
 const settings: Record<string, unknown> = { onboarded: true };
 
+// Chapter ids are novelId * 1000 + n.
+const chapters = (novelId: number): Chapter[] =>
+  Array.from({ length: 40 }, (_, i) => ({
+    id: novelId * 1000 + i + 1,
+    novelId,
+    url: `/c/${i + 1}`,
+    name: `Chapter ${i + 1}: ${["The Beginning", "Crimson Moon", "A Quiet Town", "Old Friends", "The Gate"][i % 5]}`,
+    chapterNumber: i + 1,
+    dateUpload: now - (40 - i) * day,
+    sourceOrder: i,
+    read: i < 12,
+    bookmark: i === 3,
+    locked: false,
+    lastParagraph: 0,
+    progress: i < 12 ? 1 : 0,
+    dateFetch: now,
+  }));
+
+const novelView = (id: number): NovelView => {
+  const novel = library.find((n) => n.id === id) ?? library[0];
+  return { novel, chapters: chapters(novel.id), categoryIds: [], source: null, downloaded: [], sourceName: "Royal Road" };
+};
+
+const paragraphs = Array.from(
+  { length: 30 },
+  (_, i) =>
+    `<p>${i === 0 ? "Klein woke to the sound of rain against the window. " : ""}The lamp flickered as the wind found its way through the gaps in the old frame, and for a moment the room seemed to lean toward the dark. He counted his breaths, one, two, three, and waited for the feeling to pass. Paragraph ${i + 1}.</p>`,
+).join("");
+
 const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
   settings_get: () => settings,
   settings_set: (a) => {
     settings[a.key as string] = a.value;
   },
   library_list: () => library,
+  novel_get: (a) => novelView(a.id as number),
+  novel_refresh: (a) => novelView(a.id as number),
+  chapter_get: (a) => {
+    const id = a.id as number;
+    return chapters(Math.floor(id / 1000)).find((c) => c.id === id);
+  },
+  chapter_content: () => paragraphs,
   categories_list: () => [],
   history_list: () => [],
   updates_list: () => [],
@@ -63,6 +99,8 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
   downloads_size: () => 0,
   downloads_location: () => ({ path: "/preview/downloads", isDefault: true }),
   now_ms: () => Date.now(),
+  "plugin:window|show": () => null,
+  "plugin:app|version": () => "0.4.3",
 };
 
 export function installMockTauri() {

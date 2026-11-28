@@ -171,7 +171,7 @@
   // Page that opened the reader (chapter switches replace the entry, so only the first counts).
   let openedFrom: string | null = null;
   afterNavigate(({ from }) => {
-    if (openedFrom === null) openedFrom = from?.url.pathname ?? "";
+    if (openedFrom === null) openedFrom = from?.url?.pathname ?? "";
   });
 
   function back() {
@@ -378,7 +378,7 @@
         <label class="row-s"><span>Gap between pages</span><input type="checkbox" checked={s.mangaPageGap} onchange={(e) => settings.set("mangaPageGap", (e.target as HTMLInputElement).checked)} /></label>
       {/if}
       <div class="row-s"><span>Zoom</span><span class="stepper"><button class="icon-btn" onclick={() => (zoom = Math.max(0.3, +(zoom - 0.1).toFixed(2)))}>−</button><span>{Math.round(zoom * 100)}%</span><button class="icon-btn" onclick={() => (zoom = Math.min(3, +(zoom + 0.1).toFixed(2)))}>+</button></span></div>
-      <div class="keys">
+      <div class="keys desktop-only">
         <div class="label-medium keys-title">Keyboard shortcuts</div>
         <dl class="body-small">
           {#if paged}

@@ -179,7 +179,7 @@
   // Page that opened the reader (chapter switches replace the entry, so only the first counts).
   let openedFrom: string | null = null;
   afterNavigate(({ from }) => {
-    if (openedFrom === null) openedFrom = from?.url.pathname ?? "";
+    if (openedFrom === null) openedFrom = from?.url?.pathname ?? "";
   });
 
   function back() {

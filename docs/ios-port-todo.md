@@ -14,18 +14,20 @@ Tick items as they land. Each phase ends with something testable in the CI Simul
 
 ## Phase 1: Launch and core
 - [ ] App starts in the Simulator and shows the library (no crash, no blank screen)
-- [ ] Manga engine off on iOS (no Java spawn; manga tab hidden or "coming soon")
+- [x] Manga engine off on iOS (no Java spawn; manga tab hidden or "coming soon")
 - [ ] Data dirs inside the app sandbox (database, sources, downloads, image cache)
 - [ ] Novel sources: install a plugin, browse, open a novel, read a chapter
-- [ ] On-screen error/log view (no Safari inspector without a Mac)
+- [x] On-screen error/log view (no Safari inspector without a Mac)
 
 ## Phase 2: Mobile layout
-- [ ] Bottom tab bar on narrow screens instead of the NavRail
-- [ ] Safe areas (`viewport-fit=cover`, `env(safe-area-inset-*)`) for notch and home bar
+- [x] iPhone preview on Windows: `node scripts/preview-ios.mjs [--live] [page]` (fake backend, Playwright WebKit)
+- [x] Novel details stacks cleanly on phones; long-press selects chapters (taps then toggle)
+- [x] Bottom tab bar on narrow screens instead of the NavRail
+- [x] Safe areas (`viewport-fit=cover`, `env(safe-area-inset-*)`) for notch and home bar
 - [ ] Touch targets 44 px minimum; hover-only affordances get a tap equivalent
-- [ ] Hide keyboard-shortcut tables and keycaps on touch devices
+- [x] Hide keyboard-shortcut tables and keycaps on touch devices
 - [ ] Novel details, browse grids and library sized for phones (2-3 columns)
-- [ ] Settings (More) adapted: hide download location, updater, desktop-only options
+- [x] Settings (More) adapted: hide download location, updater, desktop-only options
 - [ ] Reader fullscreen = hide status bar, not window fullscreen
 - [ ] Dialogs as bottom sheets on phones
 - [ ] iPad layout (keeps the rail)

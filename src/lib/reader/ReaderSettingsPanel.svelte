@@ -143,7 +143,7 @@
           </div>
         </div>
       {/if}
-      <div class="keys">
+      <div class="keys desktop-only">
         <div class="label-medium keys-title">Keyboard shortcuts</div>
         <dl class="body-small">
           <dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Scroll (or the mouse wheel)</dd>

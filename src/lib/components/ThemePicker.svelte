@@ -53,6 +53,11 @@
   .seg button { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border: none; background: none; color: var(--on-surface-variant); }
   .seg button + button { border-left: 1px solid var(--outline); }
   .seg button.on { background: var(--secondary-container); color: var(--on-secondary-container); }
+  /* Phones: label above, the three modes share the full width. */
+  @media (max-width: 600px) {
+    .row { flex-direction: column; align-items: stretch; gap: 8px; padding: 8px 0; }
+    .seg button { flex: 1; justify-content: center; padding: 0 8px; min-height: 44px; }
+  }
   .themes { display: grid; gap: 12px; margin: 8px 0 12px; }
   .theme { display: flex; flex-direction: column; align-items: center; gap: 6px; border: none; background: none; padding: 0; }
   .preview {
