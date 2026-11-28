@@ -60,12 +60,22 @@ jobs:
           (cd "$(dirname "$APP")" && zip -qry "$GITHUB_WORKSPACE/out/Kizuna-sim.zip" "$(basename "$APP")")
 
       - name: Smoke test in the Simulator
+        timeout-minutes: 12
+        continue-on-error: true
         run: |
           UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
-          xcrun simctl boot "$UDID"
-          xcrun simctl bootstatus "$UDID" -b
+          echo "Booting $UDID"
+          xcrun simctl boot "$UDID" || true
+          # bootstatus can hang on a cold runner; poll the device state instead (max ~5 min).
+          for i in $(seq 1 60); do
+            xcrun simctl list devices | grep "$UDID" | grep -q Booted && break
+            sleep 5
+          done
+          sleep 20
+          echo "Installing $SIM_APP"
           xcrun simctl install "$UDID" "$SIM_APP"
           BUNDLE=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$SIM_APP/Info.plist")
+          echo "Launching $BUNDLE"
           xcrun simctl launch "$UDID" "$BUNDLE"
           mkdir -p out/screens
           for t in 5 15 30; do

@@ -36,11 +36,12 @@ Tick items as they land. Each phase ends with something testable in the CI Simul
 
 ## Phase 3: Gestures and feel
 - [x] Swipe-back from the left edge to go back (page follows the finger; off on tab roots)
-- [ ] Reader tap zones (prev/menu/next) and swipe between chapters
+- [x] Reader taps toggle the bars (parity: Android has no tap zones, see novel-reader-ui-notes.md)
+- [ ] Swipe between chapters at the chapter ends
 - [ ] Momentum scrolling everywhere, no rubber-band glitches in nested scrollers
-- [ ] Haptics on key actions (favorite, download, mark read)
+- [x] Haptics on key actions (long-press select, add to library, swipe back) via tauri-plugin-haptics
 - [ ] Page transitions
-- [ ] Respect Reduce Motion
+- [x] Respect Reduce Motion (global rule in app.css)
 
 ## Phase 4: Platform features
 - [ ] Backup import through the iOS Files picker

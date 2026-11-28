@@ -29,6 +29,8 @@ pub fn run() {
                 )
                 .build(),
         );
+    #[cfg(mobile)]
+    let builder = builder.plugin(tauri_plugin_haptics::init());
     builder
         .setup(|app| {
             browser::init(app.handle().clone());

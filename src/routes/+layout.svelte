@@ -7,6 +7,7 @@
   import ErrorLog from "$lib/components/ErrorLog.svelte";
   import { isMobile } from "$lib/platform";
   import { swipeBack } from "$lib/swipeBack";
+  import * as haptics from "$lib/haptics";
   import { settings } from "$lib/settings.svelte";
   import { downloads } from "$lib/downloads.svelte";
   import UpdateDialog from "$lib/components/UpdateDialog.svelte";
@@ -75,7 +76,7 @@
     {/if}
     <div class="app" class:immersive>
       {#if !immersive}<NavRail />{/if}
-      <main use:swipeBack={{ enabled: canSwipeBack, onBack: () => history.back() }}>{@render children()}</main>
+      <main use:swipeBack={{ enabled: canSwipeBack, onBack: () => { haptics.impact("soft"); history.back(); } }}>{@render children()}</main>
     </div>
   </div>
 {/if}

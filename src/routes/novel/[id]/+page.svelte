@@ -1,5 +1,6 @@
 <script lang="ts">
   import { longpress } from "$lib/longpress";
+  import * as haptics from "$lib/haptics";
   // Novel details. Two panes on a wide window (info | chapters), stacked when narrow.
   // Chapters default to chapter-1-first, like the Android app does for novels.
   import { page } from "$app/state";
@@ -99,6 +100,7 @@
   }
 
   async function toggleLibrary() {
+    haptics.impact("light");
     if (!view) return;
     const n = view.novel;
     if (n.favorite) {
@@ -162,6 +164,7 @@
     next.add(c.id);
     selected = next;
     lastClicked = c.id;
+    haptics.selection();
   }
 
   async function setRead(ids: number[], read: boolean) {
