@@ -23,9 +23,11 @@ Register(JSON.stringify({
   name: "MangaDex",
   lang: "en",
   baseUrl: "https://mangadex.org",
-  version: "1.0.0",
+  version: "1.0.1",
   kind: "manga",
   supportsLatest: true,
+  // The cover host (uploads.mangadex.org) also turns browser User-Agents away.
+  imageHeaders: { "User-Agent": "Kizuna/1.0 (+https://github.com/ohimeee/Kizuna-iOS)" },
   iconUrl: "https://mangadex.org/favicon.ico",
   filters: [
     {

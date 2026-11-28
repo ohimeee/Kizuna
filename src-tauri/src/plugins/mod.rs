@@ -54,6 +54,10 @@ struct MetadataDto {
     /// "novel" (default) or "manga": a manga plugin's chapters are image pages (`pageList`).
     #[serde(default = "default_kind")]
     kind: String,
+    /// Headers for this source's images (covers, manga pages), e.g. a User-Agent its image host
+    /// insists on. Referer defaults to the base URL.
+    #[serde(default)]
+    image_headers: std::collections::HashMap<String, String>,
 }
 
 fn default_kind() -> String {
@@ -85,6 +89,8 @@ pub struct SourceInfo {
     pub file: String,
     /// "novel" or "manga".
     pub kind: String,
+    #[serde(skip)]
+    pub image_headers: std::collections::HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -185,6 +191,7 @@ pub fn load_info(path: &Path) -> Result<SourceInfo> {
         icon_url: meta.icon_url,
         file,
         kind: if meta.kind == "manga" { "manga".into() } else { "novel".into() },
+        image_headers: meta.image_headers,
     })
 }
 

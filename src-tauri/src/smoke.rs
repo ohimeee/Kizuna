@@ -38,6 +38,7 @@ struct MangaAttempt {
     chapters: usize,
     pages: usize,
     image_bytes: u64,
+    cover_bytes: u64,
     error: Option<String>,
 }
 
@@ -146,6 +147,16 @@ fn try_manga(state: &AppState, out: &std::path::Path, m: &mut MangaAttempt) -> R
     plugins::http::HTTP.download_with(&first.url, &first.headers, &file).context("page image")?;
     m.image_bytes = std::fs::metadata(&file)?.len();
     anyhow::ensure!(m.image_bytes > 10_000, "page image is only {} bytes", m.image_bytes);
+    // The cover, with the headers the kimg route sends (Referer + the plugin's imageHeaders).
+    if let Some(cover) = &novel.cover {
+        let mut headers = std::collections::HashMap::new();
+        headers.insert("Referer".to_string(), format!("{}/", info.base_url.trim_end_matches('/')));
+        headers.extend(info.image_headers.clone());
+        let file = out.with_file_name("smoke-cover");
+        plugins::http::HTTP.download_with(cover, &headers, &file).context("cover image")?;
+        m.cover_bytes = std::fs::metadata(&file)?.len();
+        anyhow::ensure!(m.cover_bytes > 2_000, "cover is only {} bytes", m.cover_bytes);
+    }
     m.ok = true;
     Ok(())
 }

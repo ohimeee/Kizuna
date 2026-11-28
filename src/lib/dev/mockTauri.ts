@@ -38,7 +38,7 @@ const library: LibraryItem[] = titles.map((title, i) => ({
   initialized: true,
   dateAdded: now - i * day,
   lastUpdate: now - i * day,
-  kind: "novel",
+  kind: i % 4 === 3 ? "manga" : "novel",
   unread: (i * 7) % 23,
   total: 120 + i * 10,
   lastRead: now - i * 3_600_000,

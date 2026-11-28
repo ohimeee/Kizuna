@@ -81,6 +81,7 @@ fn serve(
         let mut headers = std::collections::HashMap::new();
         if let Ok(info) = crate::plugins::load_info(&plugin) {
             headers.insert("Referer".to_string(), format!("{}/", info.base_url.trim_end_matches('/')));
+            headers.extend(info.image_headers);
         }
         std::fs::create_dir_all(cache_dir)?;
         crate::plugins::http::HTTP.download_with(&url, &headers, &path)?;
