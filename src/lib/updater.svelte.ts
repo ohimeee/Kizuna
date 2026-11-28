@@ -1,6 +1,7 @@
 // In-app updates from GitHub Releases (latest.json, signed with the key in ~/.tauri).
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
+import { isMobile } from "./platform";
 
 class UpdaterStore {
   available = $state<Update | null>(null);
@@ -13,7 +14,8 @@ class UpdaterStore {
 
   /** Returns true when an update was found. `quiet` hides errors (startup check). */
   async check(quiet = false): Promise<boolean> {
-    if (this.checking) return false;
+    // iOS updates come through SideStore, not the in-app updater.
+    if (this.checking || isMobile) return false;
     this.checking = true;
     this.lastError = null;
     try {

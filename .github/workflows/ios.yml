@@ -1,0 +1,96 @@
+name: iOS build
+
+# Builds Kizuna for iOS without signing (SideStore signs it on install) and smoke-tests it in
+# the iPhone Simulator. Artifacts: Kizuna.ipa (device), Kizuna-sim.zip (Simulator/Appetize),
+# and screenshots from the Simulator run.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Rust iOS targets
+        run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install tools
+        run: brew install xcodegen || true
+
+      - name: npm ci
+        run: npm ci
+
+      - name: Generate the Xcode project
+        run: npx tauri ios init --ci
+
+      - name: Build the frontend
+        run: npm run build
+
+      - name: Find project and scheme
+        id: xc
+        run: |
+          PROJ=$(ls -d src-tauri/gen/apple/*.xcodeproj | head -1)
+          SCHEME=$(xcodebuild -list -json -project "$PROJ" | python3 -c 'import json,sys; s=json.load(sys.stdin)["project"]["schemes"]; print(next((x for x in s if x.endswith("_iOS")), s[0]))')
+          echo "proj=$PROJ" >> "$GITHUB_OUTPUT"
+          echo "scheme=$SCHEME" >> "$GITHUB_OUTPUT"
+          echo "Project: $PROJ  Scheme: $SCHEME"
+
+      - name: Build for device (unsigned)
+        run: |
+          xcodebuild -project "${{ steps.xc.outputs.proj }}" -scheme "${{ steps.xc.outputs.scheme }}" \
+            -configuration release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build/device ARCHS=arm64 \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          APP=$(find build/device/Build/Products -maxdepth 2 -name '*.app' -type d | head -1)
+          mkdir -p out/Payload && cp -R "$APP" out/Payload/
+          (cd out && zip -qry Kizuna.ipa Payload && rm -rf Payload)
+
+      - name: Build for Simulator
+        run: |
+          xcodebuild -project "${{ steps.xc.outputs.proj }}" -scheme "${{ steps.xc.outputs.scheme }}" \
+            -configuration release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/sim ARCHS=arm64 \
+            CODE_SIGNING_ALLOWED=NO build
+          APP=$(find build/sim/Build/Products -maxdepth 2 -name '*.app' -type d | head -1)
+          echo "SIM_APP=$APP" >> "$GITHUB_ENV"
+          (cd "$(dirname "$APP")" && zip -qry "$GITHUB_WORKSPACE/out/Kizuna-sim.zip" "$(basename "$APP")")
+
+      - name: Smoke test in the Simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$SIM_APP"
+          BUNDLE=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$SIM_APP/Info.plist")
+          xcrun simctl launch "$UDID" "$BUNDLE"
+          mkdir -p out/screens
+          for t in 5 15 30; do
+            sleep $t
+            xcrun simctl io "$UDID" screenshot "out/screens/after-${t}s.png"
+          done
+          xcrun simctl spawn "$UDID" log show --last 2m --predicate "process CONTAINS 'kizuna' OR process CONTAINS 'Kizuna'" > out/screens/app-log.txt || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kizuna-ios
+          path: out/
+          if-no-files-found: warn
