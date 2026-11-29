@@ -1,0 +1,5 @@
+[
+  { "id": "mangabat", "name": "Mangabat", "baseUrl": "https://www.mangabats.com" },
+  { "id": "mangakakalot", "name": "Mangakakalot", "baseUrl": "https://www.mangakakalot.gg" },
+  { "id": "natomanga", "name": "NatoManga", "baseUrl": "https://www.natomanga.com" }
+]

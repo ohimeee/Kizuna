@@ -14,5 +14,365 @@
     "version": "1.0.0",
     "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/webtoons.js",
     "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=webtoons.com"
+  },
+  {
+    "id": "mangaread",
+    "name": "MangaRead",
+    "lang": "en",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/mangaread.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=www.mangaread.org"
+  },
+  {
+    "id": "zinmanga",
+    "name": "ZinManga",
+    "lang": "en",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/zinmanga.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=www.zinmanga.net"
+  },
+  {
+    "id": "mangasushi",
+    "name": "Manga Sushi",
+    "lang": "en",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/mangasushi.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=mangasushi.org"
+  },
+  {
+    "id": "nijitranslations",
+    "name": "Niji Translations",
+    "lang": "ar",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/nijitranslations.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=niji-translations.com"
+  },
+  {
+    "id": "bunmanga",
+    "name": "Bun Manga",
+    "lang": "en",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/bunmanga.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=bunmanga.com"
+  },
+  {
+    "id": "decadencescans",
+    "name": "Decadence Scans",
+    "lang": "en",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/decadencescans.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=reader.decadencescans.com"
+  },
+  {
+    "id": "gakamangas",
+    "name": "GakaMangas",
+    "lang": "en",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/gakamangas.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=gakamangas.com"
+  },
+  {
+    "id": "galaxydegenscans",
+    "name": "GalaxyDegenScans",
+    "lang": "en",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/galaxydegenscans.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=gdscans.com"
+  },
+  {
+    "id": "hunlightcomics",
+    "name": "Hunlight Comics",
+    "lang": "en",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/hunlightcomics.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=hunlightcomics.com"
+  },
+  {
+    "id": "ksgroupscans",
+    "name": "KSGroupScans",
+    "lang": "en",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/ksgroupscans.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=ksgroupscans.com"
+  },
+  {
+    "id": "lovesjanescans",
+    "name": "Lovesjane Scans",
+    "lang": "en",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/lovesjanescans.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=lovesjane.site"
+  },
+  {
+    "id": "mangadistrict",
+    "name": "Manga District",
+    "lang": "en",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/mangadistrict.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=mangadistrict.com"
+  },
+  {
+    "id": "mangaeclipse",
+    "name": "Manga Eclipse",
+    "lang": "en",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/mangaeclipse.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=mangaeclipse.com"
+  },
+  {
+    "id": "mangafree",
+    "name": "Mangafree",
+    "lang": "en",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/mangafree.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=mangafree.info"
+  },
+  {
+    "id": "manhuanext",
+    "name": "Manhuanext",
+    "lang": "en",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/manhuanext.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=manhuanext.com"
+  },
+  {
+    "id": "toonizy",
+    "name": "Toonizy",
+    "lang": "en",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/toonizy.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=toonizy.com"
+  },
+  {
+    "id": "topmanhua",
+    "name": "Top Manhua",
+    "lang": "en",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/topmanhua.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=mangatop.org"
+  },
+  {
+    "id": "tritiniascans",
+    "name": "TritiniaScans",
+    "lang": "en",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/tritiniascans.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=tritinia.org"
+  },
+  {
+    "id": "wearehunger",
+    "name": "KokoMangas",
+    "lang": "en",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/wearehunger.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=kokomangas.com"
+  },
+  {
+    "id": "houseofotakus",
+    "name": "House Of Otakus",
+    "lang": "es",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/houseofotakus.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=houseofotakusv2.xyz"
+  },
+  {
+    "id": "inventariooculto",
+    "name": "Inventario Oculto",
+    "lang": "es",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/inventariooculto.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=inventariooculto.com"
+  },
+  {
+    "id": "monopolyscan",
+    "name": "Monopoly Scan",
+    "lang": "es",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/monopolyscan.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=monopolymanhua.com"
+  },
+  {
+    "id": "richtoscan",
+    "name": "RichtoScan",
+    "lang": "es",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/richtoscan.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=r1.richtoon.top"
+  },
+  {
+    "id": "animeshinigami",
+    "name": "AnimeShinigami",
+    "lang": "it",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/animeshinigami.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=www.animeshinigami.com"
+  },
+  {
+    "id": "shinobiscans",
+    "name": "Shinobi Scans",
+    "lang": "it",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/shinobiscans.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=shinobiscans.com"
+  },
+  {
+    "id": "borutoexplorer",
+    "name": "Boruto Explorer",
+    "lang": "pt-BR",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/borutoexplorer.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=leitor.borutoexplorer.com.br"
+  },
+  {
+    "id": "cafecomyaoi",
+    "name": "Café com Yaoi",
+    "lang": "pt-BR",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/cafecomyaoi.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=cafecomyaoi.com.br"
+  },
+  {
+    "id": "hotcabaretscan",
+    "name": "Hot Cabaret Scan",
+    "lang": "pt-BR",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/hotcabaretscan.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=hotcabaretscan.com"
+  },
+  {
+    "id": "kamisamaexplorer",
+    "name": "Kami Sama Explorer",
+    "lang": "pt-BR",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/kamisamaexplorer.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=leitor.kamisama.com.br"
+  },
+  {
+    "id": "mangalivreto",
+    "name": "Manga Livre.to",
+    "lang": "pt-BR",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/mangalivreto.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=mangalivre.to"
+  },
+  {
+    "id": "nebulosascan",
+    "name": "Nebulosa Scan",
+    "lang": "pt-BR",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/nebulosascan.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=nebulosascan.com"
+  },
+  {
+    "id": "ninjascan",
+    "name": "Ninja Scan",
+    "lang": "pt-BR",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/ninjascan.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=ninjacomics.xyz"
+  },
+  {
+    "id": "mangaisekaithai",
+    "name": "MangaIsekaiThai",
+    "lang": "th",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/mangaisekaithai.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=www.mangaisekaithai.net"
+  },
+  {
+    "id": "anikiga",
+    "name": "Anikiga",
+    "lang": "tr",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/anikiga.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=anikiga.com"
+  },
+  {
+    "id": "ghosthentai",
+    "name": "GhosToon",
+    "lang": "tr",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/ghosthentai.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=ghostoon.com"
+  },
+  {
+    "id": "mangawow",
+    "name": "MangaWOW",
+    "lang": "tr",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/mangawow.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=mangawow.org"
+  },
+  {
+    "id": "nonafansub",
+    "name": "Nona Fansub",
+    "lang": "tr",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/nonafansub.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=nonafansub.com"
+  },
+  {
+    "id": "ruyamanga",
+    "name": "Rüya Manga",
+    "lang": "tr",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/ruyamanga.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=www.ruyamanga2.com"
+  },
+  {
+    "id": "tonizutoon",
+    "name": "TonizuToon",
+    "lang": "tr",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/tonizutoon.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=tonizu.top"
+  },
+  {
+    "id": "tortugaceviri",
+    "name": "Tortuga Ceviri",
+    "lang": "tr",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/tortugaceviri.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=tortugaceviri.com"
+  },
+  {
+    "id": "ruahapchanhday",
+    "name": "Rùa Hấp Chanh Dây",
+    "lang": "vi",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/ruahapchanhday.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=ruahapchanhday2.com"
+  },
+  {
+    "id": "truyentuoitho",
+    "name": "TruyenTuoiTho",
+    "lang": "vi",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/madara/truyentuoitho.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=truyentuoitho.com"
+  },
+  {
+    "id": "mangabat",
+    "name": "Mangabat",
+    "lang": "en",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/mangabox/mangabat.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=www.mangabats.com"
+  },
+  {
+    "id": "mangakakalot",
+    "name": "Mangakakalot",
+    "lang": "en",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/mangabox/mangakakalot.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=www.mangakakalot.gg"
+  },
+  {
+    "id": "natomanga",
+    "name": "NatoManga",
+    "lang": "en",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/mangabox/natomanga.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=www.natomanga.com"
   }
 ]
