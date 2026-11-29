@@ -5,7 +5,8 @@
   import Icon from "$lib/components/Icon.svelte";
   import Toasts from "$lib/components/Toasts.svelte";
   import ErrorLog from "$lib/components/ErrorLog.svelte";
-  import { isMobile } from "$lib/platform";
+  import { isIOS, isMobile } from "$lib/platform";
+  import { api } from "$lib/api";
   import { swipeBack } from "$lib/swipeBack";
   import * as haptics from "$lib/haptics";
   import { settings } from "$lib/settings.svelte";
@@ -16,7 +17,7 @@
   import { onboarding } from "$lib/onboarding.svelte";
   import { updater } from "$lib/updater.svelte";
   import { applyTheme } from "$lib/theme/apply";
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { startUsageTracking } from "$lib/usage.svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
 
@@ -52,6 +53,13 @@
 
   $effect(() => {
     applyTheme(settings.values.appTheme, settings.values.themeMode, settings.values.pureBlack);
+  });
+  // iOS: native UI (status bar text, the verification sheet, pickers) follows the same Light/Dark
+  // choice; "system" leaves it to the phone.
+  $effect(() => {
+    if (!isIOS || !settings.loaded) return;
+    const mode = settings.values.themeMode;
+    untrack(() => api.appearanceSet(mode).catch(() => {}));
   });
 
   // Swipe back from the left edge on phones, except on the tab roots (nothing to go back to).

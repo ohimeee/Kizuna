@@ -499,6 +499,20 @@ pub fn status_bar_set_hidden(app: tauri::AppHandle, hidden: bool) {
     let _ = (app, hidden);
 }
 
+/// iOS: the app's Light/Dark choice for native UI ("light", "dark" or "system"). No-op elsewhere.
+#[tauri::command]
+pub fn appearance_set(app: tauri::AppHandle, style: String) {
+    #[cfg(target_os = "ios")]
+    {
+        use tauri::Manager;
+        if let Some(b) = app.try_state::<tauri_plugin_kizuna_browser::Browser<tauri::Wry>>() {
+            let _ = b.set_appearance(&style);
+        }
+    }
+    #[cfg(not(target_os = "ios"))]
+    let _ = (app, style);
+}
+
 #[tauri::command]
 pub fn now_ms() -> i64 {
     db::now_ms()

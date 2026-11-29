@@ -50,6 +50,11 @@ struct StatusBarArgs {
     hidden: bool,
 }
 
+#[derive(Serialize)]
+struct AppearanceArgs<'a> {
+    style: &'a str,
+}
+
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct CookieResult {
@@ -89,6 +94,11 @@ impl<R: Runtime> Browser<R> {
     /// Hides or shows the system status bar (the reader's immersive mode).
     pub fn set_status_bar_hidden(&self, hidden: bool) -> Result<(), String> {
         self.call::<serde_json::Value>("statusBar", StatusBarArgs { hidden }).map(|_| ())
+    }
+
+    /// Native UI appearance: "light", "dark" or "system" (status bar text, sheets, pickers).
+    pub fn set_appearance(&self, style: &str) -> Result<(), String> {
+        self.call::<serde_json::Value>("appearance", AppearanceArgs { style }).map(|_| ())
     }
 
     /// A cookie the page's data store holds for `url` (HttpOnly ones included).

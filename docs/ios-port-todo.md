@@ -54,7 +54,7 @@ Tick items as they land. Each phase ends with something testable in the CI Simul
 - [ ] Share sheet for novel links
 - [x] App icon set (opaque, `src-tauri/icons/ios/`)
 - [x] Launch screen in splash pink (`scripts/patch-ios-project.py`, run after `tauri ios init`)
-- [ ] Dark/light follows the system theme option
+- [x] Dark/light follows the system theme option (web side already did; native UI now follows the app's Light/Dark choice via the plugin's `appearance`: status bar text, verification sheet, pickers). Needs a CI build + look
 
 ## Phase 5: Cloudflare sites
 - [x] Fixed: page `fetch` ran on about:blank (statement-list script was a syntax error in the iOS eval wrapper); CI now shows the real Cloudflare check in the sheet

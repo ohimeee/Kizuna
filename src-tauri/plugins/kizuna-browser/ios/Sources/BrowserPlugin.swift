@@ -28,6 +28,11 @@ class StatusBarArgs: Decodable {
   let hidden: Bool
 }
 
+class AppearanceArgs: Decodable {
+  /// "light", "dark" or "system"
+  let style: String
+}
+
 /// The reader hides the status bar while its own bars are hidden (as on Android). iOS asks the
 /// root view controller, which Tauri owns, so its class gets a `prefersStatusBarHidden` that
 /// reads this flag (installed once, the first time the reader asks).
@@ -195,6 +200,19 @@ class BrowserPlugin: Plugin {
       StatusBar.install(on: root)
       StatusBar.hidden = args.hidden
       UIView.animate(withDuration: 0.2) { root.setNeedsStatusBarAppearanceUpdate() }
+      invoke.resolve()
+    }
+  }
+
+  /// The app's Light/Dark choice for native UI: status bar text, the verification sheet, pickers.
+  /// "system" follows the phone's own setting.
+  @objc public func appearance(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(AppearanceArgs.self)
+    DispatchQueue.main.async {
+      let style: UIUserInterfaceStyle = args.style == "dark" ? .dark : args.style == "light" ? .light : .unspecified
+      for scene in UIApplication.shared.connectedScenes {
+        (scene as? UIWindowScene)?.windows.forEach { $0.overrideUserInterfaceStyle = style }
+      }
       invoke.resolve()
     }
   }
