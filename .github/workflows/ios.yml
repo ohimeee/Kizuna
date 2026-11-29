@@ -71,6 +71,7 @@ jobs:
           (cd "$(dirname "$APP")" && zip -qry "$GITHUB_WORKSPACE/out/Kizuna-sim.zip" "$(basename "$APP")")
 
       - name: Smoke test in the Simulator
+        id: smoke
         timeout-minutes: 12
         continue-on-error: true
         run: |
@@ -129,6 +130,13 @@ jobs:
           name: kizuna-ios
           path: out/
           if-no-files-found: warn
+
+      # The smoke step may fail without stopping the uploads above; the run still goes red.
+      - name: Fail if the self-test failed
+        if: steps.smoke.outcome == 'failure'
+        run: |
+          echo "::error::the iOS self-test failed; see the kizuna-ios artifact (smoke.json, screens, app-log.txt)"
+          exit 1
 
       - name: Publish release (tags only)
         if: startsWith(github.ref, 'refs/tags/v')

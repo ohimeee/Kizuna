@@ -485,9 +485,13 @@ pub async fn settings_set(state: Shared<'_>, key: String, value: serde_json::Val
     blocking(&state, move |s| s.db.set_setting(&key, &value)).await
 }
 
+// Commands that call the iOS plugin must be `async`: a sync command runs on the main thread,
+// and the plugin's Swift side finishes on the main queue, so waiting for it there deadlocks
+// the whole app (it froze on the launch screen when appearance_set was sync).
+
 /// iOS: hides/shows the system status bar (the reader's immersive mode). No-op elsewhere.
 #[tauri::command]
-pub fn status_bar_set_hidden(app: tauri::AppHandle, hidden: bool) {
+pub async fn status_bar_set_hidden(app: tauri::AppHandle, hidden: bool) {
     #[cfg(target_os = "ios")]
     {
         use tauri::Manager;
@@ -501,7 +505,7 @@ pub fn status_bar_set_hidden(app: tauri::AppHandle, hidden: bool) {
 
 /// iOS: the system share sheet for a link. Errors elsewhere (the UI only offers it on iOS).
 #[tauri::command]
-pub fn share_link(app: tauri::AppHandle, url: String, title: Option<String>) -> CmdResult<()> {
+pub async fn share_link(app: tauri::AppHandle, url: String, title: Option<String>) -> CmdResult<()> {
     #[cfg(target_os = "ios")]
     {
         use tauri::Manager;
@@ -519,7 +523,7 @@ pub fn share_link(app: tauri::AppHandle, url: String, title: Option<String>) -> 
 
 /// iOS: the app's Light/Dark choice for native UI ("light", "dark" or "system"). No-op elsewhere.
 #[tauri::command]
-pub fn appearance_set(app: tauri::AppHandle, style: String) {
+pub async fn appearance_set(app: tauri::AppHandle, style: String) {
     #[cfg(target_os = "ios")]
     {
         use tauri::Manager;
