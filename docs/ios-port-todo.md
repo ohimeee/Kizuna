@@ -50,7 +50,7 @@ Tick items as they land. Each phase ends with something testable in the CI Simul
 
 ## Phase 4: Platform features
 - [x] Backup import through the iOS Files picker (no `accept` filter on iOS: .tachibk has no UTType)
-- [ ] Downloads queue runs while the app is open, pauses in the background, resumes on return
+- [x] Downloads queue runs while the app is open, pauses in the background, resumes on return (only an automatic pause is undone; the chapter cut off by the suspension is re-queued within 20 s of returning; manga pages retry twice)
 - [ ] Share sheet for novel links
 - [x] App icon set (opaque, `src-tauri/icons/ios/`)
 - [x] Launch screen in splash pink (`scripts/patch-ios-project.py`, run after `tauri ios init`)

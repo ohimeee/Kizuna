@@ -26,6 +26,9 @@ use crate::plugins;
 
 const PAUSE_BETWEEN_CHAPTERS: Duration = Duration::from_millis(400);
 const PAUSE_BETWEEN_PAGES: Duration = Duration::from_millis(150);
+/// A page that fails is tried this many more times (flaky mobile data, an app just resumed).
+const PAGE_RETRIES: u32 = 2;
+const PAGE_RETRY_WAIT: Duration = Duration::from_millis(1500);
 /// Folder and file name length limit, so paths stay well under Windows' 260 characters.
 const MAX_NAME: usize = 80;
 
@@ -433,19 +436,29 @@ fn save_manga_chapter(state: &AppState, novel: &Novel, chapter: &Chapter, progre
     progress(0, pages.len());
     for (i, p) in pages.iter().enumerate() {
         let raw = tmp.join(format!("{i:03}.img"));
-        let saved = match p {
-            PageSource::Plugin(item) => {
-                let path = plugin.as_deref().expect("plugin pages come from a plugin");
-                crate::manga::images::plugin_image(path, &item.url, &item.headers, &raw)
-            }
-            PageSource::Host { image, page } => {
-                let url = match image {
-                    Some(u) => u.clone(),
-                    None => crate::manga::image_url(&state.manga, &novel.source_id, page)?,
-                };
-                crate::manga::image(&state.manga, &novel.source_id, &url, &raw).map(|_| ())
+        let fetch = || -> Result<()> {
+            match p {
+                PageSource::Plugin(item) => {
+                    let path = plugin.as_deref().expect("plugin pages come from a plugin");
+                    crate::manga::images::plugin_image(path, &item.url, &item.headers, &raw)
+                }
+                PageSource::Host { image, page } => {
+                    let url = match image {
+                        Some(u) => u.clone(),
+                        None => crate::manga::image_url(&state.manga, &novel.source_id, page)?,
+                    };
+                    crate::manga::image(&state.manga, &novel.source_id, &url, &raw).map(|_| ())
+                }
             }
         };
+        let mut saved = fetch();
+        for _ in 0..PAGE_RETRIES {
+            if saved.is_ok() {
+                break;
+            }
+            std::thread::sleep(PAGE_RETRY_WAIT);
+            saved = fetch();
+        }
         saved.with_context(|| format!("page {} of {}", i + 1, pages.len()))?;
         let ext = crate::manga::images::extension(&std::fs::read(&raw)?);
         std::fs::rename(&raw, tmp.join(format!("{i:03}.{ext}")))?;

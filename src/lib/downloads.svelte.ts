@@ -1,6 +1,10 @@
 // Live download status, fed by the Rust worker's `download-progress` events.
 import { listen } from "@tauri-apps/api/event";
 import { api, type DownloadProgress, type QueueItem } from "./api";
+import { isMobile } from "./platform";
+
+/** How long after coming back a failure still counts as caused by the suspension. */
+const RESUME_GRACE_MS = 20_000;
 
 export type ChapterDl = "queued" | "downloading" | "failed";
 
@@ -22,6 +26,41 @@ class DownloadsStore {
     this.started = true;
     await this.refresh();
     await listen<DownloadProgress>("download-progress", (e) => this.apply(e.payload));
+    if (isMobile) document.addEventListener("visibilitychange", () => this.onVisibility());
+  }
+
+  // Phones suspend apps in the background, so downloads only run while Kizuna is open: the
+  // queue pauses when it's hidden and resumes on return (only if it was running, so a pause
+  // the user chose stays). The chapter cut off by the suspension is queued again, not failed.
+  private autoPaused = false;
+  private interrupted: number | null = null;
+  private resumedAt = 0;
+
+  private onVisibility() {
+    if (document.visibilityState === "hidden") {
+      this.interrupted = this.active?.chapterId ?? null;
+      if (!this.paused && this.count) {
+        this.autoPaused = true;
+        this.paused = true;
+        api.downloadsSetPaused(true).catch(console.error);
+      }
+    } else {
+      this.resumedAt = Date.now();
+      if (this.autoPaused) {
+        this.autoPaused = false;
+        this.paused = false;
+        api.downloadsSetPaused(false).catch(console.error);
+      }
+    }
+  }
+
+  /** A failure of the chapter that was downloading when the app was hidden: queue it again. */
+  private requeueIfInterrupted(chapterId: number): boolean {
+    if (chapterId !== this.interrupted) return false;
+    if (document.visibilityState !== "hidden" && Date.now() - this.resumedAt > RESUME_GRACE_MS) return false;
+    this.interrupted = null;
+    api.downloadsEnqueue([chapterId]).catch(console.error);
+    return true;
   }
 
   async refresh() {
@@ -54,6 +93,7 @@ class DownloadsStore {
         this.lastDone = { chapterId: p.chapterId, novelId: p.novelId };
         break;
       case "failed":
+        if (this.requeueIfInterrupted(p.chapterId)) break;
         this.status[p.chapterId] = "failed";
         delete this.progress[p.chapterId];
         this.errors[p.chapterId] = p.error;
