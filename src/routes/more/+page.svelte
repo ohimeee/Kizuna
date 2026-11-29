@@ -14,6 +14,7 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { renderReleaseNotes } from "$lib/releaseNotes";
   import FeedbackDialog from "$lib/components/FeedbackDialog.svelte";
+  import StatsSummary from "$lib/components/StatsSummary.svelte";
 
   const REPO = "https://github.com/ohimeee/Kizuna-Desktop";
   const ANDROID = "https://github.com/ohimeee/Kizuna";
@@ -91,6 +92,11 @@
           <input type="checkbox" checked={settings.values.incognito} onchange={(e) => settings.set("incognito", (e.target as HTMLInputElement).checked)} />
           <span class="switch"></span>
         </label>
+      </section>
+
+      <section>
+        <h2 class="label-large">Your stats</h2>
+        <StatsSummary />
       </section>
       <section>
         <h2 class="label-large">Appearance</h2>

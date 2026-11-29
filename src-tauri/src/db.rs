@@ -72,6 +72,14 @@ CREATE TABLE IF NOT EXISTS history (
 );
 CREATE INDEX IF NOT EXISTS history_last_read ON history(last_read);
 
+-- Screen time: seconds the app was in front and in use, per local day (YYYY-MM-DD).
+CREATE TABLE IF NOT EXISTS usage (
+    day      TEXT    PRIMARY KEY,
+    novel_s  INTEGER NOT NULL DEFAULT 0,
+    manga_s  INTEGER NOT NULL DEFAULT 0,
+    other_s  INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -146,6 +154,40 @@ pub struct Category {
     pub name: String,
     pub sort: i64,
 }
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Stats {
+    pub novels: i64,
+    pub manga: i64,
+    pub chapters_read: i64,
+    pub unread: i64,
+    pub downloaded: i64,
+    pub bookmarked: i64,
+    pub finished: i64,
+    /// last-read times (ms) of chapters read since the requested start
+    pub activity: Vec<i64>,
+    pub top_titles: Vec<TopTitle>,
+    pub top_sources: Vec<TopSource>,
+    pub top_genres: Vec<TopGenre>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Usage { pub days: Vec<UsageDay>, pub total: i64, pub first_day: Option<String> }
+
+#[derive(Debug, Clone, Serialize)]
+pub struct UsageDay { pub day: String, pub novel: i64, pub manga: i64, pub other: i64 }
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TopTitle { pub id: i64, pub title: String, pub cover: Option<String>, pub kind: String, pub read: i64 }
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TopSource { pub source_id: String, pub kind: String, pub titles: i64 }
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TopGenre { pub name: String, pub titles: i64 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -604,6 +646,92 @@ impl Db {
         Ok(())
     }
 
+    /// Adds screen time to a local day. Seconds are capped per call so a bad clock can't inflate it.
+    pub fn add_usage(&self, day: &str, novel_s: i64, manga_s: i64, other_s: i64) -> Result<()> {
+        let c = |s: i64| s.clamp(0, 600);
+        self.conn().execute(
+            "INSERT INTO usage (day, novel_s, manga_s, other_s) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(day) DO UPDATE SET novel_s = novel_s + excluded.novel_s,
+               manga_s = manga_s + excluded.manga_s, other_s = other_s + excluded.other_s",
+            params![day, c(novel_s), c(manga_s), c(other_s)],
+        )?;
+        Ok(())
+    }
+
+    /// Screen time per day from `since_day` on, plus all-time totals and the first tracked day.
+    pub fn usage(&self, since_day: &str) -> Result<Usage> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare_cached("SELECT day, novel_s, manga_s, other_s FROM usage WHERE day >= ?1 ORDER BY day")?;
+        let days = stmt
+            .query_map([since_day], |r| Ok(UsageDay { day: r.get(0)?, novel: r.get(1)?, manga: r.get(2)?, other: r.get(3)? }))?
+            .collect::<rusqlite::Result<_>>()?;
+        let (total, first): (i64, Option<String>) = conn.query_row(
+            "SELECT COALESCE(SUM(novel_s + manga_s + other_s), 0), MIN(day) FROM usage",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok(Usage { days, total, first_day: first })
+    }
+
+    /// Library statistics for More. "Library" means favorited titles. `since_ms` bounds the
+    /// reading-activity timestamps (history keeps one row per chapter: its last read time).
+    pub fn stats(&self, since_ms: i64) -> Result<Stats> {
+        let conn = self.conn();
+        let one = |sql: &str| -> Result<i64> { Ok(conn.query_row(sql, [], |r| r.get(0))?) };
+        let lib = "FROM chapters c JOIN novels n ON n.id = c.novel_id WHERE n.favorite = 1";
+        let mut s = Stats {
+            novels: one("SELECT COUNT(*) FROM novels WHERE favorite = 1 AND kind = 'novel'")?,
+            manga: one("SELECT COUNT(*) FROM novels WHERE favorite = 1 AND kind = 'manga'")?,
+            chapters_read: one(&format!("SELECT COUNT(*) {lib} AND c.read = 1"))?,
+            unread: one(&format!("SELECT COUNT(*) {lib} AND c.read = 0"))?,
+            downloaded: one("SELECT COUNT(*) FROM chapters WHERE download_path IS NOT NULL")?,
+            bookmarked: one(&format!("SELECT COUNT(*) {lib} AND c.bookmark = 1"))?,
+            // titles with chapters and none left unread
+            finished: one(
+                "SELECT COUNT(*) FROM novels n WHERE n.favorite = 1
+                   AND EXISTS (SELECT 1 FROM chapters c WHERE c.novel_id = n.id)
+                   AND NOT EXISTS (SELECT 1 FROM chapters c WHERE c.novel_id = n.id AND c.read = 0)",
+            )?,
+            activity: Vec::new(),
+            top_titles: Vec::new(),
+            top_sources: Vec::new(),
+            top_genres: Vec::new(),
+        };
+        let mut stmt = conn.prepare_cached("SELECT last_read FROM history WHERE last_read >= ?1")?;
+        s.activity = stmt.query_map([since_ms], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        let mut stmt = conn.prepare_cached(
+            "SELECT n.id, n.title, n.cover, n.kind, COUNT(*) FROM chapters c JOIN novels n ON n.id = c.novel_id
+             WHERE n.favorite = 1 AND c.read = 1 GROUP BY n.id ORDER BY COUNT(*) DESC, n.title LIMIT 5",
+        )?;
+        s.top_titles = stmt
+            .query_map([], |r| Ok(TopTitle { id: r.get(0)?, title: r.get(1)?, cover: r.get(2)?, kind: r.get(3)?, read: r.get(4)? }))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut stmt = conn.prepare_cached(
+            "SELECT source_id, kind, COUNT(*) FROM novels WHERE favorite = 1 GROUP BY source_id ORDER BY COUNT(*) DESC LIMIT 5",
+        )?;
+        s.top_sources = stmt
+            .query_map([], |r| Ok(TopSource { source_id: r.get(0)?, kind: r.get(1)?, titles: r.get(2)? }))?
+            .collect::<rusqlite::Result<_>>()?;
+        // genres are a JSON array per title; tally them case-insensitively, keep the first spelling
+        let mut tally: std::collections::HashMap<String, (String, i64)> = std::collections::HashMap::new();
+        let mut stmt = conn.prepare_cached("SELECT genres FROM novels WHERE favorite = 1")?;
+        for g in stmt.query_map([], |r| r.get::<_, String>(0))? {
+            let list: Vec<String> = serde_json::from_str(&g?).unwrap_or_default();
+            for name in list {
+                let name = name.trim().to_string();
+                if name.is_empty() {
+                    continue;
+                }
+                tally.entry(name.to_lowercase()).or_insert((name, 0)).1 += 1;
+            }
+        }
+        let mut genres: Vec<TopGenre> = tally.into_values().map(|(name, titles)| TopGenre { name, titles }).collect();
+        genres.sort_by(|a, b| b.titles.cmp(&a.titles).then_with(|| a.name.cmp(&b.name)));
+        genres.truncate(6);
+        s.top_genres = genres;
+        Ok(s)
+    }
+
     pub fn updates(&self, limit: i64) -> Result<Vec<UpdateItem>> {
         let conn = self.conn();
         let mut stmt = conn.prepare_cached(&format!(
@@ -672,6 +800,52 @@ mod tests {
         assert_eq!(db.chapter_memo(chapters[1].id).unwrap(), "{}");
         db.sync_chapters(id, &[ch("a"), ch("b")]).unwrap();
         assert_eq!(db.chapter_memo(chapters[0].id).unwrap(), r#"{"p":"x"}"#, "None keeps the stored memo");
+        drop(db);
+        let _ = std::fs::remove_file(dir);
+    }
+
+    #[test]
+    fn stats_count_the_library() {
+        let dir = std::env::temp_dir().join(format!("kizuna-test-stats-{}.db", now_ms()));
+        let db = Db::open(&dir).unwrap();
+        let n = db.upsert_listed_novel("src.a", "/n", "Novel", None).unwrap();
+        let m = db.upsert_listed("src.b", "/m", "Manga", None, "manga").unwrap();
+        let other = db.upsert_listed_novel("src.a", "/x", "Not in library", None).unwrap();
+        db.set_favorite(n, true).unwrap();
+        db.set_favorite(m, true).unwrap();
+        db.conn().execute("UPDATE novels SET genres = '[\"Fantasy\",\"Action\"]' WHERE id = ?1", [n]).unwrap();
+        db.conn().execute("UPDATE novels SET genres = '[\"fantasy\"]' WHERE id = ?1", [m]).unwrap();
+        db.sync_chapters(n, &[ch("1"), ch("2"), ch("3")]).unwrap();
+        db.sync_chapters(m, &[ch("1")]).unwrap();
+        db.sync_chapters(other, &[ch("1")]).unwrap();
+        let nc = db.chapters(n).unwrap();
+        db.save_progress(nc[0].id, 0, 100, true).unwrap();
+        db.save_progress(nc[1].id, 0, 100, true).unwrap();
+        db.save_progress(db.chapters(m).unwrap()[0].id, 0, 100, true).unwrap();
+        db.save_progress(db.chapters(other).unwrap()[0].id, 0, 100, true).unwrap();
+        db.set_bookmark(&[nc[2].id], true).unwrap();
+
+        let s = db.stats(0).unwrap();
+        assert_eq!((s.novels, s.manga), (1, 1));
+        assert_eq!(s.chapters_read, 3, "the non-library title's read chapter doesn't count");
+        assert_eq!(s.unread, 1);
+        assert_eq!(s.bookmarked, 1);
+        assert_eq!(s.finished, 1, "only the manga has nothing left unread");
+        assert_eq!(s.activity.len(), 4, "activity is every chapter read since the start");
+        assert_eq!(s.top_titles[0].title, "Novel");
+        assert_eq!(s.top_titles[0].read, 2);
+        assert_eq!(s.top_genres[0].name, "Fantasy");
+        assert_eq!(s.top_genres[0].titles, 2, "genres tally case-insensitively");
+        assert!(db.stats(now_ms() + 60_000).unwrap().activity.is_empty());
+
+        db.add_usage("2026-11-27", 60, 0, 30).unwrap();
+        db.add_usage("2026-11-28", 0, 120, 10).unwrap();
+        db.add_usage("2026-11-28", 30, 0, 99_999).unwrap(); // capped at 600 per call
+        let u = db.usage("2026-11-28").unwrap();
+        assert_eq!(u.days.len(), 1);
+        assert_eq!((u.days[0].novel, u.days[0].manga, u.days[0].other), (30, 120, 610));
+        assert_eq!(u.total, 90 + 760);
+        assert_eq!(u.first_day.as_deref(), Some("2026-11-27"));
         drop(db);
         let _ = std::fs::remove_file(dir);
     }

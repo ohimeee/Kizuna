@@ -306,6 +306,21 @@ pub async fn history_clear(state: Shared<'_>) -> CmdResult<()> {
 }
 
 #[tauri::command]
+pub async fn usage_add(state: Shared<'_>, day: String, novel: i64, manga: i64, other: i64) -> CmdResult<()> {
+    blocking(&state, move |s| s.db.add_usage(&day, novel, manga, other)).await
+}
+
+#[tauri::command]
+pub async fn usage_get(state: Shared<'_>, since_day: String) -> CmdResult<crate::db::Usage> {
+    blocking(&state, move |s| s.db.usage(&since_day)).await
+}
+
+#[tauri::command]
+pub async fn library_stats(state: Shared<'_>, since_ms: i64) -> CmdResult<crate::db::Stats> {
+    blocking(&state, move |s| s.db.stats(since_ms)).await
+}
+
+#[tauri::command]
 pub async fn updates_list(state: Shared<'_>) -> CmdResult<Vec<UpdateItem>> {
     blocking(&state, |s| s.db.updates(500)).await
 }

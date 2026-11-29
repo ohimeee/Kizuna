@@ -13,11 +13,13 @@
   import { updater } from "$lib/updater.svelte";
   import { applyTheme } from "$lib/theme/apply";
   import { onMount, tick } from "svelte";
+  import { startUsageTracking } from "$lib/usage.svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
 
   let { children } = $props();
 
   onMount(() => {
+    startUsageTracking();
     // The window starts hidden (tauri.conf.json) so it never flashes white; the splash in
     // app.html is already painted by now, so show it.
     getCurrentWindow().show().catch(() => {});
@@ -56,14 +58,13 @@
   <div class="shell">
     {#if settings.values.incognito && !immersive}
       <!-- like Android's banner: never forget nothing is being saved (not in the full-window readers) -->
-      <!-- the whole bar turns it off; the pill is the visible hint -->
-      <button class="incognito-bar" title="Turn off incognito mode" onclick={() => settings.set("incognito", false)}>
+      <!-- clicking the bar turns it off (tooltip + hover tint are the hint) -->
+      <button class="incognito-bar" title="Click to turn off incognito mode" onclick={() => settings.set("incognito", false)}>
         <span class="inc-msg">
-          <Icon name="visibility_off" size={18} />
+          <Icon name="visibility_off" size={15} />
           <b>Incognito mode</b>
           <span class="inc-sub">History and reading progress aren't being saved</span>
         </span>
-        <span class="inc-off">Turn off</span>
       </button>
     {/if}
     <div class="app" class:immersive>
@@ -90,31 +91,21 @@
     align-items: center;
     justify-content: center;
     gap: 14px;
-    min-height: 36px;
+    height: 26px;
     padding: 0 16px;
     width: 100%;
     border: none;
     background: var(--tertiary-container, var(--secondary-container));
     color: var(--on-tertiary-container, var(--on-secondary-container));
     font: inherit;
-    font-size: 13px;
+    font-size: 12px;
     cursor: pointer;
   }
-  .incognito-bar:hover .inc-off { background: color-mix(in srgb, currentColor 14%, transparent); }
+  .incognito-bar:hover { background: color-mix(in srgb, currentColor 10%, var(--tertiary-container, var(--secondary-container))); }
   .inc-msg { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
   .inc-msg b { font-weight: 600; white-space: nowrap; }
   .inc-sub { opacity: 0.8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .inc-sub::before { content: "·"; margin-right: 8px; opacity: 0.7; }
-  .inc-off {
-    flex: none;
-    padding: 2px 12px;
-    border: 1px solid currentColor;
-    border-radius: 12px;
-    background: transparent;
-    color: inherit;
-    font-size: 12px;
-    font-weight: 600;
-  }
   main {
     flex: 1;
     min-width: 0;
