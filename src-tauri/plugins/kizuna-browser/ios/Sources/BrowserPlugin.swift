@@ -28,6 +28,10 @@ class StatusBarArgs: Decodable {
   let hidden: Bool
 }
 
+class PathArgs: Decodable {
+  let path: String
+}
+
 class ShareArgs: Decodable {
   let url: String
   let title: String?
@@ -206,6 +210,22 @@ class BrowserPlugin: Plugin {
       StatusBar.hidden = args.hidden
       UIView.animate(withDuration: 0.2) { root.setNeedsStatusBarAppearanceUpdate() }
       invoke.resolve()
+    }
+  }
+
+  /// Keeps a folder (and everything in it) out of iCloud/device backups: downloaded chapters can
+  /// be fetched again, and Apple asks apps not to back up re-downloadable data.
+  @objc public func excludeFromBackup(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(PathArgs.self)
+    var url = URL(fileURLWithPath: args.path, isDirectory: true)
+    do {
+      try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+      var values = URLResourceValues()
+      values.isExcludedFromBackup = true
+      try url.setResourceValues(values)
+      invoke.resolve()
+    } catch {
+      invoke.reject(error.localizedDescription)
     }
   }
 

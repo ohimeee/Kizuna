@@ -56,6 +56,11 @@ struct AppearanceArgs<'a> {
 }
 
 #[derive(Serialize)]
+struct PathArgs<'a> {
+    path: &'a str,
+}
+
+#[derive(Serialize)]
 struct ShareArgs<'a> {
     url: &'a str,
     title: Option<&'a str>,
@@ -100,6 +105,12 @@ impl<R: Runtime> Browser<R> {
     /// Hides or shows the system status bar (the reader's immersive mode).
     pub fn set_status_bar_hidden(&self, hidden: bool) -> Result<(), String> {
         self.call::<serde_json::Value>("statusBar", StatusBarArgs { hidden }).map(|_| ())
+    }
+
+    /// Keeps a folder out of iCloud/device backups (created if missing). Don't call this on the
+    /// main thread: it waits for the Swift side.
+    pub fn exclude_from_backup(&self, path: &str) -> Result<(), String> {
+        self.call::<serde_json::Value>("excludeFromBackup", PathArgs { path }).map(|_| ())
     }
 
     /// Opens the system share sheet for a link.

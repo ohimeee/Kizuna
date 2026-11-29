@@ -72,6 +72,20 @@ pub fn run() {
                 image_cache: data_dir.join("image-cache"),
             });
             app.manage(state.clone());
+            // iOS: downloaded chapters stay out of iCloud backups (they can be fetched again).
+            // Off the main thread: setup runs on it, and the plugin call waits for Swift.
+            #[cfg(target_os = "ios")]
+            {
+                let handle = app.handle().clone();
+                let dir = state.downloads.dir();
+                std::thread::spawn(move || {
+                    if let Some(b) = handle.try_state::<tauri_plugin_kizuna_browser::Browser<tauri::Wry>>()
+                        && let Err(e) = b.exclude_from_backup(&dir.to_string_lossy())
+                    {
+                        eprintln!("excluding downloads from backup: {e}");
+                    }
+                });
+            }
             // CI only: the Simulator smoke test launches the app with KIZUNA_SMOKE set.
             if smoke::enabled() {
                 smoke::start(state, data_dir.join("smoke.json"));
