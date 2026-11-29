@@ -116,6 +116,30 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
   downloads_state: () => ({ active: null, queue: [], paused: false }),
   downloads_size: () => 0,
   downloads_location: () => ({ path: "/preview/downloads", isDefault: true }),
+  library_stats: () => ({
+    novels: library.filter((n) => n.kind === "novel").length,
+    manga: library.filter((n) => n.kind === "manga").length,
+    chaptersRead: 342,
+    unread: 87,
+    downloaded: 30,
+    bookmarked: 4,
+    finished: 2,
+    // a few chapters on most of the last 120 days
+    activity: Array.from({ length: 400 }, (_, i) => now - Math.floor((i * 7919) % 120) * day - (i % 5) * 3_600_000),
+    topTitles: library.slice(0, 5).map((n, i) => ({ id: n.id, title: n.title, cover: n.cover, kind: n.kind, read: 90 - i * 15 })),
+    topSources: [{ sourceId: "royalroad", kind: "novel", titles: 6 }, { sourceId: "scribblehub", kind: "novel", titles: 3 }],
+    topGenres: [{ name: "Fantasy", titles: 9 }, { name: "Action", titles: 7 }, { name: "Romance", titles: 2 }],
+  }),
+  usage_get: () => {
+    const days = Array.from({ length: 14 }, (_, i) => {
+      const d = new Date(now - (13 - i) * day);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      return { day: key, novel: ((i * 37) % 60) * 60, manga: ((i * 13) % 20) * 60, other: 300 + i * 30 };
+    });
+    return { days, total: 90 * 3600, firstDay: days[0].day };
+  },
+  usage_add: () => null,
+  manga_sources_cached: () => ({}),
   now_ms: () => Date.now(),
   "plugin:window|show": () => null,
   status_bar_set_hidden: () => null,

@@ -16,6 +16,9 @@
   import { renderReleaseNotes } from "$lib/releaseNotes";
   import FeedbackDialog from "$lib/components/FeedbackDialog.svelte";
   import { page } from "$app/state";
+  import StatsSummary from "$lib/components/StatsSummary.svelte";
+  import { loadStats } from "$lib/statsView";
+  import { duration } from "$lib/stats";
 
   // Release notes, issues and links: the iOS build lives in its own repo.
   const REPO_NAME = isMobile ? "ohimeee/Kizuna-iOS" : "ohimeee/Kizuna-Desktop";
@@ -71,7 +74,7 @@
     const found = await updater.check();
     if (!found) toast(updater.lastError ? "Couldn't check for updates" : "You're on the latest version");
   }
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
 
   let version = $state("");
   onMount(async () => (version = await getVersion()));
@@ -102,6 +105,20 @@
   const queueText = $derived(
     downloads.count ? `${downloads.paused ? "Paused" : "Downloading"} · ${downloads.count} remaining` : "",
   );
+
+  // Subtitle of the phone menu's Statistics row, like "340 chapters read · 1h 20m today".
+  let statsText = $state("");
+  $effect(() => {
+    if (!phone || section) return;
+    untrack(() =>
+      loadStats()
+        .then((v) => {
+          const today = v.today.novel + v.today.manga + v.today.other;
+          statsText = `${v.lib.chaptersRead.toLocaleString()} chapters read · ${duration(today)} today`;
+        })
+        .catch(() => {}),
+    );
+  });
 
   let removeDialog = $state(false);
   function removeEngine() {
@@ -147,6 +164,10 @@
             <span class="two-line"><span>Download queue</span>{#if queueText}<span class="body-small muted">{queueText}</span>{/if}</span>
           </a>
           <a class="row link" href="/more/categories"><Icon name="label" /><span>Categories</span></a>
+          <a class="row link" href="/more/stats">
+            <Icon name="query_stats" />
+            <span class="two-line"><span>Statistics</span>{#if statsText}<span class="body-small muted">{statsText}</span>{/if}</span>
+          </a>
           <a class="row link" href="/more?section=data"><Icon name="storage" /><span>Data and storage</span></a>
         </section>
         <section class="menu">
@@ -164,6 +185,11 @@
           <input type="checkbox" checked={settings.values.incognito} onchange={(e) => settings.set("incognito", (e.target as HTMLInputElement).checked)} />
           <span class="switch"></span>
         </label>
+      </section>
+
+      <section>
+        <h2 class="label-large">Your stats</h2>
+        <StatsSummary />
       </section>
       {/if}
       {#if shows("settings")}

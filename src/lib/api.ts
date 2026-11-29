@@ -143,6 +143,9 @@ export const api = {
   historyList: () => invoke<HistoryItem[]>("history_list"),
   historyRemove: (novelId: number) => invoke<void>("history_remove", { novelId }),
   historyClear: () => invoke<void>("history_clear"),
+  libraryStats: (sinceMs: number) => invoke<LibraryStats>("library_stats", { sinceMs }),
+  usageAdd: (day: string, novel: number, manga: number, other: number) => invoke<void>("usage_add", { day, novel, manga, other }),
+  usageGet: (sinceDay: string) => invoke<Usage>("usage_get", { sinceDay }),
   updatesList: () => invoke<UpdateItem[]>("updates_list"),
 
   downloadsEnqueue: (chapterIds: number[]) => invoke<void>("downloads_enqueue", { chapterIds }),
@@ -170,3 +173,20 @@ export function errorText(e: unknown): string {
     .replace(/\s+at [\s\S]*$/, "")
     .trim();
 }
+
+export interface LibraryStats {
+  novels: number;
+  manga: number;
+  chaptersRead: number;
+  unread: number;
+  downloaded: number;
+  bookmarked: number;
+  finished: number;
+  /** last-read times (ms) of chapters read since the requested start */
+  activity: number[];
+  topTitles: { id: number; title: string; cover: string | null; kind: string; read: number }[];
+  topSources: { sourceId: string; kind: string; titles: number }[];
+  topGenres: { name: string; titles: number }[];
+}
+export interface UsageDay { day: string; novel: number; manga: number; other: number }
+export interface Usage { days: UsageDay[]; total: number; firstDay: string | null }
