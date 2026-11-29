@@ -39,6 +39,8 @@ struct MangaAttempt {
     pages: usize,
     image_bytes: u64,
     cover_bytes: u64,
+    /// Pages saved by downloading the first chapter through the download queue's code.
+    downloaded_pages: usize,
     error: Option<String>,
 }
 
@@ -157,6 +159,12 @@ fn try_manga(state: &AppState, out: &std::path::Path, m: &mut MangaAttempt) -> R
         m.cover_bytes = std::fs::metadata(&file)?.len();
         anyhow::ensure!(m.cover_bytes > 2_000, "cover is only {} bytes", m.cover_bytes);
     }
+    // Download the chapter the way the queue does, then check the reader would find every page.
+    let ch = state.db.chapters(id)?.into_iter().find(|c| c.url == list[0].url).context("saved chapter")?;
+    let item = crate::downloads::QueueItem { chapter_id: ch.id, novel_id: id, chapter_name: ch.name.clone(), novel_title: novel.title.clone() };
+    crate::downloads::fetch_and_save(state, &item, &|_, _| {}).context("download")?;
+    m.downloaded_pages = state.downloads.pages(&state.db, ch.id).map(|p| p.len()).unwrap_or(0);
+    anyhow::ensure!(m.downloaded_pages == m.pages, "downloaded {} of {} pages", m.downloaded_pages, m.pages);
     m.ok = true;
     Ok(())
 }

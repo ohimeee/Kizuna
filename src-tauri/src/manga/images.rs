@@ -7,6 +7,7 @@
 //!
 //! (On Windows the webview addresses it as http://kimg.localhost/...)
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow};
@@ -75,16 +76,9 @@ fn serve(
     let path: PathBuf = cache_dir.join(format!("{:x}", md5::compute(key.as_bytes())));
 
     if !path.is_file() && let Ok(plugin) = plugins.path_for(&source) {
-        // A JS manga plugin: page URLs are already image URLs; send the site as Referer, which
-        // image hosts commonly require.
         let url = image.clone().or_else(|| page.clone()).ok_or_else(|| anyhow!("missing image url"))?;
-        let mut headers = std::collections::HashMap::new();
-        if let Ok(info) = crate::plugins::load_info(&plugin) {
-            headers.insert("Referer".to_string(), format!("{}/", info.base_url.trim_end_matches('/')));
-            headers.extend(info.image_headers);
-        }
         std::fs::create_dir_all(cache_dir)?;
-        crate::plugins::http::HTTP.download_with(&url, &headers, &path)?;
+        plugin_image(&plugin, &url, &HashMap::new(), &path)?;
     }
     if !path.is_file() {
         let url = match (image, page) {
@@ -98,6 +92,20 @@ fn serve(
     let bytes = std::fs::read(&path)?;
     let mime = sniff(&bytes);
     Ok((bytes, mime))
+}
+
+/// Downloads an image for a JS manga plugin (page URLs are already image URLs), sending the
+/// site as Referer, which image hosts commonly require, plus the plugin's own `imageHeaders`.
+/// `page_headers` (a page's own headers from `pageList`) win over both. Used by the image route
+/// and by chapter downloads.
+pub fn plugin_image(plugin: &Path, url: &str, page_headers: &HashMap<String, String>, out: &Path) -> Result<()> {
+    let mut headers = HashMap::new();
+    if let Ok(info) = crate::plugins::load_info(plugin) {
+        headers.insert("Referer".to_string(), format!("{}/", info.base_url.trim_end_matches('/')));
+        headers.extend(info.image_headers);
+    }
+    headers.extend(page_headers.clone());
+    crate::plugins::http::HTTP.download_with(url, &headers, out)
 }
 
 /// File extension for saved pages, from the file's magic bytes.
