@@ -18,6 +18,7 @@
   import { updater } from "$lib/updater.svelte";
   import { applyTheme } from "$lib/theme/apply";
   import { onMount, tick, untrack } from "svelte";
+  import { onNavigate } from "$app/navigation";
   import { startUsageTracking } from "$lib/usage.svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
 
@@ -66,6 +67,37 @@
   const TAB_ROOTS = ["/", "/library", "/updates", "/history", "/browse", "/more"];
   const canSwipeBack = $derived(isMobile && !TAB_ROOTS.includes(page.url.pathname));
 
+  // Page transitions on phones (View Transitions: iOS 18+; older iOS just switches pages).
+  // Forward slides the new page in from the right, back slides it out; switching tabs
+  // crossfades. Skipped after an edge swipe (the page already followed the finger), for
+  // chapter switches inside a reader, and with Reduce Motion.
+  let skipTransition = false;
+  const isReader = (p: string) => p.startsWith("/reader") || p.startsWith("/manga-reader");
+  onNavigate((nav) => {
+    const skip = skipTransition;
+    skipTransition = false;
+    const doc = document as Document & { startViewTransition?: (cb: () => Promise<void>) => unknown };
+    if (!isMobile || skip || !doc.startViewTransition || !nav.from || !nav.to) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const from = nav.from.url.pathname;
+    const to = nav.to.url.pathname;
+    if (isReader(from) && isReader(to)) return;
+    if (from === to && nav.from.url.search === nav.to.url.search) return;
+    const tabSwitch = TAB_ROOTS.includes(from) && TAB_ROOTS.includes(to);
+    document.documentElement.dataset.nav = tabSwitch ? "fade" : nav.type === "popstate" && (nav.delta ?? -1) < 0 ? "back" : "forward";
+    return new Promise<void>((resolve) => {
+      doc.startViewTransition!(async () => {
+        resolve();
+        await nav.complete;
+      });
+    });
+  });
+  function swipedBack() {
+    haptics.impact("soft");
+    skipTransition = true;
+    history.back();
+  }
+
   // The reader is full-window, no rail.
   const immersive = $derived(page.url.pathname.startsWith("/reader") || page.url.pathname.startsWith("/manga-reader"));
 </script>
@@ -85,7 +117,7 @@
     {/if}
     <div class="app" class:immersive>
       {#if !immersive}<NavRail />{/if}
-      <main use:swipeBack={{ enabled: canSwipeBack, onBack: () => { haptics.impact("soft"); history.back(); } }}>{@render children()}</main>
+      <main use:swipeBack={{ enabled: canSwipeBack, onBack: swipedBack }}>{@render children()}</main>
     </div>
   </div>
 {/if}
@@ -144,5 +176,27 @@
     min-width: 0;
     height: 100%;
     background: var(--background);
+    view-transition-name: page;
   }
+
+  /* Page transitions (phones): only the page area moves; the tab bar and the rest stay put. */
+  :global(::view-transition-group(root)) { animation: none; }
+  :global(::view-transition-old(page)),
+  :global(::view-transition-new(page)) {
+    animation-duration: 260ms;
+    animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+    animation-fill-mode: both;
+  }
+  :global(html[data-nav="forward"]::view-transition-old(page)) { animation-name: vt-out-left; }
+  :global(html[data-nav="forward"]::view-transition-new(page)) { animation-name: vt-in-right; }
+  :global(html[data-nav="back"]::view-transition-old(page)) { animation-name: vt-out-right; z-index: 1; }
+  :global(html[data-nav="back"]::view-transition-new(page)) { animation-name: vt-in-left; }
+  :global(html[data-nav="fade"]::view-transition-old(page)) { animation: vt-fade-out 150ms ease both; }
+  :global(html[data-nav="fade"]::view-transition-new(page)) { animation: vt-fade-in 150ms ease both; }
+  @keyframes -global-vt-in-right { from { transform: translateX(100%); } }
+  @keyframes -global-vt-out-left { to { transform: translateX(-25%); opacity: 0.6; } }
+  @keyframes -global-vt-in-left { from { transform: translateX(-25%); opacity: 0.6; } }
+  @keyframes -global-vt-out-right { to { transform: translateX(100%); } }
+  @keyframes -global-vt-fade-out { to { opacity: 0; } }
+  @keyframes -global-vt-fade-in { from { opacity: 0; } }
 </style>
