@@ -29,6 +29,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Booting takes 1-2 minutes: start it now so it's ready when the builds finish.
+      - name: Boot the Simulator in the background
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
+          echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
+          echo "Booting $UDID"
+          nohup xcrun simctl boot "$UDID" > /dev/null 2>&1 &
+
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -54,7 +62,10 @@ jobs:
 
       # `tauri ios build` must drive Xcode itself (its Rust build phase talks back to the CLI).
       # --no-sign leaves signing to SideStore. It also runs beforeBuildCommand (the frontend).
+      # The device IPA is only needed for releases (tags) and manual runs; everyday pushes test
+      # the Simulator build, which saves ~2 minutes.
       - name: Build for device (unsigned IPA)
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         run: |
           npx tauri ios build --no-sign --ci $PROFILE_FLAG
           IPA=$(find src-tauri/gen/apple -name '*.ipa' | head -1)
@@ -63,6 +74,7 @@ jobs:
 
       - name: Build for Simulator
         run: |
+          mkdir -p out
           npx tauri ios build --no-sign --ci --target aarch64-sim $PROFILE_FLAG
           APP=$(find src-tauri/gen/apple -path '*arm64-sim*' -name '*.app' -type d -prune | head -1)
           [ -n "$APP" ] || APP=$(find src-tauri/gen/apple -name '*.app' -type d -prune | grep -i sim | head -1)
@@ -75,15 +87,15 @@ jobs:
         timeout-minutes: 12
         continue-on-error: true
         run: |
-          UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
-          echo "Booting $UDID"
-          xcrun simctl boot "$UDID" || true
-          # bootstatus can hang on a cold runner; poll the device state instead (max ~5 min).
+          UDID="$SIM_UDID"
+          # Booting started at the top of the job; make sure it's up (bootstatus can hang on a
+          # cold runner, so poll the device state, max ~5 min).
+          xcrun simctl boot "$UDID" 2>/dev/null || true
           for i in $(seq 1 60); do
             xcrun simctl list devices | grep "$UDID" | grep -q Booted && break
             sleep 5
           done
-          sleep 20
+          sleep 5
           echo "Installing $SIM_APP"
           xcrun simctl install "$UDID" "$SIM_APP"
           BUNDLE=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$SIM_APP/Info.plist")
