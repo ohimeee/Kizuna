@@ -43,7 +43,7 @@ Tick items as they land. Each phase ends with something testable in the CI Simul
 - [x] Swipe-back from the left edge to go back (page follows the finger; off on tab roots)
 - [x] Reader taps toggle the bars (parity: Android has no tap zones, see novel-reader-ui-notes.md)
 - [x] Chapter ends: "Next" pill (existing) + touch pull-down-past-the-top for the previous chapter (Android parity)
-- [ ] Momentum scrolling everywhere, no rubber-band glitches in nested scrollers
+- [x] Momentum scrolling everywhere, no rubber-band glitches in nested scrollers (WKWebView gives inner scrollers momentum; `overscroll-behavior: none` on the document so the app never bounces as a whole, `contain` on `.scroll` lists; iOS 16+)
 - [x] Haptics on key actions (long-press select, add to library, swipe back) via tauri-plugin-haptics
 - [x] Page transitions (phones, View Transitions = iOS 18+): forward slides in from the right, back slides out, tab switches crossfade; tab bar stays still; skipped after an edge swipe, for reader chapter switches and with Reduce Motion. Needs a real-device look
 - [x] Respect Reduce Motion (global rule in app.css)

@@ -51,6 +51,8 @@ body {
   margin: 0;
   height: 100%;
   overflow: hidden;
+  /* iOS: the web view itself never rubber-bands (it dragged the whole app, tab bar included) */
+  overscroll-behavior: none;
 }
 
 button,
@@ -223,6 +225,8 @@ img {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  /* lists keep their own bounce, but reaching an end doesn't scroll what's behind them */
+  overscroll-behavior-y: contain;
 }
 
 /* keyboard keys in hints and shortcut lists */
