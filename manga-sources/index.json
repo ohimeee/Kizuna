@@ -6,5 +6,13 @@
     "version": "1.0.1",
     "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/mangadex.js",
     "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=mangadex.org"
+  },
+  {
+    "id": "webtoons",
+    "name": "WEBTOON",
+    "lang": "en",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/webtoons.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=webtoons.com"
   }
 ]
