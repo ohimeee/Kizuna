@@ -69,7 +69,7 @@ Tick items as they land. Each phase ends with something testable in the CI Simul
 - [x] MangaDex plugin (official API, honest `Kizuna/...` User-Agent): popular/latest/search/details/chapters/pages checked live in Node
 - [x] iOS self-test runs the manga chain: MangaDex, The Eminence in Shadow, 100 chapters, 37 pages, 377 KB page image
 - [x] Plugin `imageHeaders` (MangaDex's cover host rejects browser UAs)
-- [ ] Manga reader on touch: pinch-zoom, double-tap zoom, paged and webtoon modes
+- [x] Manga reader on touch: paged = swipe to turn (page follows the finger), pinch-zoom + pan, double-tap 2.5x, tap zones after a 260 ms double-tap wait; webtoon = native scroll, pinch/double-tap zoom the strip (live transform, real layout on release). Status bar hides with the bars, home-indicator padding. `scripts/test-manga-gestures.mjs` (14 checks, WebKit). Needs a real-device feel check
 - [ ] Manga downloads for JS sources (`downloads.rs` still asks the extension host)
 - [ ] More sources
 

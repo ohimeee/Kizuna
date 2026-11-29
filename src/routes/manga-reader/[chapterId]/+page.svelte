@@ -14,6 +14,8 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount, tick, untrack } from "svelte";
+  import { isIOS, isMobile } from "$lib/platform";
+  import { clamp, clampPan, DOUBLE_TAP_SCALE, MAX_SCALE, MIN_SCALE, scrollAfterZoom, swipeCommits, zoomAt } from "$lib/reader/zoom";
 
   const PRELOAD_AHEAD = 4;
 
@@ -38,6 +40,16 @@
   let showChapterList = $state(false);
   let showSettings = $state(false);
   let scroller: HTMLElement | undefined = $state();
+  let wrapEl: HTMLElement | undefined = $state();
+  let stripEl: HTMLElement | undefined = $state();
+
+  // Touch (phones/tablets): pinch and double-tap zoom, swipe to turn pages. `pan` and `slideX`
+  // move the paged page (zoom panning / the swipe); `wz` is the webtoon strip's zoom.
+  const isTouch = typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
+  let pan = $state({ x: 0, y: 0 });
+  let slideX = $state(0);
+  let live = $state(false); // a finger is driving the transform: no transition
+  let wz = $state(1);
 
   const index = $derived(chapters.findIndex((c) => c.id === chapterId));
   const prev = $derived(index > 0 ? chapters[index - 1] : null);
@@ -71,6 +83,8 @@
       if (gen !== loadGen) return;
       pages = list;
       loading = false;
+      resetTouchZoom();
+      slideX = 0;
       const start = ch.read ? 0 : Math.min(ch.lastParagraph, Math.max(0, list.length - 1));
       current = start;
       atEnd = false;
@@ -138,6 +152,7 @@
     const target = current + delta;
     if (target < 0) return goChapter(prev);
     if (target >= pages.length) return finishAndNext();
+    resetTouchZoom();
     current = target;
     atEnd = current >= pages.length - 1;
     scheduleSave();
@@ -147,6 +162,7 @@
     showControls = true;
     const i = Number((e.target as HTMLInputElement).value);
     if (paged) {
+      resetTouchZoom();
       current = i;
       atEnd = current >= pages.length - 1;
       scheduleSave();
@@ -241,12 +257,237 @@
   /** Paged: tap left/right thirds to turn pages, middle to toggle the chrome. */
   function onPageClick(e: MouseEvent) {
     if ((e.target as HTMLElement).closest("button, a, input")) return;
-    if (!paged) return void (showControls = !showControls);
-    const x = e.clientX / window.innerWidth;
+    if (Date.now() - lastTouchAt < 800) return; // touch taps are handled in onTouchEnd
+    tapAt(e.clientX);
+  }
+  function tapAt(clientX: number) {
+    if (!paged || zoom > 1.01) return void (showControls = !showControls);
+    const x = clientX / window.innerWidth;
     if (x < 0.33) step(rtl ? 1 : -1);
     else if (x > 0.67) step(rtl ? -1 : 1);
     else showControls = !showControls;
   }
+
+  // ---- touch: pinch, double tap, swipe ----------------------------------------------------
+  function resetTouchZoom() {
+    if (!isTouch) return;
+    zoom = 1;
+    pan = { x: 0, y: 0 };
+  }
+
+  type Drag = { kind: "pending" | "swipe" | "pan" | "none"; x0: number; y0: number; t0: number; lastX: number; lastT: number; vx: number; pan0: { x: number; y: number } };
+  type Pinch = { kind: "pinch"; d0: number; s0: number; mid0: { x: number; y: number }; center: { x: number; y: number }; v0: { s: number; x: number; y: number }; r: number };
+  let g: Drag | Pinch | { kind: "done" } | null = null;
+  let lastTouchAt = 0;
+  let lastTap = { t: 0, x: 0, y: 0 };
+  let tapTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const dist = (a: Touch, b: Touch) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  const midpoint = (a: Touch, b: Touch) => ({ x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 });
+  const pageSize = () => ({ w: wrapEl?.offsetWidth ?? 0, h: wrapEl?.offsetHeight ?? 0 });
+  const viewSize = () => ({ w: scroller?.clientWidth ?? 0, h: scroller?.clientHeight ?? 0 });
+  const stageCenter = () => {
+    const r = scroller!.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  };
+  const panOf = (v: { x: number; y: number }) => ({ x: v.x, y: v.y });
+  /** Is there a page (or chapter) that way? delta -1 = back, +1 = forward. */
+  const canTurn = (delta: number) => (delta > 0 ? current < pages.length - 1 || !!next : current > 0 || !!prev);
+
+  function onTouchStart(e: TouchEvent) {
+    lastTouchAt = Date.now();
+    if (!scroller || loading || error || !pages.length) return;
+    if ((e.target as HTMLElement).closest("button, a, input")) return;
+    if (paged) e.stopPropagation(); // the page owns horizontal swipes (no edge swipe-back here)
+    if (e.touches.length === 2) {
+      clearTimeout(tapTimer);
+      const a = e.touches[0];
+      const b = e.touches[1];
+      const mid0 = midpoint(a, b);
+      if (paged) {
+        slideX = 0;
+        live = true;
+        g = { kind: "pinch", d0: dist(a, b), s0: zoom, mid0, center: stageCenter(), v0: { s: zoom, ...pan }, r: 1 };
+      } else if (stripEl) {
+        const r = stripEl.getBoundingClientRect();
+        stripEl.style.transition = "none";
+        stripEl.style.transformOrigin = `${mid0.x - r.left}px ${mid0.y - r.top}px`;
+        g = { kind: "pinch", d0: dist(a, b), s0: wz, mid0, center: { x: 0, y: 0 }, v0: { s: 1, x: 0, y: 0 }, r: 1 };
+      }
+      e.preventDefault();
+    } else if (e.touches.length === 1 && g?.kind !== "done") {
+      const t = e.touches[0];
+      const now = performance.now();
+      g = { kind: "pending", x0: t.clientX, y0: t.clientY, t0: now, lastX: t.clientX, lastT: now, vx: 0, pan0: { ...pan } };
+    }
+  }
+
+  function onTouchMove(e: TouchEvent) {
+    if (!g || g.kind === "done") return;
+    if (g.kind === "pinch") {
+      if (e.touches.length < 2) return;
+      e.preventDefault();
+      const a = e.touches[0];
+      const b = e.touches[1];
+      const ratio = dist(a, b) / g.d0;
+      if (paged) {
+        // zoom around where the pinch started, and follow the fingers as they move together
+        const mid = midpoint(a, b);
+        const v = zoomAt(g.v0, clamp(g.s0 * ratio, MIN_SCALE * 0.8, MAX_SCALE), { x: g.mid0.x - g.center.x, y: g.mid0.y - g.center.y });
+        zoom = v.s;
+        pan = { x: v.x + mid.x - g.mid0.x, y: v.y + mid.y - g.mid0.y };
+      } else if (stripEl) {
+        g.r = clamp(g.s0 * ratio, 1, 3) / g.s0;
+        stripEl.style.transform = `scale(${g.r})`;
+      }
+      return;
+    }
+    const t = e.touches[0];
+    const dx = t.clientX - g.x0;
+    const dy = t.clientY - g.y0;
+    const now = performance.now();
+    g.vx = (t.clientX - g.lastX) / Math.max(1, now - g.lastT);
+    g.lastX = t.clientX;
+    g.lastT = now;
+    if (g.kind === "pending") {
+      if (Math.hypot(dx, dy) < 10) return;
+      if (!paged) return void (g = null); // webtoon: native scrolling
+      g.kind = zoom > 1.01 ? "pan" : Math.abs(dx) > Math.abs(dy) ? "swipe" : "none";
+      live = true;
+    }
+    e.preventDefault();
+    if (g.kind === "swipe") {
+      // forward = towards the next page: a leftward drag in L→R, rightward in R→L
+      const delta = (dx < 0 ? 1 : -1) * (rtl ? -1 : 1);
+      slideX = canTurn(delta) ? dx : dx * 0.3; // resistance when there's nothing that way
+    } else if (g.kind === "pan") {
+      pan = panOf(clampPan({ s: zoom, x: g.pan0.x + dx, y: g.pan0.y + dy }, pageSize(), viewSize()));
+    }
+  }
+
+  function onTouchEnd(e: TouchEvent) {
+    if (!g) return;
+    if (g.kind === "pinch") {
+      finishPinch(g);
+      g = e.touches.length ? { kind: "done" } : null; // ignore the finger left behind
+      return;
+    }
+    if (g.kind === "done") {
+      if (!e.touches.length) g = null;
+      return;
+    }
+    live = false;
+    if (g.kind === "pending" && performance.now() - g.t0 < 350) onTap(g.x0, g.y0);
+    else if (g.kind === "swipe") {
+      const delta = (slideX < 0 ? 1 : -1) * (rtl ? -1 : 1);
+      if (swipeCommits(slideX, g.vx, viewSize().w) && canTurn(delta)) turnAnimated(delta, slideX < 0 ? -1 : 1);
+      else slideX = 0;
+    }
+    g = null;
+  }
+
+  function finishPinch(p: Pinch) {
+    if (paged) {
+      live = false;
+      if (zoom <= 1.01) {
+        zoom = 1;
+        pan = { x: 0, y: 0 };
+      } else pan = panOf(clampPan({ s: zoom, ...pan }, pageSize(), viewSize()));
+    } else if (scroller) {
+      const r = scroller.getBoundingClientRect();
+      commitWebtoonZoom(p.s0 * p.r, p.mid0.x - r.left, p.mid0.y - r.top);
+    }
+  }
+
+  /** Webtoon: swaps the live transform for a real layout at the new zoom, keeping (mx, my) still. */
+  async function commitWebtoonZoom(newZ: number, mx: number, my: number) {
+    if (!scroller || !stripEl) return;
+    if (Math.abs(newZ - 1) < 0.03) newZ = 1;
+    const pos = scrollAfterZoom(scroller.scrollLeft, scroller.scrollTop, mx, my, newZ / wz);
+    stripEl.style.transition = "none";
+    stripEl.style.transform = "";
+    wz = newZ;
+    await tick();
+    scroller.scrollLeft = pos.left;
+    scroller.scrollTop = pos.top;
+  }
+
+  function onTap(x: number, y: number) {
+    const now = performance.now();
+    clearTimeout(tapTimer);
+    if (now - lastTap.t < 280 && Math.hypot(x - lastTap.x, y - lastTap.y) < 40) {
+      lastTap.t = 0;
+      return doubleTap(x, y);
+    }
+    lastTap = { t: now, x, y };
+    tapTimer = setTimeout(() => tapAt(x), 260);
+  }
+
+  function doubleTap(x: number, y: number) {
+    if (!scroller) return;
+    if (paged) {
+      if (zoom > 1.01) {
+        zoom = 1;
+        pan = { x: 0, y: 0 };
+      } else {
+        const c = stageCenter();
+        const v = clampPan(zoomAt({ s: zoom, ...pan }, DOUBLE_TAP_SCALE, { x: x - c.x, y: y - c.y }), pageSize(), viewSize());
+        zoom = v.s;
+        pan = panOf(v);
+      }
+      return;
+    }
+    // webtoon: animate a transform to the target, then lay it out for real
+    if (!stripEl) return;
+    const target = wz > 1.01 ? 1 : 2;
+    const sr = stripEl.getBoundingClientRect();
+    const r = scroller.getBoundingClientRect();
+    stripEl.style.transformOrigin = `${x - sr.left}px ${y - sr.top}px`;
+    stripEl.style.transition = matchMedia("(prefers-reduced-motion: reduce)").matches ? "none" : "transform 180ms ease-out";
+    stripEl.style.transform = `scale(${target / wz})`;
+    setTimeout(() => commitWebtoonZoom(target, x - r.left, y - r.top), 190);
+  }
+
+  /** A swipe let go past the threshold: slide the page out, turn, slide the new one in. */
+  function turnAnimated(delta: number, sign: number) {
+    const w = viewSize().w;
+    slideX = sign * w;
+    setTimeout(() => {
+      const before = chapterId;
+      live = true;
+      step(delta);
+      if (chapterId !== before || loading) {
+        slideX = 0;
+        return;
+      }
+      slideX = -sign * w;
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          live = false;
+          slideX = 0;
+        }),
+      );
+    }, 180);
+  }
+
+  // Non-passive listeners: the handlers call preventDefault while they own a gesture.
+  $effect(() => {
+    const el = scroller;
+    if (!el || !isTouch) return;
+    const block = (e: Event) => e.preventDefault(); // WebKit's own page pinch
+    el.addEventListener("touchstart", onTouchStart, { passive: false });
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    el.addEventListener("touchend", onTouchEnd);
+    el.addEventListener("touchcancel", onTouchEnd);
+    el.addEventListener("gesturestart", block);
+    return () => {
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchEnd);
+      el.removeEventListener("gesturestart", block);
+    };
+  });
 
   function retry(i: number) {
     failed[i] = (failed[i] ?? 0) + 1;
@@ -266,7 +507,18 @@
   });
 
   $effect(() => {
+    if (isMobile) return;
     getCurrentWindow().setFullscreen(s.fullscreen).catch(() => {});
+  });
+  // iOS: the status bar hides with the reader's bars, as in the novel reader
+  $effect(() => {
+    if (!isIOS) return;
+    const hidden = !showControls;
+    untrack(() => api.statusBarSetHidden(hidden).catch(() => {}));
+  });
+  onMount(() => () => {
+    if (isIOS) api.statusBarSetHidden(false).catch(() => {});
+    clearTimeout(tapTimer);
   });
   onMount(() => () => {
     saveNow();
@@ -281,7 +533,7 @@
 
 <div class="reader">
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="stage {fitClass}" class:paged bind:this={scroller} onscroll={onScroll} onwheel={onWheel} onclick={onPageClick}>
+  <div class="stage {fitClass}" class:paged class:touch={isTouch} bind:this={scroller} onscroll={onScroll} onwheel={onWheel} onclick={onPageClick}>
     {#if loading}
       <div class="center"><div class="spinner"></div></div>
     {:else if error}
@@ -293,14 +545,18 @@
     {:else if paged}
       {@const p = pages[current]}
       {#if p}
-        <div class="page-wrap" style:transform="scale({zoom})">
+        <div class="page-wrap" class:live bind:this={wrapEl} style:transform="translate({pan.x + slideX}px, {pan.y}px) scale({zoom})">
           {#key `${current}-${failed[current] ?? 0}`}
             <img class="page" src={src(p, current)} alt="Page {current + 1}" draggable="false" onerror={() => retry(current)} />
           {/key}
         </div>
       {/if}
     {:else}
-      <div class="strip" style:max-width="{s.mangaFit === 'width' ? s.mangaMaxWidth * zoom : 99999}px" style:gap={s.mangaPageGap ? "12px" : "0"}>
+      <div
+        class="strip"
+        bind:this={stripEl}
+        style:width={wz > 1 && s.mangaFit === "width" ? `${wz * 100}%` : null}
+        style:max-width={wz > 1 ? "none" : `${s.mangaFit === "width" ? s.mangaMaxWidth * zoom : 99999}px`} style:gap={s.mangaPageGap ? "12px" : "0"}>
         {#each pages as p, i (i)}
           <div class="slot" data-p={i}>
             <img
@@ -309,7 +565,7 @@
               alt="Page {i + 1}"
               loading={Math.abs(i - current) <= PRELOAD_AHEAD ? "eager" : "lazy"}
               draggable="false"
-              style:zoom={s.mangaFit === "width" ? 1 : zoom}
+              style:zoom={s.mangaFit === "width" ? 1 : zoom * wz}
               onerror={() => (failed[i] ?? 0) < 2 && retry(i)}
             />
           </div>
@@ -324,7 +580,7 @@
     {/if}
   </div>
 
-  {#if !loading && !error && pages.length}
+  {#if !loading && !error && pages.length && !chromeVisible}
     <div class="counter label-medium">{current + 1} / {pages.length}</div>
   {/if}
 
@@ -336,7 +592,7 @@
         <div class="body-small muted ellipsis">{title}</div>
       </div>
       {#if chapter}<button class="icon-btn" title="Open in browser" onclick={() => chapter && openUrl(chapter.url)}><Icon name="public" /></button>{/if}
-      <button class="icon-btn" title="Fullscreen (F11)" onclick={() => settings.set("fullscreen", !s.fullscreen)}><Icon name={s.fullscreen ? "fullscreen_exit" : "fullscreen"} /></button>
+      <button class="icon-btn" class:hidden={isMobile} title="Fullscreen (F11)" onclick={() => settings.set("fullscreen", !s.fullscreen)}><Icon name={s.fullscreen ? "fullscreen_exit" : "fullscreen"} /></button>
       <button class="icon-btn" title="Settings (S)" onclick={() => (showSettings = !showSettings)}><Icon name="tune" /></button>
     </header>
 
@@ -420,7 +676,11 @@
   .fit-width .strip .page { width: 100%; height: auto; }
   .fit-height .strip .page { height: 100vh; width: auto; max-width: none; }
   .fit-original .strip .page { max-width: none; }
-  .page-wrap { transform-origin: center center; transition: transform 120ms; }
+  .page-wrap { transform-origin: center center; transition: transform 180ms var(--ease); will-change: transform; }
+  .page-wrap.live { transition: none; }
+  .stage.touch.paged { touch-action: none; }
+  .stage.touch:not(.paged) { touch-action: pan-x pan-y; }
+  .hidden { display: none; }
   .paged.fit-width .page { width: 100vw; max-height: none; height: auto; }
   .paged.fit-height .page { height: 100vh; width: auto; }
   .paged.fit-original .page { max-width: none; }
@@ -428,12 +688,12 @@
   .center { display: grid; place-items: center; align-content: center; gap: 12px; height: 100%; text-align: center; padding: 32px; }
   .err .face { font-size: 40px; }
   .err .msg { max-width: 640px; white-space: pre-line; word-break: break-word; }
-  .counter { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); padding: 3px 10px; border-radius: 10px; background: rgb(0 0 0 / 0.55); color: #fff; pointer-events: none; z-index: 5; }
-  .chrome { position: absolute; z-index: 20; color: var(--on-surface); background: color-mix(in srgb, var(--surface-container) 92%, transparent); backdrop-filter: blur(6px); }
+  .counter { position: absolute; bottom: calc(10px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); padding: 3px 10px; border-radius: 10px; background: rgb(0 0 0 / 0.55); color: #fff; pointer-events: none; z-index: 5; }
+  .chrome { position: absolute; z-index: 20; color: var(--on-surface); background: color-mix(in srgb, var(--surface-container) 92%, transparent); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
   .chrome.top { top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 4px; height: 64px; padding: 0 8px; animation: from-top 200ms var(--ease); }
   .titles { flex: 1; min-width: 0; margin-left: 4px; }
   .ellipsis { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .chrome.bottom { bottom: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px; height: 64px; padding: 0 12px; animation: from-bottom 200ms var(--ease); }
+  .chrome.bottom { bottom: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px; height: calc(64px + env(safe-area-inset-bottom)); padding: 0 12px env(safe-area-inset-bottom); box-sizing: border-box; animation: from-bottom 200ms var(--ease); }
   .slider { flex: 1; accent-color: var(--primary); }
   .slider.rtl { direction: rtl; }
   .sheet-scrim { position: absolute; inset: 0; z-index: 40; }
@@ -450,6 +710,11 @@
   .keys dl { display: grid; grid-template-columns: auto 1fr; gap: 9px 14px; align-items: center; margin: 0; }
   .keys dt { display: flex; gap: 4px; }
   .keys dd { margin: 0; color: var(--on-surface-variant); }
+  @media (max-width: 600px) {
+    .sheet { left: 12px; right: 12px; width: auto; max-height: calc(100% - 96px); overflow-y: auto; }
+    .chrome.bottom { gap: 2px; padding-left: 4px; padding-right: 4px; }
+  }
+  @media (pointer: coarse) { .seg button { height: 40px; } }
   @keyframes from-top { from { transform: translateY(-100%); opacity: 0; } }
   @keyframes from-bottom { from { transform: translateY(100%); opacity: 0; } }
 </style>

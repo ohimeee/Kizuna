@@ -46,7 +46,11 @@ const library: LibraryItem[] = titles.map((title, i) => ({
   downloaded: i % 3 === 0 ? 10 : 0,
 }));
 
-const settings: Record<string, unknown> = { onboarded: true };
+// Preview scripts can preset settings (e.g. the manga reading mode) with window.__mockSettings.
+const settings: Record<string, unknown> = {
+  onboarded: true,
+  ...((globalThis as { __mockSettings?: Record<string, unknown> }).__mockSettings ?? {}),
+};
 
 const sources = ["Royal Road", "Scribble Hub", "Novel Updates", "Wattpad"].map((name, i) => ({
   id: name.toLowerCase().replace(/\W+/g, ""),
@@ -140,6 +144,10 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
   },
   usage_add: () => null,
   manga_sources_cached: () => ({}),
+  // kimg:// URLs don't load in a plain browser; preview scripts swap them for placeholders
+  manga_pages: () => Array.from({ length: 8 }, (_, i) => ({ index: i, image: null, pageUrl: `/p/${i}`, local: null })),
+  chapters_set_bookmark: () => null,
+  chapter_save_progress: () => null,
   now_ms: () => Date.now(),
   "plugin:window|show": () => null,
   status_bar_set_hidden: () => null,
