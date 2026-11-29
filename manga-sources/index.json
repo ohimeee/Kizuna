@@ -16,6 +16,14 @@
     "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=webtoons.com"
   },
   {
+    "id": "mangakatana",
+    "name": "MangaKatana",
+    "lang": "en",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/mangakatana.js",
+    "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=mangakatana.com"
+  },
+  {
     "id": "mangaread",
     "name": "MangaRead",
     "lang": "en",
