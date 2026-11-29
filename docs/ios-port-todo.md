@@ -16,7 +16,7 @@ Tick items as they land. Each phase ends with something testable in the CI Simul
 - [x] App starts in the Simulator (first run shows onboarding: Rust core, DB and settings work on iOS)
 - [x] Onboarding on phones: no download-folder step or manga choice, compact stepper, stacked choices
 - [x] Manga engine off on iOS (no Java spawn; manga tab hidden or "coming soon")
-- [ ] Data dirs inside the app sandbox (database, sources, downloads, image cache)
+- [x] Data dirs inside the app sandbox (database, sources, downloads under Application Support; image cache in Caches on phones, not backed up). Later: mark downloads excluded from iCloud backup
 - [x] Novel sources on iOS: CI self-test installed NovelFire, browsed, opened Shadow Slave (3256 chapters), read a chapter (11k chars) in 52 s
 - [x] On-screen error/log view (no Safari inspector without a Mac)
 

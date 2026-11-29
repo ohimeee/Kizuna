@@ -64,6 +64,11 @@ pub fn run() {
                 manga,
                 manga_tmp: data_dir.join("manga-tmp"),
                 default_downloads,
+                // Phones: the Caches folder, which isn't backed up to iCloud and which the system
+                // may clear when storage runs low (covers are fetched again as needed).
+                #[cfg(mobile)]
+                image_cache: app.path().app_cache_dir().map(|d| d.join("image-cache")).unwrap_or_else(|_| data_dir.join("image-cache")),
+                #[cfg(desktop)]
                 image_cache: data_dir.join("image-cache"),
             });
             app.manage(state.clone());
