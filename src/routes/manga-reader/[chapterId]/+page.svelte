@@ -15,6 +15,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount, tick, untrack } from "svelte";
   import { isIOS, isMobile } from "$lib/platform";
+  import { webUrl } from "$lib/webUrl";
   import { clamp, clampPan, DOUBLE_TAP_SCALE, MAX_SCALE, MIN_SCALE, scrollAfterZoom, swipeCommits, zoomAt } from "$lib/reader/zoom";
 
   const PRELOAD_AHEAD = 4;
@@ -28,6 +29,7 @@
   let chapters = $state<Chapter[]>([]);
   let title = $state("");
   let sourceId = $state("");
+  let baseUrl = $state<string | null>(null); // manga plugins store site paths
   let pages = $state<MangaPageRef[]>([]);
   let loading = $state(true);
   let error = $state<string | null>(null);
@@ -78,6 +80,7 @@
         chapters = view.chapters;
         title = view.novel.title;
         sourceId = view.novel.sourceId;
+        baseUrl = view.source?.baseUrl ?? null;
       }
       const list = await mangaApi.pages(id);
       if (gen !== loadGen) return;
@@ -591,7 +594,7 @@
         <div class="title-medium ellipsis">{chapter?.name ?? ""}</div>
         <div class="body-small muted ellipsis">{title}</div>
       </div>
-      {#if chapter}<button class="icon-btn" title="Open in browser" onclick={() => chapter && openUrl(chapter.url)}><Icon name="public" /></button>{/if}
+      {#if chapter}<button class="icon-btn" title="Open in browser" onclick={() => chapter && openUrl(webUrl(chapter.url, baseUrl))}><Icon name="public" /></button>{/if}
       <button class="icon-btn" class:hidden={isMobile} title="Fullscreen (F11)" onclick={() => settings.set("fullscreen", !s.fullscreen)}><Icon name={s.fullscreen ? "fullscreen_exit" : "fullscreen"} /></button>
       <button class="icon-btn" title="Settings (S)" onclick={() => (showSettings = !showSettings)}><Icon name="tune" /></button>
     </header>

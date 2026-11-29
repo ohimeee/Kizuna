@@ -55,6 +55,12 @@ struct AppearanceArgs<'a> {
     style: &'a str,
 }
 
+#[derive(Serialize)]
+struct ShareArgs<'a> {
+    url: &'a str,
+    title: Option<&'a str>,
+}
+
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct CookieResult {
@@ -94,6 +100,11 @@ impl<R: Runtime> Browser<R> {
     /// Hides or shows the system status bar (the reader's immersive mode).
     pub fn set_status_bar_hidden(&self, hidden: bool) -> Result<(), String> {
         self.call::<serde_json::Value>("statusBar", StatusBarArgs { hidden }).map(|_| ())
+    }
+
+    /// Opens the system share sheet for a link.
+    pub fn share(&self, url: &str, title: Option<&str>) -> Result<(), String> {
+        self.call::<serde_json::Value>("share", ShareArgs { url, title }).map(|_| ())
     }
 
     /// Native UI appearance: "light", "dark" or "system" (status bar text, sheets, pickers).

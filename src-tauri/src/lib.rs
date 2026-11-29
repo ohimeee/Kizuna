@@ -133,6 +133,7 @@ pub fn run() {
             commands::now_ms,
             commands::status_bar_set_hidden,
             commands::appearance_set,
+            commands::share_link,
             commands::backup_import,
             commands::downloads_location,
             commands::downloads_set_location,

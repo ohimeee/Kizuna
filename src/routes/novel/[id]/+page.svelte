@@ -15,10 +15,17 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { untrack } from "svelte";
   import { downloads } from "$lib/downloads.svelte";
+  import { isIOS } from "$lib/platform";
+  import { webUrl } from "$lib/webUrl";
 
   const id = $derived(Number(page.params.id));
 
   let view = $state<NovelView | null>(null);
+  /** The title's page on the source's site (manga plugins store site paths). */
+  const siteUrl = $derived(view ? webUrl(view.novel.url, view.source?.baseUrl) : "");
+  function share() {
+    if (view) api.shareLink(siteUrl, view.novel.title).catch((e) => toast(errorText(e)));
+  }
   let error = $state<string | null>(null);
   let refreshing = $state(false);
   let descExpanded = $state(false);
@@ -236,7 +243,8 @@
       {/if}
       <button class="icon-btn" title="Refresh" disabled={refreshing || !view} onclick={refresh}><Icon name="refresh" class={refreshing ? "spin" : ""} /></button>
       {#if view}
-        <button class="icon-btn" title="Open in browser" onclick={() => view && openUrl(view.novel.url)}><Icon name="open_in_new" /></button>
+        {#if isIOS}<button class="icon-btn" title="Share" onclick={share}><Icon name="ios_share" /></button>{/if}
+        <button class="icon-btn" title="Open in browser" onclick={() => view && openUrl(siteUrl)}><Icon name="open_in_new" /></button>
       {/if}
     {/if}
   </header>
@@ -269,7 +277,7 @@
             <Icon name="favorite" fill={n.favorite} />
             <span class="label-medium">{n.favorite ? "In library" : "Add to library"}</span>
           </button>
-          <button class="action" onclick={() => openUrl(n.url)}>
+          <button class="action" onclick={() => openUrl(siteUrl)}>
             <Icon name="public" /><span class="label-medium">WebView</span>
           </button>
         </div>

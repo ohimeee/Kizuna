@@ -28,6 +28,11 @@ class StatusBarArgs: Decodable {
   let hidden: Bool
 }
 
+class ShareArgs: Decodable {
+  let url: String
+  let title: String?
+}
+
 class AppearanceArgs: Decodable {
   /// "light", "dark" or "system"
   let style: String
@@ -200,6 +205,29 @@ class BrowserPlugin: Plugin {
       StatusBar.install(on: root)
       StatusBar.hidden = args.hidden
       UIView.animate(withDuration: 0.2) { root.setNeedsStatusBarAppearanceUpdate() }
+      invoke.resolve()
+    }
+  }
+
+  /// The system share sheet for a link (Messages, copy, AirDrop, ...).
+  @objc public func share(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(ShareArgs.self)
+    DispatchQueue.main.async { [self] in
+      guard let url = URL(string: args.url), var top = keyWindow()?.rootViewController else {
+        invoke.reject("Nothing to share")
+        return
+      }
+      while let presented = top.presentedViewController { top = presented }
+      var items: [Any] = [url]
+      if let title = args.title, !title.isEmpty { items.insert(title, at: 0) }
+      let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
+      // iPad shows it as a popover, which needs an anchor (or UIKit throws).
+      if let pop = sheet.popoverPresentationController {
+        pop.sourceView = top.view
+        pop.sourceRect = CGRect(x: top.view.bounds.maxX - 40, y: top.view.safeAreaInsets.top + 24, width: 1, height: 1)
+        pop.permittedArrowDirections = [.up]
+      }
+      top.present(sheet, animated: true)
       invoke.resolve()
     }
   }

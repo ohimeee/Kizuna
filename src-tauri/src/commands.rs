@@ -499,6 +499,24 @@ pub fn status_bar_set_hidden(app: tauri::AppHandle, hidden: bool) {
     let _ = (app, hidden);
 }
 
+/// iOS: the system share sheet for a link. Errors elsewhere (the UI only offers it on iOS).
+#[tauri::command]
+pub fn share_link(app: tauri::AppHandle, url: String, title: Option<String>) -> CmdResult<()> {
+    #[cfg(target_os = "ios")]
+    {
+        use tauri::Manager;
+        let b = app
+            .try_state::<tauri_plugin_kizuna_browser::Browser<tauri::Wry>>()
+            .ok_or_else(|| "sharing isn't available".to_string())?;
+        b.share(&url, title.as_deref())
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = (app, url, title);
+        Err("sharing is only available on iOS".to_string())
+    }
+}
+
 /// iOS: the app's Light/Dark choice for native UI ("light", "dark" or "system"). No-op elsewhere.
 #[tauri::command]
 pub fn appearance_set(app: tauri::AppHandle, style: String) {

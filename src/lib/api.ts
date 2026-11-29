@@ -160,6 +160,7 @@ export const api = {
   /** iOS reader immersive mode; no-op elsewhere. */
   statusBarSetHidden: (hidden: boolean) => invoke<void>("status_bar_set_hidden", { hidden }),
   appearanceSet: (style: "light" | "dark" | "system") => invoke<void>("appearance_set", { style }),
+  shareLink: (url: string, title?: string) => invoke<void>("share_link", { url, title: title ?? null }),
   settingsGet: () => invoke<Record<string, unknown>>("settings_get"),
   settingsSet: (key: string, value: unknown) => invoke<void>("settings_set", { key, value }),
 };
