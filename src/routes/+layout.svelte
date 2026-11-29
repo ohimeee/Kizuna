@@ -25,12 +25,17 @@
   let { children } = $props();
 
   onMount(() => {
+    api.logBreadcrumb("layout mounted");
     startUsageTracking();
     // The window starts hidden (tauri.conf.json) so it never flashes white; the splash in
     // app.html is already painted by now, so show it.
-    getCurrentWindow().show().catch(() => {});
+    getCurrentWindow()
+      .show()
+      .then(() => api.logBreadcrumb("window shown"))
+      .catch((e) => api.logBreadcrumb(`window show failed: ${e}`));
     const shownAt = performance.now();
     settings.load().then(async () => {
+      api.logBreadcrumb("settings loaded");
       onboarding.checkFirstRun();
       await tick();
       // Startup is quicker than a blink, so hold the splash long enough to be seen (asked

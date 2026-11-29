@@ -161,6 +161,8 @@ export const api = {
   statusBarSetHidden: (hidden: boolean) => invoke<void>("status_bar_set_hidden", { hidden }),
   appearanceSet: (style: "light" | "dark" | "system") => invoke<void>("appearance_set", { style }),
   shareLink: (url: string, title?: string) => invoke<void>("share_link", { url, title: title ?? null }),
+  /** A startup step in the system log (iOS: visible in Appetize's Debug Logs). */
+  logBreadcrumb: (msg: string) => invoke<void>("log_breadcrumb", { msg }).catch(() => {}),
   settingsGet: () => invoke<Record<string, unknown>>("settings_get"),
   settingsSet: (key: string, value: unknown) => invoke<void>("settings_set", { key, value }),
 };

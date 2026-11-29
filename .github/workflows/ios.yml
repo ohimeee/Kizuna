@@ -124,6 +124,8 @@ jobs:
           sleep 20
           xcrun simctl io "$UDID" screenshot out/screens/fresh-launch.png
           xcrun simctl spawn "$UDID" log show --last 5m --predicate "process CONTAINS 'kizuna' OR process CONTAINS 'Kizuna'" > out/screens/app-log.txt || true
+          echo "---- startup breadcrumbs (also what Appetize's Debug Logs show) ----"
+          grep -a "Kizuna: " out/screens/app-log.txt | tail -40 || true
           python3 -c 'import json,sys; d=json.load(open("out/screens/smoke.json")); sys.exit(0 if d["ok"] and (d.get("manga") or {}).get("ok") else 1)'  2>/dev/null || { echo "::error::the iOS self-test failed: no novel chapter or no manga page (see smoke.json)"; exit 1; }
 
       - name: Upload the generated Xcode project

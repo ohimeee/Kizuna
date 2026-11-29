@@ -485,6 +485,12 @@ pub async fn settings_set(state: Shared<'_>, key: String, value: serde_json::Val
     blocking(&state, move |s| s.db.set_setting(&key, &value)).await
 }
 
+/// A step from the web side (UI loaded, settings loaded, window shown) for the system log.
+#[tauri::command]
+pub fn log_breadcrumb(msg: String) {
+    crate::breadcrumb(&format!("ui: {msg}"));
+}
+
 // Commands that call the iOS plugin must be `async`: a sync command runs on the main thread,
 // and the plugin's Swift side finishes on the main queue, so waiting for it there deadlocks
 // the whole app (it froze on the launch screen when appearance_set was sync).

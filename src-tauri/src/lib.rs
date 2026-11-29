@@ -13,8 +13,26 @@ use tauri::Manager;
 
 use commands::AppState;
 
+/// A startup step in the system log. On iOS it goes through syslog into the unified log, which
+/// is what Appetize's "Debug Logs" and `log show` display (stderr isn't captured there).
+pub fn breadcrumb(msg: &str) {
+    #[cfg(target_os = "ios")]
+    {
+        unsafe extern "C" {
+            fn syslog(priority: std::ffi::c_int, format: *const std::ffi::c_char, ...);
+        }
+        if let Ok(text) = std::ffi::CString::new(format!("Kizuna: {msg}")) {
+            // LOG_NOTICE = 5; "%s" so the message is never read as a format string.
+            unsafe { syslog(5, c"%s".as_ptr(), text.as_ptr()) };
+        }
+    }
+    #[cfg(not(target_os = "ios"))]
+    eprintln!("Kizuna: {msg}");
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    breadcrumb("run() start");
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init());
@@ -36,10 +54,13 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_kizuna_browser::init());
     builder
         .setup(|app| {
+            breadcrumb("setup: start");
             browser::init(app.handle().clone());
+            breadcrumb("setup: browser ready");
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
             let db = db::Db::open(&data_dir.join("kizuna.db"))?;
+            breadcrumb(&format!("setup: database open in {}", data_dir.display()));
             let plugins = plugins::PluginStore::new(data_dir.join("sources"))?;
             // The download folder the user picked (More -> Library), else the default.
             let default_downloads = data_dir.join("downloads");
@@ -72,6 +93,7 @@ pub fn run() {
                 image_cache: data_dir.join("image-cache"),
             });
             app.manage(state.clone());
+            breadcrumb("setup: state ready");
             // iOS: downloaded chapters stay out of iCloud backups (they can be fetched again).
             // Off the main thread: setup runs on it, and the plugin call waits for Swift.
             #[cfg(target_os = "ios")]
@@ -96,10 +118,12 @@ pub fn run() {
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_secs(4));
-                if let Some(w) = handle.get_webview_window("main") {
-                    let _ = w.show();
+                match handle.get_webview_window("main") {
+                    Some(w) => breadcrumb(&format!("fallback: showing the window ({:?})", w.show().err())),
+                    None => breadcrumb("fallback: no main window"),
                 }
             });
+            breadcrumb("setup: done");
             Ok(())
         })
         // Manga covers/pages, fetched by the extension host with each source's headers.
@@ -153,6 +177,7 @@ pub fn run() {
             commands::status_bar_set_hidden,
             commands::appearance_set,
             commands::share_link,
+            commands::log_breadcrumb,
             commands::backup_import,
             commands::downloads_location,
             commands::downloads_set_location,
