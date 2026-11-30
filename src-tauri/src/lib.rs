@@ -29,6 +29,15 @@ pub fn breadcrumb(msg: &str) {
             fn NSLog(format: *const c_void, ...);
         }
         const UTF8: u32 = 0x0800_0100; // kCFStringEncodingUTF8
+        // Debug builds also draw the step on screen (kizuna-browser's StartupOverlay), for
+        // places like Appetize where no log is visible.
+        #[cfg(debug_assertions)]
+        if let Ok(text) = std::ffi::CString::new(msg) {
+            unsafe extern "C" {
+                fn kizuna_startup_overlay(message: *const c_char);
+            }
+            unsafe { kizuna_startup_overlay(text.as_ptr()) };
+        }
         if let Ok(text) = std::ffi::CString::new(format!("Kizuna: {msg}")) {
             unsafe {
                 // CFString is toll-free bridged to NSString. "%@" so the message is never read

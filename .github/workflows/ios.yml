@@ -97,9 +97,12 @@ jobs:
           # (On Appetize it sits on the launch screen; a warm Simulator starts in ~2 s.)
           echo "Cold launch of $BUNDLE without the self-test"
           xcrun simctl launch "$UDID" "$BUNDLE"
-          sleep 30
+          # Debug builds draw the startup steps on screen until the UI has loaded.
+          sleep 8
+          xcrun simctl io "$UDID" screenshot out/screens/cold-8s.png
+          sleep 22
           xcrun simctl io "$UDID" screenshot out/screens/fresh-launch.png
-          xcrun simctl spawn "$UDID" log show --last 2m --predicate "process CONTAINS 'kizuna' OR process CONTAINS 'Kizuna'" > out/screens/cold-log.txt || true
+          xcrun simctl spawn "$UDID" log show --last 3m --predicate "process CONTAINS 'kizuna' OR process CONTAINS 'Kizuna'" > out/screens/cold-log.txt || true
           echo "---- cold launch breadcrumbs ----"
           grep -aE "Kizuna: (run\(\)|setup:|fallback:|ui:)" out/screens/cold-log.txt || true
           grep -aq "ui: layout mounted" out/screens/cold-log.txt || echo "::warning::cold launch: the UI didn't mount within 30 s (the Appetize hang)"

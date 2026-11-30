@@ -288,3 +288,80 @@ class BrowserPlugin: Plugin {
 public func initPlugin() -> Plugin {
   return BrowserPlugin()
 }
+
+/// Debug builds only (Rust calls this from `breadcrumb`): startup steps drawn on screen, in a
+/// window of their own above everything, so a screenshot shows how far the launch got where no
+/// log is visible (Appetize's Debug Logs stay empty for this app). Touches pass through, and it
+/// goes away a few seconds after the UI has loaded.
+final class StartupOverlay {
+  static let shared = StartupOverlay()
+  private var lines: [String] = []
+  private var window: UIWindow?
+  private var label: UILabel?
+  private var started: Date?
+  private var retrying = false
+
+  func add(_ text: String) {
+    let start = started ?? Date()
+    started = start
+    let line = text.count > 90 ? String(text.prefix(87)) + "..." : text
+    lines.append(String(format: "%5.1fs ", Date().timeIntervalSince(start)) + line)
+    if lines.count > 14 { lines.removeFirst(lines.count - 14) }
+    show()
+    if text.contains("ui: settings loaded") {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [self] in
+        window?.isHidden = true
+        window = nil
+        label = nil
+      }
+    }
+  }
+
+  private func show() {
+    if window == nil {
+      guard
+        let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first
+      else {
+        // No scene yet (the very first steps run before UIKit has one): try again shortly.
+        if !retrying {
+          retrying = true
+          DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in
+            retrying = false
+            show()
+          }
+        }
+        return
+      }
+      let w = UIWindow(windowScene: scene)
+      w.windowLevel = .alert + 1
+      w.isUserInteractionEnabled = false
+      w.backgroundColor = .clear
+      let vc = UIViewController()
+      vc.view.backgroundColor = .clear
+      w.rootViewController = vc
+      let l = UILabel()
+      l.numberOfLines = 0
+      l.font = .monospacedSystemFont(ofSize: 10, weight: .regular)
+      l.textColor = .white
+      l.backgroundColor = UIColor.black.withAlphaComponent(0.65)
+      l.translatesAutoresizingMaskIntoConstraints = false
+      vc.view.addSubview(l)
+      let guide = vc.view.safeAreaLayoutGuide
+      NSLayoutConstraint.activate([
+        l.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 8),
+        l.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -8),
+        l.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -8),
+      ])
+      w.isHidden = false
+      window = w
+      label = l
+    }
+    label?.text = lines.joined(separator: "\n")
+  }
+}
+
+@_cdecl("kizuna_startup_overlay")
+public func startupOverlay(_ message: UnsafePointer<CChar>) {
+  let text = String(cString: message)
+  DispatchQueue.main.async { StartupOverlay.shared.add(text) }
+}
