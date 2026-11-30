@@ -158,6 +158,13 @@ pub struct IndexEntry {
     pub file_url: String,
     #[serde(default)]
     pub icon_url: Option<String>,
+    /// "novel" or "manga": which Browse list it belongs in (the manga index sets "manga").
+    #[serde(default = "novel_kind")]
+    pub kind: String,
+}
+
+fn novel_kind() -> String {
+    "novel".into()
 }
 
 // ---- ids ---------------------------------------------------------------------------------

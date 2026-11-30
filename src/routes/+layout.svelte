@@ -108,7 +108,7 @@
 </script>
 
 {#if settings.loaded}
-  <div class="shell">
+  <div class="shell" class:immersive>
     {#if settings.values.incognito && !immersive}
       <!-- like Android's banner: never forget nothing is being saved (not in the full-window readers) -->
       <!-- clicking the bar turns it off (tooltip + hover tint are the hint) -->
@@ -133,18 +133,22 @@
 {#if isMobile}<ErrorLog />{/if}
 
 <style>
-  /* dvh: iOS's 100vh includes the area under the toolbar. Safe areas: notch/status bar on top
-     (bottom is handled by the tab bar). All insets are 0 on desktop. */
+  /* Pinned to the viewport (inset: 0) rather than 100dvh: on iOS 17 a height in dvh could stay
+     short of the screen after launch, leaving the web view's background showing below the app.
+     Safe areas: notch/status bar on top (bottom is handled by the tab bar). The readers draw
+     under the status bar and pad their own bars, so they get no top padding here. All insets
+     are 0 on desktop. */
   .shell {
+    position: fixed;
+    inset: 0;
     display: flex;
     flex-direction: column;
-    height: 100vh;
-    height: 100dvh;
     padding-top: env(safe-area-inset-top);
     padding-left: env(safe-area-inset-left);
     padding-right: env(safe-area-inset-right);
     box-sizing: border-box;
   }
+  .shell.immersive { padding-top: 0; }
   .app {
     display: flex;
     flex: 1;

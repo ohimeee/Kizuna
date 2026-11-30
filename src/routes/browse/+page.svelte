@@ -10,8 +10,11 @@
   import { page } from "$app/state";
   import { isMobile } from "$lib/platform";
 
-  // Manga needs the Java engine, which mobile can't run (WASM sources come later).
-  let kind = $state<"novels" | "manga">(!isMobile && page.url.searchParams.get("kind") === "manga" ? "manga" : "novels");
+  // Novels and manga are separate lists. Desktop's Manga side is the Java engine (Mihon
+  // extensions); phones can't run it, so there Manga lists the JS manga sources the same way
+  // Novels lists the novel ones.
+  let kind = $state<"novels" | "manga">(page.url.searchParams.get("kind") === "manga" ? "manga" : "novels");
+  const sourceKind = $derived(kind === "manga" ? "manga" : "novel");
 
   let tab = $state<"sources" | "extensions">("sources");
   let filter = $state("");
@@ -78,11 +81,14 @@
   }
 
   const q = $derived(filter.trim().toLowerCase());
-  const shownSources = $derived(sources.valid.filter((s) => !q || s.name.toLowerCase().includes(q)));
-  const shownIndex = $derived((index ?? []).filter((e) => !q || e.name.toLowerCase().includes(q)));
+  const ofKind = (k: string | undefined) => (k ?? "novel") === sourceKind;
+  const shownSources = $derived(sources.valid.filter((s) => ofKind(s.kind) && (!q || s.name.toLowerCase().includes(q))));
+  const shownIndex = $derived((index ?? []).filter((e) => ofKind(e.kind) && (!q || e.name.toLowerCase().includes(q))));
+  const hasSources = $derived(sources.valid.some((s) => ofKind(s.kind)));
   const broken = $derived(sources.installed.filter((s) => s.error));
   const updates = $derived(
     (index ?? []).filter((e) => {
+      if (!ofKind(e.kind)) return false;
       const v = installedVersion(e.id);
       return v !== undefined && newer(e.version, v);
     }),
@@ -90,18 +96,16 @@
 </script>
 
 <div class="screen">
-  <header class="top-bar">
+  <header class="top-bar browse-bar">
     <h1>Browse</h1>
-    {#if !isMobile}
     <div class="seg">
       <button class:on={kind === "novels"} onclick={() => (kind = "novels")}><Icon name="menu_book" size={18} />Novels</button>
       <button class:on={kind === "manga"} onclick={() => (kind = "manga")}><Icon name="auto_stories" size={18} />Manga</button>
     </div>
-    {/if}
     <input class="text-field search" placeholder="Search sources" bind:value={filter} />
   </header>
 
-  {#if kind === "manga"}
+  {#if kind === "manga" && !isMobile}
     <MangaBrowse {filter} />
   {:else}
   <div class="tabs">
@@ -114,10 +118,10 @@
 
   <div class="scroll">
     {#if tab === "sources"}
-      {#if sources.loaded && sources.valid.length === 0}
+      {#if sources.loaded && !hasSources}
         <div class="empty">
           <div class="face">(・o・;)</div>
-          <div class="body-large">No sources installed</div>
+          <div class="body-large">No {kind === "manga" ? "manga" : "novel"} sources installed</div>
           <button class="btn tonal" onclick={() => (tab = "extensions")}><Icon name="extension" size={18} />Get sources</button>
         </div>
       {:else}
@@ -187,7 +191,9 @@
           </li>
         {/each}
       </ul>
-      <p class="body-small muted note">Royal Road and Webnovel are behind a Cloudflare check that the desktop app can't pass yet.</p>
+      {#if kind === "novels"}
+        <p class="body-small muted note">Royal Road and Webnovel are behind a Cloudflare check that the desktop app can't pass yet.</p>
+      {/if}
     {/if}
   </div>
   {/if}
@@ -251,6 +257,13 @@
   .actions .btn {
     flex: none;
     width: auto;
+  }
+  /* Phones: the Novels/Manga switch gets a full-width row under the title and search. */
+  @media (max-width: 600px) {
+    .browse-bar { flex-wrap: wrap; row-gap: 8px; padding-top: 8px; padding-bottom: 8px; }
+    .browse-bar .search { flex: 1; width: auto; min-width: 0; }
+    .browse-bar .seg { order: 3; width: 100%; margin-right: 8px; }
+    .browse-bar .seg button { flex: 1; justify-content: center; }
   }
   /* Phones: like Android, the row itself opens Popular and only "Latest" stays as a button. */
   @media (max-width: 600px) {

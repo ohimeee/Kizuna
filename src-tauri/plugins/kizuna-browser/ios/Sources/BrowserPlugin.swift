@@ -84,6 +84,14 @@ class BrowserPlugin: Plugin {
   private var sheet: UINavigationController?
   private var closedByUser = false
 
+  /// The app's own web view. With viewport-fit=cover the page lays itself out under the status
+  /// bar and home indicator (env(safe-area-inset-*)), so the scroll view mustn't inset it again:
+  /// on iOS 17 that left the page short of the screen, the window's splash-pink background
+  /// showing below it. Capacitor's default too.
+  override func load(webview: WKWebView) {
+    webview.scrollView.contentInsetAdjustmentBehavior = .never
+  }
+
   private func keyWindow() -> UIWindow? {
     let windows = UIApplication.shared.connectedScenes
       .compactMap { $0 as? UIWindowScene }

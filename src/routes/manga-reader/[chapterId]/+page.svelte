@@ -670,14 +670,16 @@
 </div>
 
 <style>
-  .reader { position: relative; height: 100vh; overflow: hidden; background: #111; color: #eee; }
-  .stage { height: 100%; overflow: auto; user-select: none; }
+  /* Fills the shell (the whole screen: readers get no top padding there); the bars keep clear of
+     the status bar and home indicator themselves, as in the novel reader. */
+  .reader { position: relative; height: 100%; overflow: hidden; background: #111; color: #eee; }
+  .stage { height: 100%; overflow: auto; user-select: none; container-type: size; }
   .stage.paged { display: grid; place-items: center; overflow: hidden; }
   .strip { margin: 0 auto; display: flex; flex-direction: column; align-items: center; }
   .slot { width: 100%; min-height: 200px; display: flex; justify-content: center; }
   .page { display: block; max-width: 100%; background: #1a1a1a; }
   .fit-width .strip .page { width: 100%; height: auto; }
-  .fit-height .strip .page { height: 100vh; width: auto; max-width: none; }
+  .fit-height .strip .page { height: 100vh; height: 100cqh; width: auto; max-width: none; } /* cqh: the reader's own height (iOS 16+) */
   .fit-original .strip .page { max-width: none; }
   .page-wrap { transform-origin: center center; transition: transform 180ms var(--ease); will-change: transform; }
   .page-wrap.live { transition: none; }
@@ -685,7 +687,7 @@
   .stage.touch:not(.paged) { touch-action: pan-x pan-y; }
   .hidden { display: none; }
   .paged.fit-width .page { width: 100vw; max-height: none; height: auto; }
-  .paged.fit-height .page { height: 100vh; width: auto; }
+  .paged.fit-height .page { height: 100vh; height: 100cqh; width: auto; }
   .paged.fit-original .page { max-width: none; }
   .end { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 48px 0 64px; }
   .center { display: grid; place-items: center; align-content: center; gap: 12px; height: 100%; text-align: center; padding: 32px; }
@@ -693,14 +695,14 @@
   .err .msg { max-width: 640px; white-space: pre-line; word-break: break-word; }
   .counter { position: absolute; bottom: calc(10px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); padding: 3px 10px; border-radius: 10px; background: rgb(0 0 0 / 0.55); color: #fff; pointer-events: none; z-index: 5; }
   .chrome { position: absolute; z-index: 20; color: var(--on-surface); background: color-mix(in srgb, var(--surface-container) 92%, transparent); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
-  .chrome.top { top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 4px; height: 64px; padding: 0 8px; animation: from-top 200ms var(--ease); }
+  .chrome.top { top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 4px; height: calc(64px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 8px 0; box-sizing: border-box; animation: from-top 200ms var(--ease); }
   .titles { flex: 1; min-width: 0; margin-left: 4px; }
   .ellipsis { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .chrome.bottom { bottom: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px; height: calc(64px + env(safe-area-inset-bottom)); padding: 0 12px env(safe-area-inset-bottom); box-sizing: border-box; animation: from-bottom 200ms var(--ease); }
   .slider { flex: 1; accent-color: var(--primary); }
   .slider.rtl { direction: rtl; }
   .sheet-scrim { position: absolute; inset: 0; z-index: 40; }
-  .sheet { position: absolute; top: 72px; right: 12px; z-index: 41; width: 340px; display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: var(--radius-l); background: var(--surface-container-high); color: var(--on-surface); box-shadow: 0 8px 24px rgb(0 0 0 / 0.4); }
+  .sheet { position: absolute; top: calc(72px + env(safe-area-inset-top)); right: 12px; z-index: 41; width: 340px; display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: var(--radius-l); background: var(--surface-container-high); color: var(--on-surface); box-shadow: 0 8px 24px rgb(0 0 0 / 0.4); }
   .seg { display: flex; border: 1px solid var(--outline); border-radius: 18px; overflow: hidden; }
   .seg button { flex: 1; height: 34px; border: none; background: none; color: var(--on-surface-variant); font-size: 13px; }
   .seg button + button { border-left: 1px solid var(--outline); }
@@ -714,7 +716,7 @@
   .keys dt { display: flex; gap: 4px; }
   .keys dd { margin: 0; color: var(--on-surface-variant); }
   @media (max-width: 600px) {
-    .sheet { left: 12px; right: 12px; width: auto; max-height: calc(100% - 96px); overflow-y: auto; }
+    .sheet { left: 12px; right: 12px; width: auto; max-height: calc(100% - 96px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y: auto; }
     .chrome.bottom { gap: 2px; padding-left: 4px; padding-right: 4px; }
   }
   @media (pointer: coarse) { .seg button { height: 40px; } }

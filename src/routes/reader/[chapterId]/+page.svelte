@@ -397,7 +397,7 @@
     {:else}
       <article
         style:max-width="{s.columnWidth + s.contentPadding * 2}px"
-        style:padding="{CHAPTER_TOP_PADDING}px {s.contentPadding}px {s.showBatteryAndTime ? 48 : 24}px"
+        style:padding="calc({CHAPTER_TOP_PADDING}px + env(safe-area-inset-top)) {s.contentPadding}px calc({s.showBatteryAndTime ? 48 : 24}px + env(safe-area-inset-bottom))"
         style:font-size="{s.fontSize}px"
         style:line-height={s.lineSpacing}
         style:text-align={s.textAlign}
@@ -483,10 +483,11 @@
 </div>
 
 <style>
+  /* Fills the shell (the whole screen: readers get no top padding there). The text and bars
+     keep clear of the status bar and home indicator themselves. */
   .reader {
     position: relative;
-    height: 100vh;
-    height: 100dvh;
+    height: 100%;
     overflow: hidden;
     background: var(--page-bg);
     color: var(--page-fg);
@@ -538,7 +539,7 @@
   .err .face { font-size: 40px; }
   .pull-hint {
     position: sticky;
-    top: 12px;
+    top: calc(12px + env(safe-area-inset-top));
     z-index: 5;
     width: max-content;
     margin: 0 auto -32px;
@@ -557,7 +558,7 @@
     z-index: 10;
     display: flex;
     justify-content: space-between;
-    padding: 6px 24px 8px;
+    padding: 6px 24px calc(8px + env(safe-area-inset-bottom));
     background: var(--page-bg); /* solid page color, never the translucent chrome */
     color: var(--page-fg);
     font-family: var(--reader-font);
@@ -581,8 +582,10 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    height: 64px;
-    padding: 0 8px;
+    /* the bar's background runs up behind the status bar; its content sits below it */
+    height: calc(64px + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) 8px 0;
+    box-sizing: border-box;
     animation: from-top 200ms var(--ease);
   }
   .titles { flex: 1; min-width: 0; margin-left: 4px; }
@@ -600,30 +603,32 @@
     align-items: center;
     animation: from-bottom 200ms var(--ease);
   }
+  /* Slim and against the edge: it overlays the text (as on Android), so it should cover as
+     little of it as possible. */
   .chrome.seek {
     top: 50%;
-    right: 16px;
+    right: max(4px, env(safe-area-inset-right));
     transform: translateY(-50%);
-    width: 40px;
+    width: 30px;
     height: 60vh; /* ~60% of the height, not full length */
-    border-radius: 20px;
+    border-radius: 15px;
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 12px 0;
+    padding: 10px 0;
     gap: 8px;
     animation: from-right 200ms var(--ease);
   }
   .seek input {
     flex: 1;
     writing-mode: vertical-lr;
-    width: 24px;
+    width: 20px;
     accent-color: var(--primary);
     cursor: pointer;
   }
   .paused {
     position: absolute;
-    top: 16px;
+    top: calc(16px + env(safe-area-inset-top));
     left: 50%;
     transform: translateX(-50%);
     z-index: 15;

@@ -15,6 +15,7 @@ export interface SourceInfo {
   filters: FilterDef[];
   iconUrl: string | null;
   file: string;
+  kind: "novel" | "manga";
 }
 
 export type InstalledSource = Partial<SourceInfo> & { file: string; error: string | null };
@@ -26,6 +27,7 @@ export interface IndexEntry {
   version: string;
   fileUrl: string;
   iconUrl: string | null;
+  kind: "novel" | "manga";
 }
 
 export interface BrowseItem { id: number; title: string; url: string; cover: string | null; favorite: boolean }

@@ -52,7 +52,7 @@ const settings: Record<string, unknown> = {
   ...((globalThis as { __mockSettings?: Record<string, unknown> }).__mockSettings ?? {}),
 };
 
-const sources = ["Royal Road", "Scribble Hub", "Novel Updates", "Wattpad"].map((name, i) => ({
+const sources = ["Royal Road", "Scribble Hub", "Novel Updates", "Wattpad", "MangaDex", "WEBTOON"].map((name, i) => ({
   id: name.toLowerCase().replace(/\W+/g, ""),
   pluginId: name.toLowerCase().replace(/\W+/g, ""),
   name,
@@ -63,6 +63,7 @@ const sources = ["Royal Road", "Scribble Hub", "Novel Updates", "Wattpad"].map((
   filters: [],
   iconUrl: null,
   file: `${name}.js`,
+  kind: i >= 4 ? "manga" : "novel",
   error: null,
 }));
 

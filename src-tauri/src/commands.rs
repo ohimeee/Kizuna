@@ -75,7 +75,7 @@ pub async fn sources_index(state: Shared<'_>, url: Option<String>) -> CmdResult<
         None => {
             let mut all = plugins::fetch_index(plugins::DEFAULT_INDEX_URL)?;
             if let Ok(manga) = plugins::fetch_index(plugins::MANGA_INDEX_URL) {
-                all.extend(manga);
+                all.extend(manga.into_iter().map(|e| IndexEntry { kind: "manga".into(), ..e }));
             }
             Ok(all)
         }
