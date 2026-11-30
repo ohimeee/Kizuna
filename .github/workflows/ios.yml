@@ -92,9 +92,20 @@ jobs:
           echo "Installing $SIM_APP"
           xcrun simctl install "$UDID" "$SIM_APP"
           BUNDLE=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$SIM_APP/Info.plist")
+          mkdir -p out/screens
+          # Like Appetize: the first launch on a freshly booted Simulator, without the self-test.
+          # (On Appetize it sits on the launch screen; a warm Simulator starts in ~2 s.)
+          echo "Cold launch of $BUNDLE without the self-test"
+          xcrun simctl launch "$UDID" "$BUNDLE"
+          sleep 30
+          xcrun simctl io "$UDID" screenshot out/screens/fresh-launch.png
+          xcrun simctl spawn "$UDID" log show --last 2m --predicate "process CONTAINS 'kizuna' OR process CONTAINS 'Kizuna'" > out/screens/cold-log.txt || true
+          echo "---- cold launch breadcrumbs ----"
+          grep -a "Kizuna: Kizuna:" out/screens/cold-log.txt || true
+          grep -aq "ui: layout mounted" out/screens/cold-log.txt || echo "::warning::cold launch: the UI didn't mount within 30 s (the Appetize hang)"
+          xcrun simctl terminate "$UDID" "$BUNDLE" || true
           echo "Launching $BUNDLE with the self-test (src-tauri/src/smoke.rs)"
           SIMCTL_CHILD_KIZUNA_SMOKE=1 xcrun simctl launch "$UDID" "$BUNDLE"
-          mkdir -p out/screens
           sleep 8
           xcrun simctl io "$UDID" screenshot out/screens/after-launch.png
           DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
@@ -115,17 +126,9 @@ jobs:
           xcrun simctl launch "$UDID" "$BUNDLE"
           sleep 10
           xcrun simctl io "$UDID" screenshot out/screens/library.png
-          # Like Appetize: a fresh install launched normally (no self-test), which hung there
-          # on the launch screen. Screenshot it after 20 s; the log below covers it too.
-          xcrun simctl terminate "$UDID" "$BUNDLE" || true
-          xcrun simctl uninstall "$UDID" "$BUNDLE" || true
-          xcrun simctl install "$UDID" "$SIM_APP"
-          xcrun simctl launch "$UDID" "$BUNDLE"
-          sleep 20
-          xcrun simctl io "$UDID" screenshot out/screens/fresh-launch.png
-          xcrun simctl spawn "$UDID" log show --last 5m --predicate "process CONTAINS 'kizuna' OR process CONTAINS 'Kizuna'" > out/screens/app-log.txt || true
-          echo "---- startup breadcrumbs (also what Appetize's Debug Logs show) ----"
-          grep -a "Kizuna: " out/screens/app-log.txt | tail -40 || true
+          xcrun simctl spawn "$UDID" log show --last 10m --predicate "process CONTAINS 'kizuna' OR process CONTAINS 'Kizuna'" > out/screens/app-log.txt || true
+          echo "---- startup breadcrumbs, all launches (also what Appetize's Debug Logs show) ----"
+          grep -a "Kizuna: Kizuna:" out/screens/app-log.txt | tail -60 || true
           python3 -c 'import json,sys; d=json.load(open("out/screens/smoke.json")); sys.exit(0 if d["ok"] and (d.get("manga") or {}).get("ok") else 1)'  2>/dev/null || { echo "::error::the iOS self-test failed: no novel chapter or no manga page (see smoke.json)"; exit 1; }
 
       - name: Upload the generated Xcode project
