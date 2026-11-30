@@ -81,6 +81,7 @@ Tick items as they land. Each phase ends with something testable in the CI Simul
 - [x] README install guide (SideStore setup, adding the source)
 - [x] What's new, GitHub link and report form use the Kizuna-iOS repo and iOS version on mobile
 - [ ] Appetize (2026-11-29): debug Simulator build uploads fine (arm64 accepted) but sits on the pink launch screen for 40+ s on iPhone 14 Pro / iOS 17.2, while CI (newer iOS) reaches the library in <10 s. Also hangs on iOS 18.2, and Appetize's Debug Logs stay EMPTY (freeze before any logging). CI never tests a fresh install launched WITHOUT KIZUNA_SMOKE (what Appetize does). Next: add a CI step that installs fresh and launches without the self-test, screenshot after 20 s, and reproduce/fix there (no Appetize minutes)
+  - 2026-11-30, CI run 46279951619: the fresh-install launch ran last on a warm Simulator and mounted in ~2 s (no repro). The FIRST launch after boot (with the self-test) took 40 s: Rust setup done in 1 s, index.html served at +16 s, but the main frame only committed at +40 s, right after the hidden browser window's page load finished; layer-tree commits were ~14 s late. CI now cold-launches WITHOUT the self-test first (`fresh-launch.png`, `cold-log.txt`). If that hangs: look at main-thread work at launch (hidden browser window, sync plugin calls). If not: one Appetize run of the breadcrumb build shows the last step reached
 - [ ] Friend's-iPhone test pass (performance, gestures, Cloudflare)
 
 ## Later
