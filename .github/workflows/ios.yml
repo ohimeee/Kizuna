@@ -5,7 +5,20 @@ name: iOS build
 # and screenshots from the Simulator run.
 
 on:
+  # Manual runs ("Run workflow") build release by default: that Kizuna-sim.zip is the one to
+  # upload to Appetize. Debug builds never paint there (black screen, no logs) though the same
+  # build runs in CI's Simulator; see docs/ios-port-todo.md.
   workflow_dispatch:
+    inputs:
+      profile:
+        description: "Build profile"
+        type: choice
+        options: [release, debug]
+        default: release
+      ipa:
+        description: "Also build the device IPA"
+        type: boolean
+        default: false
   push:
     branches: [main]
     # A v* tag (e.g. v0.1.0) also publishes a GitHub release with the IPA and the SideStore source.
@@ -22,9 +35,9 @@ jobs:
   build:
     runs-on: macos-latest
     env:
-      # Release builds (LTO, slow) only for version tags; everyday pushes build debug, which is
-      # still a working IPA for testing.
-      PROFILE_FLAG: ${{ startsWith(github.ref, 'refs/tags/v') && ' ' || '--debug' }}
+      # Release builds (LTO, slow) for version tags and manual runs; everyday pushes build debug
+      # (faster; also draws the startup steps on screen), which still runs in CI's Simulator.
+      PROFILE_FLAG: ${{ (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.profile != 'debug')) && ' ' || '--debug' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -54,10 +67,10 @@ jobs:
 
       # `tauri ios build` must drive Xcode itself (its Rust build phase talks back to the CLI).
       # --no-sign leaves signing to SideStore. It also runs beforeBuildCommand (the frontend).
-      # The device IPA is only needed for releases (tags) and manual runs; everyday pushes test
+      # The device IPA is only needed for releases (tags) and manual runs that ask for it; pushes test
       # the Simulator build, which saves ~2 minutes.
       - name: Build for device (unsigned IPA)
-        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.ipa)
         run: |
           npx tauri ios build --no-sign --ci $PROFILE_FLAG
           IPA=$(find src-tauri/gen/apple -name '*.ipa' | head -1)
