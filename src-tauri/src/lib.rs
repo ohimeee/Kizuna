@@ -13,17 +13,38 @@ use tauri::Manager;
 
 use commands::AppState;
 
-/// A startup step in the system log. On iOS it goes through syslog into the unified log, which
-/// is what Appetize's "Debug Logs" and `log show` display (stderr isn't captured there).
+/// A startup step in the system log. On iOS it goes through NSLog: Appetize's "Debug Logs" only
+/// show NSLog/Logger output (syslog lines never appeared there), and `log show` sees it too.
 pub fn breadcrumb(msg: &str) {
     #[cfg(target_os = "ios")]
     {
+        use std::ffi::{c_char, c_void};
+        #[link(name = "CoreFoundation", kind = "framework")]
         unsafe extern "C" {
-            fn syslog(priority: std::ffi::c_int, format: *const std::ffi::c_char, ...);
+            fn CFStringCreateWithCString(alloc: *const c_void, s: *const c_char, encoding: u32) -> *const c_void;
+            fn CFRelease(cf: *const c_void);
         }
+        #[link(name = "Foundation", kind = "framework")]
+        unsafe extern "C" {
+            fn NSLog(format: *const c_void, ...);
+        }
+        const UTF8: u32 = 0x0800_0100; // kCFStringEncodingUTF8
         if let Ok(text) = std::ffi::CString::new(format!("Kizuna: {msg}")) {
-            // LOG_NOTICE = 5; "%s" so the message is never read as a format string.
-            unsafe { syslog(5, c"%s".as_ptr(), text.as_ptr()) };
+            unsafe {
+                // CFString is toll-free bridged to NSString. "%@" so the message is never read
+                // as a format string.
+                let fmt = CFStringCreateWithCString(std::ptr::null(), c"%@".as_ptr(), UTF8);
+                let s = CFStringCreateWithCString(std::ptr::null(), text.as_ptr(), UTF8);
+                if !fmt.is_null() && !s.is_null() {
+                    NSLog(fmt, s);
+                }
+                if !s.is_null() {
+                    CFRelease(s);
+                }
+                if !fmt.is_null() {
+                    CFRelease(fmt);
+                }
+            }
         }
     }
     #[cfg(not(target_os = "ios"))]

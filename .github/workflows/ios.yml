@@ -101,7 +101,7 @@ jobs:
           xcrun simctl io "$UDID" screenshot out/screens/fresh-launch.png
           xcrun simctl spawn "$UDID" log show --last 2m --predicate "process CONTAINS 'kizuna' OR process CONTAINS 'Kizuna'" > out/screens/cold-log.txt || true
           echo "---- cold launch breadcrumbs ----"
-          grep -a "Kizuna: Kizuna:" out/screens/cold-log.txt || true
+          grep -aE "Kizuna: (run\(\)|setup:|fallback:|ui:)" out/screens/cold-log.txt || true
           grep -aq "ui: layout mounted" out/screens/cold-log.txt || echo "::warning::cold launch: the UI didn't mount within 30 s (the Appetize hang)"
           xcrun simctl terminate "$UDID" "$BUNDLE" || true
           echo "Launching $BUNDLE with the self-test (src-tauri/src/smoke.rs)"
@@ -128,7 +128,7 @@ jobs:
           xcrun simctl io "$UDID" screenshot out/screens/library.png
           xcrun simctl spawn "$UDID" log show --last 10m --predicate "process CONTAINS 'kizuna' OR process CONTAINS 'Kizuna'" > out/screens/app-log.txt || true
           echo "---- startup breadcrumbs, all launches (also what Appetize's Debug Logs show) ----"
-          grep -a "Kizuna: Kizuna:" out/screens/app-log.txt | tail -60 || true
+          grep -aE "Kizuna: (run\(\)|setup:|fallback:|ui:)" out/screens/app-log.txt | tail -60 || true
           python3 -c 'import json,sys; d=json.load(open("out/screens/smoke.json")); sys.exit(0 if d["ok"] and (d.get("manga") or {}).get("ok") else 1)'  2>/dev/null || { echo "::error::the iOS self-test failed: no novel chapter or no manga page (see smoke.json)"; exit 1; }
 
       - name: Upload the generated Xcode project
