@@ -9,6 +9,7 @@
   import MangaBrowse from "$lib/components/MangaBrowse.svelte";
   import { page } from "$app/state";
   import { isMobile } from "$lib/platform";
+  import { settings } from "$lib/settings.svelte";
 
   // Novels and manga are separate lists. Desktop's Manga side is the Java engine (Mihon
   // extensions); phones can't run it, so there Manga lists the JS manga sources the same way
@@ -83,7 +84,16 @@
   const q = $derived(filter.trim().toLowerCase());
   const ofKind = (k: string | undefined) => (k ?? "novel") === sourceKind;
   const shownSources = $derived(sources.valid.filter((s) => ofKind(s.kind) && (!q || s.name.toLowerCase().includes(q))));
-  const shownIndex = $derived((index ?? []).filter((e) => ofKind(e.kind) && (!q || e.name.toLowerCase().includes(q))));
+  // 18+ manga sources (same "Show 18+" setting as Desktop's manga extensions) stay listed once
+  // installed, so they can still be updated or removed.
+  const showNsfw = $derived(settings.values.mangaShowNsfw);
+  const nsfwIds = $derived(new Set((index ?? []).filter((e) => e.nsfw).map((e) => e.id)));
+  const shownIndex = $derived(
+    (index ?? []).filter(
+      (e) => ofKind(e.kind) && (!q || e.name.toLowerCase().includes(q)) && (showNsfw || !e.nsfw || installedVersion(e.id) !== undefined),
+    ),
+  );
+  const hiddenNsfw = $derived((index ?? []).filter((e) => ofKind(e.kind) && e.nsfw && installedVersion(e.id) === undefined).length);
   const hasSources = $derived(sources.valid.some((s) => ofKind(s.kind)));
   const broken = $derived(sources.installed.filter((s) => s.error));
   const updates = $derived(
@@ -136,7 +146,7 @@
               <a class="row" href="/browse/{s.id}">
                 <SourceIcon url={s.iconUrl} />
                 <div class="text">
-                  <div class="body-large">{s.name}</div>
+                  <div class="body-large">{s.name} {#if s.pluginId && nsfwIds.has(s.pluginId)}<span class="nsfw label-small">18+</span>{/if}</div>
                   <div class="body-small muted">{s.lang.toUpperCase()}</div>
                 </div>
                 <div class="actions">
@@ -173,6 +183,13 @@
     {:else if index === null}
       <div class="empty"><div class="spinner"></div></div>
     {:else}
+      {#if hiddenNsfw || showNsfw}
+        <label class="nsfw-toggle body-medium">
+          <input type="checkbox" checked={showNsfw} onchange={(ev) => settings.set("mangaShowNsfw", (ev.target as HTMLInputElement).checked)} />
+          Show 18+
+          {#if !showNsfw}<span class="muted body-small">({hiddenNsfw} hidden)</span>{/if}
+        </label>
+      {/if}
       <ul class="list">
         {#each shownIndex as e (e.id)}
           {@const v = installedVersion(e.id)}
@@ -180,7 +197,7 @@
           <li class="row">
             <SourceIcon url={e.iconUrl} />
             <div class="text">
-              <div class="body-large">{e.name}</div>
+              <div class="body-large">{e.name} {#if e.nsfw}<span class="nsfw label-small">18+</span>{/if}</div>
               <div class="body-small muted">
                 {e.lang.toUpperCase()} · {v ? (hasUpdate ? `${v} → ${e.version}` : v) : e.version}
               </div>
@@ -268,7 +285,10 @@
   @media (max-width: 600px) {
     .browse-bar .search { flex: 1; width: auto; min-width: 0; }
     .tabs { padding: 0 12px 0 8px; align-items: center; }
-    .tabs .seg button { height: 32px; padding: 0 12px; gap: 4px; font-size: 13px; }
+    .tabs { gap: 0; }
+    .tabs > button { padding: 0 10px; gap: 6px; }
+    .tabs .seg button { height: 32px; padding: 0 10px; font-size: 13px; }
+    .tabs .seg :global(.icon) { display: none; }
   }
   @media (max-width: 360px) {
     .tabs .seg button span { display: none; }
@@ -279,6 +299,9 @@
     .actions .popular { display: none; }
     .text .body-large { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   }
+  .nsfw-toggle { display: flex; align-items: center; gap: 8px; padding: 12px 24px 0; color: var(--on-surface-variant); }
+  .nsfw-toggle input { width: 18px; height: 18px; accent-color: var(--primary); margin: 0; }
+  .nsfw { display: inline-block; padding: 0 6px; border-radius: 6px; vertical-align: 2px; background: var(--error-container); color: var(--on-error-container); }
   .section {
     margin: 16px 24px 0;
     color: var(--error);

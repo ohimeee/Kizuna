@@ -16,6 +16,8 @@ export interface SourceInfo {
   iconUrl: string | null;
   file: string;
   kind: "novel" | "manga";
+  /** 18+ source: hidden in Browse unless "Show 18+" is on. */
+  nsfw?: boolean;
 }
 
 export type InstalledSource = Partial<SourceInfo> & { file: string; error: string | null };
@@ -27,6 +29,8 @@ export interface IndexEntry {
   version: string;
   fileUrl: string;
   iconUrl: string | null;
+  /** 18+ source: hidden in Browse unless "Show 18+" is on. */
+  nsfw?: boolean;
   kind: "novel" | "manga";
 }
 

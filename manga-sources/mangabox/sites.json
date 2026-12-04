@@ -1,5 +1,5 @@
 [
-  { "id": "mangabat", "name": "Mangabat", "baseUrl": "https://www.mangabats.com" },
-  { "id": "mangakakalot", "name": "Mangakakalot", "baseUrl": "https://www.mangakakalot.gg" },
-  { "id": "natomanga", "name": "NatoManga", "baseUrl": "https://www.natomanga.com" }
+  { "id": "mangabat", "name": "Mangabat", "baseUrl": "https://www.mangabats.com" , "nsfw": true},
+  { "id": "mangakakalot", "name": "Mangakakalot", "baseUrl": "https://www.mangakakalot.gg" , "nsfw": true},
+  { "id": "natomanga", "name": "NatoManga", "baseUrl": "https://www.natomanga.com" , "nsfw": true}
 ]

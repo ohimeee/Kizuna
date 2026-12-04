@@ -60,6 +60,7 @@ Tick items as they land. Each phase ends with something testable in the CI Simul
 - [x] Fixed: page `fetch` ran on about:blank (statement-list script was a syntax error in the iOS eval wrapper); CI now shows the real Cloudflare check in the sheet
 - [x] Swift Tauri plugin `plugins/kizuna-browser`: WKWebView page doing page `fetch`; `browser.rs` talks to a `PageOps` (desktop window / iOS plugin). CI: Webnovel's real check appears in the sheet; solving it needs a person on a device
 - [x] Show the WKWebView as a "Verify you're human" sheet when a check needs the user (Close / swipe down ends the wait; never auto-solve or hide it)
+- [x] The plugin page requests desktop sites (`preferredContentMode = .desktop`, Safari's own "Request Desktop Website"): Webnovel sent the phone page to m.webnovel.com, so the page's fetch to www was cross-origin ("Load failed"). Needs an Appetize check
 - [~] Cookies: the page uses the default WKWebsiteDataStore (shared with the main UI); `cookie()` reads it for Rust
 
 ## Phase 6: Manga (JS manga plugins, decided over WASM: reuses the proven QuickJS engine)
@@ -74,7 +75,7 @@ Tick items as they land. Each phase ends with something testable in the CI Simul
 - [x] WEBTOON (official, free; HTML lists + the mobile episodes JSON API; Referer from baseUrl). Checked live in Node and its selectors through the app's Rust `html.rs`
 - [x] Themes: `manga-sources/<theme>/theme.js` + `sites.json` -> `node scripts/gen-themes.mjs` writes one plugin per site and the index entries. Madara: 42 sites (Keiyoushi's 138 safe/mixed Madara sites probed; 42 pass popular->details->chapters->pages->image in Node). MangaBox: Mangabat (tested), Mangakakalot + NatoManga (behind Cloudflare: in-app verification, untested here)
 - [x] MangaKatana (hand-written) and the MangaThemesia theme: 27 of Keiyoushi's 71 safe/mixed sites pass the whole chain (label lookups go one selector at a time: html.rs `:contains()` doesn't work inside comma lists)
-- [ ] "Show 18+" checkbox in the phone's manga sources/extensions (like Desktop's), hiding sources flagged 18+ unless ticked; needs an `nsfw` flag on manga index entries (Keiyoushi marks sites as NSFW)
+- [x] "Show 18+" checkbox in phone Browse → Manga → Extensions (Desktop's `mangaShowNsfw` setting): 18+ sources are hidden until ticked (installed ones stay listed) and carry an 18+ tag. `nsfw: true` in sites.json → index entries; 37 sites flagged from Keiyoushi's `contentWarning` (MIXED or NSFW; NatoManga like Mangakakalot)
 - [x] Themes 1.2: one cover per card when a card also has a badge image (TonizuToon), ShortPixel CDN wrappers unwrapped (Niji Translations)
 - [ ] More sources: Cloudflare-only Madara (57) and MangaThemesia (28) sites need an in-app test. Mangago skipped on purpose (encrypted + scrambled images to block apps)
 

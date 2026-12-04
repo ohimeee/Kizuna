@@ -119,6 +119,10 @@ class BrowserPlugin: Plugin {
     if let p = page { return p }
     let config = WKWebViewConfiguration()
     config.websiteDataStore = .default()
+    // Safari's own "Request Desktop Website", for this page only: source plugins are written
+    // against the sites' desktop pages, and some sites send phones to another origin
+    // (www.webnovel.com -> m.webnovel.com), which makes the page's same-origin fetch fail.
+    config.defaultWebpagePreferences.preferredContentMode = .desktop
     let p = WKWebView(frame: keyWindow()?.bounds ?? UIScreen.main.bounds, configuration: config)
     page = p
     park(p)

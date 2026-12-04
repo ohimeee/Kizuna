@@ -161,6 +161,9 @@ pub struct IndexEntry {
     /// "novel" or "manga": which Browse list it belongs in (the manga index sets "manga").
     #[serde(default = "novel_kind")]
     pub kind: String,
+    /// 18+ source (adult or mixed content): hidden in Browse unless "Show 18+" is on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub nsfw: bool,
 }
 
 fn novel_kind() -> String {

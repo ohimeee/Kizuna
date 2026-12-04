@@ -113,7 +113,12 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
   history_list: () => [],
   updates_list: () => [],
   sources_installed: () => sources,
-  sources_index: () => [],
+  sources_index: () => [
+    { id: "mangadex", name: "MangaDex", lang: "en", version: "1.1.0", fileUrl: "", iconUrl: null, kind: "manga" },
+    { id: "mangabat", name: "Mangabat", lang: "en", version: "1.0.0", fileUrl: "", iconUrl: null, kind: "manga", nsfw: true },
+    { id: "mangadistrict", name: "Manga District", lang: "en", version: "1.2.0", fileUrl: "", iconUrl: null, kind: "manga", nsfw: true },
+    { id: "webtoons", name: "WEBTOON", lang: "en", version: "1.0.0", fileUrl: "", iconUrl: null, kind: "manga" },
+  ],
   source_browse: () => ({
     novels: library.map((n) => ({ id: n.id, title: n.title, url: n.url, cover: n.cover, favorite: n.id % 2 === 0 })),
     hasNextPage: false,

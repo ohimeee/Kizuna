@@ -40,6 +40,8 @@ for (const t of themes) {
       version,
       fileUrl: `${RAW}/${t}/${s.id}.js`,
       iconUrl: `https://www.google.com/s2/favicons?sz=64&domain=${new URL(s.baseUrl).hostname}`,
+      // 18+ (Keiyoushi's MIXED or NSFW content warning): hidden unless "Show 18+" is on.
+      ...(s.nsfw ? { nsfw: true } : {}),
     });
   }
   // Drop files of sites that were removed from the list.
