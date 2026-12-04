@@ -38,6 +38,22 @@ static HOSTS: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default)
 /// Origins whose pages the site sends to another origin (old -> new), learned from redirects.
 static MOVED: LazyLock<Mutex<std::collections::HashMap<String, String>>> = LazyLock::new(Default::default);
 
+/// After loading an address of `origin`: if the page ended up on another origin (a redirect),
+/// remembers the move and returns the same address on the new origin, plus that origin.
+fn follow_move(w: &Page, target: &Url, origin: &str) -> Option<(Url, String)> {
+    let at = Url::parse(&state(w).ok()?.href).ok()?;
+    if at.origin() == target.origin() || !matches!(at.scheme(), "https" | "http") {
+        return None;
+    }
+    let to = at.origin().ascii_serialization();
+    let mut moved = MOVED.lock().unwrap_or_else(|e| e.into_inner());
+    if moved.contains_key(&to) {
+        return None; // A -> B -> A: don't loop
+    }
+    moved.insert(origin.to_string(), to.clone());
+    Some((moved_url(target, &to)?, to))
+}
+
 /// `url` with its scheme, host and port taken from `origin` ("https://www.example.com").
 fn moved_url(url: &Url, origin: &str) -> Option<Url> {
     let o = Url::parse(origin).ok()?;
@@ -287,21 +303,23 @@ fn request_in(
         // m. to www, a phone the other way). The page's fetch can't reach the old origin from
         // there, so follow the redirect like an HTTP client would: same path on the new origin,
         // remembered for the next requests.
-        if !on_origin(&w)
-            && let Ok(s) = state(&w)
-            && let Ok(at) = Url::parse(&s.href)
-            && at.origin() != target.origin()
-            && matches!(at.scheme(), "https" | "http")
-            // Not a loop (A -> B -> A).
-            && !MOVED.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&at.origin().ascii_serialization())
-        {
-            let to = at.origin().ascii_serialization();
-            MOVED.lock().unwrap_or_else(|e| e.into_inner()).insert(origin.to_string(), to.clone());
-            let moved = moved_url(target, &to).context("redirected to a bad origin")?;
+        if let Some((moved, to)) = follow_move(&w, target, origin) {
             return request_in(&w, &moved, &to, moved.as_str(), method, body, headers);
         }
     }
-    let r = page_fetch(&w, url, method, body, headers)?;
+    let r = match page_fetch(&w, url, method, body, headers) {
+        Ok(r) => r,
+        Err(e) => {
+            // The page is on the right origin, but this address redirects to another one inside
+            // the fetch (m.webnovel.com/book/.../catalog -> www), which the browser blocks. Load
+            // it in the page instead: a navigation follows the redirect, then ask the new origin.
+            open(&w, url)?;
+            if let Some((moved, to)) = follow_move(&w, target, origin) {
+                return request_in(&w, &moved, &to, moved.as_str(), method, body, headers);
+            }
+            return Err(e);
+        }
+    };
     if is_challenge(r.0, r.1.as_deref(), &r.2) {
         // The pass expired or this page wants its own check: load it for the user, then retry.
         open(&w, url)?;
