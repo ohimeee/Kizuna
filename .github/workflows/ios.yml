@@ -19,10 +19,6 @@ on:
         description: "Also build the device IPA"
         type: boolean
         default: false
-      intel:
-        description: "Build on an Intel Mac (x86_64 Simulator app) when Apple-silicon runners are short"
-        type: boolean
-        default: false
   push:
     branches: [main]
     # A v* tag (e.g. v0.1.0) also publishes a GitHub release with the IPA and the SideStore source.
@@ -37,15 +33,10 @@ concurrency:
 
 jobs:
   build:
-    # GitHub sometimes runs out of Apple-silicon Macs (jobs sit queued, then get cancelled);
-    # a manual run can then use an Intel Mac, which builds an x86_64 Simulator app instead.
-    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.intel) && 'macos-15-intel' || 'macos-latest' }}
+    runs-on: macos-latest
     env:
       # Release builds (LTO, slow) for version tags and manual runs; everyday pushes build debug
       # (faster; also draws the startup steps on screen), which still runs in CI's Simulator.
-      SIM_TARGET: ${{ (github.event_name == 'workflow_dispatch' && inputs.intel) && 'x86_64' || 'aarch64-sim' }}
-      # Tauri's name for the Intel target is plain x86_64 (x86_64 iOS only exists as the Simulator).
-      SIM_DIR: ${{ (github.event_name == 'workflow_dispatch' && inputs.intel) && 'x86_64' || 'arm64-sim' }}
       PROFILE_FLAG: ${{ (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.profile != 'debug')) && ' ' || '--debug' }}
       # Manual release runs (Appetize test builds) skip LTO and build with parallel codegen:
       # still a release build (Appetize won't paint debug ones), minutes faster to compile.
@@ -62,7 +53,7 @@ jobs:
           cache: npm
 
       - name: Rust iOS targets
-        run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+        run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -81,12 +72,6 @@ jobs:
         run: |
           npx tauri ios init --ci
           python3 scripts/patch-ios-project.py src-tauri/gen/apple
-          # Intel runs: the generated project only allows arm64; let it build x86_64 (Simulator) too.
-          if [ "$SIM_TARGET" = "x86_64" ]; then
-            sed -i '' -E 's/^( *)ARCHS: \[arm64\]/\1ARCHS: [arm64, x86_64]/; s/^( *)VALID_ARCHS: arm64 *$/\1VALID_ARCHS: arm64 x86_64/' src-tauri/gen/apple/project.yml
-            grep -nE "^ *(VALID_)?ARCHS:" src-tauri/gen/apple/project.yml
-            (cd src-tauri/gen/apple && xcodegen generate)
-          fi
 
       # `tauri ios build` must drive Xcode itself (its Rust build phase talks back to the CLI).
       # --no-sign leaves signing to SideStore. It also runs beforeBuildCommand (the frontend).
@@ -103,9 +88,8 @@ jobs:
       - name: Build for Simulator
         run: |
           mkdir -p out
-          npx tauri ios build --no-sign --ci --target $SIM_TARGET $PROFILE_FLAG
-          APP=$(find src-tauri/gen/apple -path "*$SIM_DIR*" -name '*.app' -type d -prune | head -1)
-          [ -n "$APP" ] || { echo "Built apps:"; find src-tauri/gen/apple -name '*.app' -type d -prune; }
+          npx tauri ios build --no-sign --ci --target aarch64-sim $PROFILE_FLAG
+          APP=$(find src-tauri/gen/apple -path '*arm64-sim*' -name '*.app' -type d -prune | head -1)
           [ -n "$APP" ] || APP=$(find src-tauri/gen/apple -name '*.app' -type d -prune | grep -i sim | head -1)
           echo "Built: $APP"
           echo "SIM_APP=$PWD/$APP" >> "$GITHUB_ENV"
