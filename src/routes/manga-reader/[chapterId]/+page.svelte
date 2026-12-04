@@ -528,7 +528,8 @@
     if (settings.values.fullscreen) getCurrentWindow().setFullscreen(false).catch(() => {});
   });
 
-  const chromeVisible = $derived(showControls && !showChapterList);
+  // An error screen always keeps the top bar: without it there is no way back (no pages to tap).
+  const chromeVisible = $derived((showControls || !!error) && !showChapterList);
   const fitClass = $derived(`fit-${s.mangaFit}`);
 </script>
 
