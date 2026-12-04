@@ -53,3 +53,51 @@ workflows:
           ls -la out
     artifacts:
       - out/Kizuna-sim.zip
+
+  # The app for a real iPhone: an unsigned IPA that SideStore signs with the user's own Apple ID
+  # (SideStore → My Apps → +). Open the artifact link on the iPhone to save it to Files.
+  ios-device-ipa:
+    name: iPhone app (IPA for SideStore)
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      xcode: latest
+      node: 24
+      vars:
+        CARGO_PROFILE_RELEASE_LTO: "false"
+        CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+        CARGO_INCREMENTAL: "0"
+    cache:
+      cache_paths:
+        - $HOME/.cargo/registry
+        - $HOME/.cargo/git
+        - $CM_BUILD_DIR/src-tauri/target
+        - $HOME/.npm
+    scripts:
+      - name: Rust and the iOS targets
+        script: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          fi
+          echo "PATH=$HOME/.cargo/bin:$PATH" >> $CM_ENV
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+      - name: Tools
+        script: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - name: npm ci
+        script: npm ci
+      - name: Generate the Xcode project
+        script: |
+          npx tauri ios init --ci
+          python3 scripts/patch-ios-project.py src-tauri/gen/apple
+      - name: Build the IPA
+        script: |
+          mkdir -p out
+          npx tauri ios build --no-sign --ci
+          IPA=$(find src-tauri/gen/apple -name '*.ipa' | head -1)
+          [ -n "$IPA" ] || { echo "No IPA found"; exit 1; }
+          echo "Built: $IPA"
+          cp "$IPA" out/Kizuna.ipa
+          ls -la out
+    artifacts:
+      - out/Kizuna.ipa
