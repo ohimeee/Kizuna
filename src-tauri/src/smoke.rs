@@ -130,19 +130,25 @@ fn try_manga(state: &AppState, out: &std::path::Path, m: &mut MangaAttempt) -> R
     anyhow::ensure!(info.kind == "manga", "{} isn't a manga plugin", info.name);
     let path = state.plugins.path_for(&info.id)?;
     let page = plugins::popular(&path, 1).context("popular")?;
-    // Licensed titles can have no chapters hosted on the site: take the first that has some.
-    let (novel, list) = page
+    // Licensed titles can have only chapters hosted elsewhere (MangaDex lists those with their
+    // absolute external URL): take the first title with a chapter on the site itself.
+    let hosted = |c: &plugins::ChapterItem| !c.url.starts_with("http");
+    let (novel, list, read) = page
         .novels
         .iter()
         .take(8)
-        .find_map(|n| plugins::chapters(&path, &n.url).ok().filter(|c| !c.is_empty()).map(|c| (n, c)))
-        .context("no title with chapters")?;
+        .find_map(|n| {
+            let list = plugins::chapters(&path, &n.url).ok()?;
+            let read = list.iter().find(|c| hosted(c))?.clone();
+            Some((n, list, read))
+        })
+        .context("no title with chapters on the site")?;
     m.title = Some(novel.title.clone());
     m.chapters = list.len();
     let id = state.db.upsert_listed(&info.id, &novel.url, &novel.title, novel.cover.as_deref(), "manga")?;
     state.db.sync_chapters(id, &list)?;
     state.db.set_favorite(id, true)?;
-    let images = plugins::pages(&path, &list[0].url).context("pages")?;
+    let images = plugins::pages(&path, &read.url).context("pages")?;
     m.pages = images.len();
     let first = images.first().context("chapter has no pages")?;
     let file = out.with_file_name("smoke-page");
@@ -160,7 +166,7 @@ fn try_manga(state: &AppState, out: &std::path::Path, m: &mut MangaAttempt) -> R
         anyhow::ensure!(m.cover_bytes > 2_000, "cover is only {} bytes", m.cover_bytes);
     }
     // Download the chapter the way the queue does, then check the reader would find every page.
-    let ch = state.db.chapters(id)?.into_iter().find(|c| c.url == list[0].url).context("saved chapter")?;
+    let ch = state.db.chapters(id)?.into_iter().find(|c| c.url == read.url).context("saved chapter")?;
     let item = crate::downloads::QueueItem { chapter_id: ch.id, novel_id: id, chapter_name: ch.name.clone(), novel_title: novel.title.clone() };
     crate::downloads::fetch_and_save(state, &item, &|_, _| {}).context("download")?;
     m.downloaded_pages = state.downloads.pages(&state.db, ch.id).map(|p| p.len()).unwrap_or(0);
