@@ -61,6 +61,8 @@ Tick items as they land. Each phase ends with something testable in the CI Simul
 - [x] Swift Tauri plugin `plugins/kizuna-browser`: WKWebView page doing page `fetch`; `browser.rs` talks to a `PageOps` (desktop window / iOS plugin). CI: Webnovel's real check appears in the sheet; solving it needs a person on a device
 - [x] Show the WKWebView as a "Verify you're human" sheet when a check needs the user (Close / swipe down ends the wait; never auto-solve or hide it)
 - [x] The plugin page requests desktop sites (`preferredContentMode = .desktop`, Safari's own "Request Desktop Website"): Webnovel sent the phone page to m.webnovel.com, so the page's fetch to www was cross-origin ("Load failed"). Needs an Appetize check
+- [x] 2026-12-05: per-host mobile mode made Webnovel's m. catalog come back as mobile markup (0 chapters; the plugin parses the desktop catalog). Now desktop pages everywhere (like Desktop's WebView2) and browser.rs follows cross-origin redirects: if the page lands on another origin (m. -> www), the request goes to the same path there, remembered per origin (`MOVED`)
+- [x] Covers in a JS manga source's grid went straight from the WebView (no Referer / imageHeaders: pstatic "Referral Denied", MangaDex 403): `/browse/[sourceId]` now uses `coverSrc` like the library. Source icons: favicon.ico often fails in iOS WebKit, so SourceIcon retries with the PNG favicon service
 - [~] Cookies: the page uses the default WKWebsiteDataStore (shared with the main UI); `cookie()` reads it for Rust
 
 ## Phase 6: Manga (JS manga plugins, decided over WASM: reuses the proven QuickJS engine)

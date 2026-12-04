@@ -79,29 +79,8 @@ class SheetController: UIViewController, UIAdaptivePresentationControllerDelegat
   }
 }
 
-/// Picks desktop or mobile pages per load, with Safari's own "Request Desktop Website" setting.
-/// Sites send a browser to the host matching its kind (Webnovel: phones www -> m., desktops
-/// m. -> www), and the page's fetch only works while the page is on the requested origin. So an
-/// m. host gets the mobile site and every other host the desktop one (what plugins are written
-/// against).
-final class PageNavigation: NSObject, WKNavigationDelegate {
-  func webView(
-    _ webView: WKWebView,
-    decidePolicyFor navigationAction: WKNavigationAction,
-    preferences: WKWebpagePreferences,
-    decisionHandler: @escaping (WKNavigationActionPolicy, WKWebpagePreferences) -> Void
-  ) {
-    if navigationAction.targetFrame?.isMainFrame ?? true {
-      let host = navigationAction.request.url?.host ?? ""
-      preferences.preferredContentMode = host.hasPrefix("m.") ? .mobile : .desktop
-    }
-    decisionHandler(.allow, preferences)
-  }
-}
-
 class BrowserPlugin: Plugin {
   private var page: WKWebView?
-  private let navigation = PageNavigation()
   private var sheet: UINavigationController?
   private var closedByUser = false
 
@@ -140,8 +119,11 @@ class BrowserPlugin: Plugin {
     if let p = page { return p }
     let config = WKWebViewConfiguration()
     config.websiteDataStore = .default()
+    // Safari's own "Request Desktop Website", for this page only: source plugins are written
+    // against the sites' desktop pages (what Kizuna Desktop's WebView2 gets). Sites that move
+    // a desktop browser to another origin (m.webnovel.com -> www) are followed in browser.rs.
+    config.defaultWebpagePreferences.preferredContentMode = .desktop
     let p = WKWebView(frame: keyWindow()?.bounds ?? UIScreen.main.bounds, configuration: config)
-    p.navigationDelegate = navigation
     page = p
     park(p)
     return p

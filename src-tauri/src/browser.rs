@@ -35,6 +35,18 @@ static LOCK: Mutex<()> = Mutex::new(());
 /// Hosts that answered the plain client with a Cloudflare check: later requests go straight
 /// to the browser.
 static HOSTS: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+/// Origins whose pages the site sends to another origin (old -> new), learned from redirects.
+static MOVED: LazyLock<Mutex<std::collections::HashMap<String, String>>> = LazyLock::new(Default::default);
+
+/// `url` with its scheme, host and port taken from `origin` ("https://www.example.com").
+fn moved_url(url: &Url, origin: &str) -> Option<Url> {
+    let o = Url::parse(origin).ok()?;
+    let mut u = url.clone();
+    u.set_scheme(o.scheme()).ok()?;
+    u.set_host(o.host_str()).ok()?;
+    u.set_port(o.port()).ok()?;
+    Some(u)
+}
 
 pub fn init(app: AppHandle) {
     let _ = APP.set(app);
@@ -234,10 +246,17 @@ fn existing_page(_app: &AppHandle) -> Option<Page> {
 pub fn request(url: &str, method: &str, body: Option<&str>, headers: &[(String, String)]) -> Result<String> {
     let app = APP.get().context("no browser window available")?;
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let target = Url::parse(url).with_context(|| format!("bad url {url}"))?;
+    let mut target = Url::parse(url).with_context(|| format!("bad url {url}"))?;
+    // A site that sent this origin's pages elsewhere before (m.webnovel.com -> www.webnovel.com
+    // for a desktop browser): ask the new origin directly, as an HTTP client following the
+    // redirect would.
+    if let Some(to) = MOVED.lock().unwrap_or_else(|e| e.into_inner()).get(&target.origin().ascii_serialization()) {
+        target = moved_url(&target, to).unwrap_or(target);
+    }
+    let url = target.to_string();
     let origin = target.origin().ascii_serialization();
     let w = window(app)?;
-    let result = request_in(&w, &target, &origin, url, method, body, headers);
+    let result = request_in(&w, &target, &origin, &url, method, body, headers);
     // Whatever happened, don't leave the window up once the request is over.
     w.conceal();
     result
@@ -263,6 +282,23 @@ fn request_in(
         // with "Failed to fetch". Load the requested page itself instead.
         if !on_origin(&w) {
             open(&w, url)?;
+        }
+        // Still elsewhere: the site redirects this origin (Webnovel sends a desktop browser from
+        // m. to www, a phone the other way). The page's fetch can't reach the old origin from
+        // there, so follow the redirect like an HTTP client would: same path on the new origin,
+        // remembered for the next requests.
+        if !on_origin(&w)
+            && let Ok(s) = state(&w)
+            && let Ok(at) = Url::parse(&s.href)
+            && at.origin() != target.origin()
+            && matches!(at.scheme(), "https" | "http")
+            // Not a loop (A -> B -> A).
+            && !MOVED.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&at.origin().ascii_serialization())
+        {
+            let to = at.origin().ascii_serialization();
+            MOVED.lock().unwrap_or_else(|e| e.into_inner()).insert(origin.to_string(), to.clone());
+            let moved = moved_url(target, &to).context("redirected to a bad origin")?;
+            return request_in(&w, &moved, &to, moved.as_str(), method, body, headers);
         }
     }
     let r = page_fetch(&w, url, method, body, headers)?;
