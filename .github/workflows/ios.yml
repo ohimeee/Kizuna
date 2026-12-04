@@ -19,6 +19,10 @@ on:
         description: "Also build the device IPA"
         type: boolean
         default: false
+      intel:
+        description: "Build on an Intel Mac (x86_64 Simulator app) when Apple-silicon runners are short"
+        type: boolean
+        default: false
   push:
     branches: [main]
     # A v* tag (e.g. v0.1.0) also publishes a GitHub release with the IPA and the SideStore source.
@@ -33,10 +37,13 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-latest
+    # GitHub sometimes runs out of Apple-silicon Macs (jobs sit queued, then get cancelled);
+    # a manual run can then use an Intel Mac, which builds an x86_64 Simulator app instead.
+    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.intel) && 'macos-15-intel' || 'macos-latest' }}
     env:
       # Release builds (LTO, slow) for version tags and manual runs; everyday pushes build debug
       # (faster; also draws the startup steps on screen), which still runs in CI's Simulator.
+      SIM_TARGET: ${{ (github.event_name == 'workflow_dispatch' && inputs.intel) && 'x86_64-sim' || 'aarch64-sim' }}
       PROFILE_FLAG: ${{ (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.profile != 'debug')) && ' ' || '--debug' }}
       # Manual release runs (Appetize test builds) skip LTO and build with parallel codegen:
       # still a release build (Appetize won't paint debug ones), minutes faster to compile.
@@ -53,7 +60,7 @@ jobs:
           cache: npm
 
       - name: Rust iOS targets
-        run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+        run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -88,8 +95,8 @@ jobs:
       - name: Build for Simulator
         run: |
           mkdir -p out
-          npx tauri ios build --no-sign --ci --target aarch64-sim $PROFILE_FLAG
-          APP=$(find src-tauri/gen/apple -path '*arm64-sim*' -name '*.app' -type d -prune | head -1)
+          npx tauri ios build --no-sign --ci --target $SIM_TARGET $PROFILE_FLAG
+          APP=$(find src-tauri/gen/apple -path '*-sim*' -name '*.app' -type d -prune | head -1)
           [ -n "$APP" ] || APP=$(find src-tauri/gen/apple -name '*.app' -type d -prune | grep -i sim | head -1)
           echo "Built: $APP"
           echo "SIM_APP=$PWD/$APP" >> "$GITHUB_ENV"
