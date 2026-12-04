@@ -81,6 +81,12 @@ jobs:
         run: |
           npx tauri ios init --ci
           python3 scripts/patch-ios-project.py src-tauri/gen/apple
+          # Intel runs: the generated project only allows arm64; let it build x86_64 (Simulator) too.
+          if [ "$SIM_TARGET" = "x86_64" ]; then
+            sed -i '' -E 's/^( *)ARCHS: \[arm64\]/\1ARCHS: [arm64, x86_64]/; s/^( *)VALID_ARCHS: arm64 *$/\1VALID_ARCHS: arm64 x86_64/' src-tauri/gen/apple/project.yml
+            grep -nE "^ *(VALID_)?ARCHS:" src-tauri/gen/apple/project.yml
+            (cd src-tauri/gen/apple && xcodegen generate)
+          fi
 
       # `tauri ios build` must drive Xcode itself (its Rust build phase talks back to the CLI).
       # --no-sign leaves signing to SideStore. It also runs beforeBuildCommand (the frontend).
