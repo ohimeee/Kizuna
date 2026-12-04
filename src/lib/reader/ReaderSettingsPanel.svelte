@@ -208,8 +208,9 @@
     overflow-y: auto;
     padding: 8px calc(20px + env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) 20px;
   }
+  /* .row.wide-only: beats `.row { display: flex }`, which comes later in this sheet. */
   @media (max-width: 600px) {
-    .wide-only { display: none; }
+    .row.wide-only { display: none; }
   }
   .row, .toggle {
     display: flex;
