@@ -1,0 +1,55 @@
+# Codemagic: a second Mac builder for when GitHub Actions has no Apple-silicon runners free
+# (jobs sit queued, then get cancelled). Same build as .github/workflows/ios.yml's manual runs:
+# the Simulator app as a release build without LTO, zipped for Appetize. No Simulator self-test
+# here (GitHub runs it), to save the free plan's minutes. Started by hand from codemagic.io.
+workflows:
+  ios-simulator:
+    name: iOS Simulator app (Appetize)
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      xcode: latest
+      node: 24
+      vars:
+        # Release build (Appetize won't paint debug ones) without LTO, minutes faster to compile.
+        CARGO_PROFILE_RELEASE_LTO: "false"
+        CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+        CARGO_INCREMENTAL: "0"
+    cache:
+      cache_paths:
+        - $HOME/.cargo/registry
+        - $HOME/.cargo/git
+        - $CM_BUILD_DIR/src-tauri/target
+        - $HOME/.npm
+    scripts:
+      - name: Rust and the iOS targets
+        script: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          fi
+          # Later scripts run in new shells: keep cargo on PATH for them.
+          echo "PATH=$HOME/.cargo/bin:$PATH" >> $CM_ENV
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+          rustc --version
+      - name: Tools
+        script: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - name: npm ci
+        script: npm ci
+      - name: Generate the Xcode project
+        script: |
+          npx tauri ios init --ci
+          python3 scripts/patch-ios-project.py src-tauri/gen/apple
+      # `tauri ios build` drives Xcode itself (its Rust build phase talks back to the CLI) and
+      # runs beforeBuildCommand (the frontend). --no-sign: Appetize and SideStore don't need it.
+      - name: Build for Simulator
+        script: |
+          mkdir -p out
+          npx tauri ios build --no-sign --ci --target aarch64-sim
+          APP=$(find src-tauri/gen/apple -path '*arm64-sim*' -name '*.app' -type d -prune | head -1)
+          [ -n "$APP" ] || { echo "No Simulator app found. Built apps:"; find src-tauri/gen/apple -name '*.app' -type d -prune; exit 1; }
+          echo "Built: $APP"
+          (cd "$(dirname "$APP")" && zip -qry "$CM_BUILD_DIR/out/Kizuna-sim.zip" "$(basename "$APP")")
+          ls -la out
+    artifacts:
+      - out/Kizuna-sim.zip
