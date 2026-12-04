@@ -98,4 +98,4 @@ Tick items as they land. Each phase ends with something testable in the CI Simul
 
 ## Later
 - [ ] Phone sync with Android/Desktop (see Kizuna-Desktop `docs/phone-backup-and-sync-plan.md`)
-- [ ] Trackers (AniList, MAL)
+- [-] Trackers (AniList, MAL): skipped 2026-12-05, the users don't use AniList/MAL; phone sync matters more. If it ever comes back: the Android app uses Mihon's client IDs, so Kizuna needs its own registrations
