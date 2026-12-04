@@ -50,6 +50,21 @@ function rel(u) {
   return m && m[2] === host ? m[3] || "/" : a;
 }
 
+/** Image-CDN wrappers like "https://sp-ao.shortpixel.ai/client/<options>/https://site/a.jpg":
+ * the original URL (ShortPixel redirects there anyway, and some sites loop it back). */
+function unwrapCdn(u) {
+  var m = /^https?:\/\/[^\/]*shortpixel\.ai\/[^?#]*?\/(https?:\/\/.+)$/.exec(u || "");
+  return m ? m[1] : u;
+}
+
+/** One cover per card: cards with a badge image too give 2 (or more) images each, in order. */
+function perCard(covers, count) {
+  if (!count || covers.length === count) return covers;
+  if (covers.length % count !== 0) return [];
+  var k = covers.length / count;
+  return covers.filter(function (_, i) { return i % k === 0; });
+}
+
 /** Image URLs for every element matching `sel`, whichever lazy-load attribute is set. */
 function images(html, sel) {
   var lists = ["data-lazy-src", "data-src", "data-cfsrc", "src"].map(function (a) { return Html.selectAllAttr(html, sel, a); });
@@ -63,7 +78,7 @@ function images(html, sel) {
       var v = (lists[k][i] || "").trim();
       if (v.indexOf("data:") !== 0) u = v;
     }
-    out.push(u ? abs(u) : "");
+    out.push(u ? unwrapCdn(abs(u)) : "");
   }
   return out;
 }
@@ -73,7 +88,7 @@ var ITEMS = ".listupd .bs .bsx > a, .utao .uta .imgu > a, .listo .bs .bsx > a";
 function cards(html) {
   var hrefs = Html.selectAllAttr(html, ITEMS, "href");
   var titles = Html.selectAllAttr(html, ITEMS, "title");
-  var covers = images(html, ".listupd .bs .bsx > a img, .utao .uta .imgu > a img, .listo .bs .bsx > a img");
+  var covers = perCard(images(html, ".listupd .bs .bsx > a img, .utao .uta .imgu > a img, .listo .bs .bsx > a img"), hrefs.length);
   var names = Html.selectAllText(html, ".listupd .bs .bsx > a .tt, .utao .uta .imgu > a .tt, .listo .bs .bsx > a .tt");
   var out = [];
   for (var i = 0; i < hrefs.length; i++) {

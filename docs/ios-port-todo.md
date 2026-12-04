@@ -74,6 +74,8 @@ Tick items as they land. Each phase ends with something testable in the CI Simul
 - [x] WEBTOON (official, free; HTML lists + the mobile episodes JSON API; Referer from baseUrl). Checked live in Node and its selectors through the app's Rust `html.rs`
 - [x] Themes: `manga-sources/<theme>/theme.js` + `sites.json` -> `node scripts/gen-themes.mjs` writes one plugin per site and the index entries. Madara: 42 sites (Keiyoushi's 138 safe/mixed Madara sites probed; 42 pass popular->details->chapters->pages->image in Node). MangaBox: Mangabat (tested), Mangakakalot + NatoManga (behind Cloudflare: in-app verification, untested here)
 - [x] MangaKatana (hand-written) and the MangaThemesia theme: 27 of Keiyoushi's 71 safe/mixed sites pass the whole chain (label lookups go one selector at a time: html.rs `:contains()` doesn't work inside comma lists)
+- [ ] "Show 18+" checkbox in the phone's manga sources/extensions (like Desktop's), hiding sources flagged 18+ unless ticked; needs an `nsfw` flag on manga index entries (Keiyoushi marks sites as NSFW)
+- [x] Themes 1.2: one cover per card when a card also has a badge image (TonizuToon), ShortPixel CDN wrappers unwrapped (Niji Translations)
 - [ ] More sources: Cloudflare-only Madara (57) and MangaThemesia (28) sites need an in-app test. Mangago skipped on purpose (encrypted + scrambled images to block apps)
 
 ## Phase 7: Distribution
