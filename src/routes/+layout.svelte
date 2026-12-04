@@ -12,6 +12,8 @@
   import { settings } from "$lib/settings.svelte";
   import { downloads } from "$lib/downloads.svelte";
   import UpdateDialog from "$lib/components/UpdateDialog.svelte";
+  import IosUpdateDialog from "$lib/components/IosUpdateDialog.svelte";
+  import { iosUpdate } from "$lib/iosUpdate.svelte";
   import Onboarding from "$lib/components/Onboarding.svelte";
   import BackupImportDialog from "$lib/components/BackupImportDialog.svelte";
   import { onboarding } from "$lib/onboarding.svelte";
@@ -51,6 +53,8 @@
     downloads.start();
     // Quiet update check shortly after start (skipped in dev builds).
     if (!import.meta.env.DEV) setTimeout(() => updater.check(true), 4000);
+    // iPhone/iPad: a newer release in SideStore (at most every 12 hours).
+    if (!import.meta.env.DEV) setTimeout(() => iosUpdate.check(), 5000);
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     const onChange = () => applyTheme(settings.values.appTheme, settings.values.themeMode, settings.values.pureBlack);
     mq.addEventListener("change", onChange);
@@ -130,6 +134,7 @@
 <BackupImportDialog />
 <Toasts />
 <UpdateDialog />
+<IosUpdateDialog />
 {#if isMobile}<ErrorLog />{/if}
 
 <style>

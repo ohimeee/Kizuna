@@ -1,5 +1,6 @@
 <script lang="ts">
   import { getVersion } from "@tauri-apps/api/app";
+  import { iosUpdate } from "$lib/iosUpdate.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import ThemePicker from "$lib/components/ThemePicker.svelte";
   import { settings } from "$lib/settings.svelte";
@@ -68,6 +69,15 @@
     } catch {
       whatsNew = { error: "Couldn't load the notes. Check your internet connection, or read them on GitHub." };
     }
+  }
+
+  // iPhone/iPad: updates come from SideStore; this only says whether a newer release is out.
+  let iosChecking = $state(false);
+  async function checkIosUpdates() {
+    iosChecking = true;
+    const found = await iosUpdate.check(true);
+    iosChecking = false;
+    if (!found) toast("You're on the latest version");
   }
 
   async function checkUpdates() {
@@ -287,6 +297,10 @@
         {#if !isMobile}
         <button class="row link btn-row" disabled={updater.checking} onclick={checkUpdates}>
           <Icon name="update" /><span>{updater.checking ? "Checking…" : "Check for updates"}</span>
+        </button>
+        {:else}
+        <button class="row link btn-row" disabled={iosChecking} onclick={checkIosUpdates}>
+          <Icon name="update" /><span>{iosChecking ? "Checking…" : "Check for updates"}</span>
         </button>
         {/if}
         <button class="row link btn-row" onclick={() => (onboarding.open = true)}>
