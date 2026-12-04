@@ -38,6 +38,11 @@ jobs:
       # Release builds (LTO, slow) for version tags and manual runs; everyday pushes build debug
       # (faster; also draws the startup steps on screen), which still runs in CI's Simulator.
       PROFILE_FLAG: ${{ (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.profile != 'debug')) && ' ' || '--debug' }}
+      # Manual release runs (Appetize test builds) skip LTO and build with parallel codegen:
+      # still a release build (Appetize won't paint debug ones), minutes faster to compile.
+      # Version tags keep the full Cargo.toml profile for the published IPA.
+      CARGO_PROFILE_RELEASE_LTO: ${{ startsWith(github.ref, 'refs/tags/v') && 'true' || 'false' }}
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ startsWith(github.ref, 'refs/tags/v') && '1' || '16' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -53,6 +58,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          # Save even when the self-test fails (it often does for reasons outside the build),
+          # or every run compiles all crates from scratch.
+          cache-on-failure: true
 
       - name: Install tools
         run: brew install xcodegen || true
@@ -86,6 +94,15 @@ jobs:
           echo "Built: $APP"
           echo "SIM_APP=$PWD/$APP" >> "$GITHUB_ENV"
           (cd "$(dirname "$APP")" && zip -qry "$GITHUB_WORKSPACE/out/Kizuna-sim.zip" "$(basename "$APP")")
+
+      # The Simulator app on its own, as soon as it's built (the self-test below takes minutes):
+      # this is the zip to upload to Appetize.
+      - name: Upload the Simulator app
+        uses: actions/upload-artifact@v4
+        with:
+          name: kizuna-sim
+          path: out/Kizuna-sim.zip
+          compression-level: 0
 
       - name: Smoke test in the Simulator
         id: smoke
