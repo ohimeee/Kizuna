@@ -179,7 +179,8 @@ export function errorText(e: unknown): string {
   // "popularNovels() failed: Error: Couldn't reach x: timed out\n    at popularNovels (x.js:1:2)"
   // → "Couldn't reach x: timed out". Plugin script errors keep their text.
   return raw
-    .replace(/^\w+\(\) failed: (?:Error: )?/, "")
+    // Rust may put its own context first ("chapters: chapterList() failed: ...").
+    .replace(/^(?:[\w ]+: )*?\w+\(\) failed: (?:Error: )?/, "")
     .replace(/\s+at [\s\S]*$/, "")
     .trim();
 }

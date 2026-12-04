@@ -94,13 +94,18 @@
     }
   }
 
+  // Why the chapter list is empty, when a refresh failed (e.g. a licensed MangaDex title).
+  let refreshError = $state<string | null>(null);
+
   async function refresh() {
     if (!view) return;
     refreshing = true;
+    refreshError = null;
     try {
       view = await api.novelRefresh(view.novel.id);
     } catch (e) {
-      toast(`Refresh failed: ${errorText(e)}`, undefined, 8000);
+      refreshError = errorText(e);
+      toast(`Refresh failed: ${refreshError}`, undefined, 8000);
     } finally {
       refreshing = false;
     }
@@ -144,31 +149,9 @@
 
   /** Next chapter to read: the first unread in reading order (resumes a half-read one). */
   const nextChapter = $derived(view?.chapters.find((c) => !c.read) ?? null);
-
-  // Manga chapters hosted on another site (MangaDex lists licensed titles' official chapters with
-  // their absolute external URL): they open there, not in the reader, which has no pages for them.
-  const siteHost = $derived.by(() => {
-    try { return view?.source?.baseUrl ? new URL(view.source.baseUrl).hostname : ""; } catch { return ""; }
-  });
-  function externalUrl(c: Chapter): string | null {
-    if (view?.novel.kind !== "manga" || !/^https?:\/\//i.test(c.url)) return null;
-    try { return new URL(c.url).hostname !== siteHost ? c.url : null; } catch { return null; }
-  }
-  function externalHost(c: Chapter): string {
-    try { return new URL(c.url).hostname.replace(/^www\./, ""); } catch { return "another site"; }
-  }
-  const allExternal = $derived(!!view && view.chapters.length > 0 && view.chapters.every((c) => externalUrl(c)));
-  function openExternal(e: MouseEvent, c: Chapter) {
-    const url = externalUrl(c);
-    if (!url) return false;
-    e.preventDefault();
-    openUrl(url);
-    return true;
-  }
   const anyRead = $derived(view?.chapters.some((c) => c.read || c.lastParagraph > 0) ?? false);
 
   function onRowClick(e: MouseEvent, c: Chapter) {
-    if (selected.size === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && openExternal(e, c)) return;
     // Shift+click starts a selection too (like File Explorer): with nothing selected it selects
     // that chapter as the anchor; the next Shift+click selects everything between the two.
     // Without this a Shift+click fell through to the link and opened the chapter.
@@ -330,7 +313,7 @@
           </button>
         </div>
         {#if nextChapter}
-          <a class="btn resume" href={readerHref(n.kind, nextChapter.id)} onclick={(e) => nextChapter && openExternal(e, nextChapter)}>
+          <a class="btn resume" href={readerHref(n.kind, nextChapter.id)}>
             <Icon name="play_arrow" fill />{anyRead ? "Continue" : "Start"} · {nextChapter.name}
           </a>
         {/if}
@@ -338,13 +321,7 @@
           {#if refreshing && view.chapters.length === 0}
             <div class="empty"><div class="spinner"></div></div>
           {:else if shown.length === 0}
-            <div class="empty"><div>No chapters</div></div>
-          {/if}
-          {#if allExternal}
-            <p class="external-note body-small">
-              {view.source?.name ?? "This source"} doesn't host these chapters: they're published on {externalHost(view.chapters[0])}
-              (an official, licensed release), so they open there.
-            </p>
+            <div class="empty"><div>{view.chapters.length === 0 && refreshError ? refreshError : "No chapters"}</div></div>
           {/if}
           <ul>
             {#each shown as c (c.id)}
@@ -355,7 +332,6 @@
                     <div class="body-medium name">
                       {#if c.bookmark}<Icon name="bookmark" fill size={16} class="bm" />{/if}
                       {#if c.locked}<Icon name="lock" size={16} />{/if}
-                      {#if externalUrl(c)}<Icon name="open_in_new" size={16} />{/if}
                       {c.name}
                     </div>
                     <div class="body-small muted">
@@ -582,5 +558,4 @@
     text-align: left;
   }
   .menu button:hover { background: color-mix(in srgb, var(--on-surface) 8%, transparent); }
-  .external-note { margin: 4px 16px 8px; padding: 10px 12px; border-radius: var(--radius-m); background: var(--surface-container-high); color: var(--on-surface-variant); }
 </style>

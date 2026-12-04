@@ -6,10 +6,10 @@
 //   * Lists: GET /manga with includes[]=cover_art; covers live at
 //     uploads.mangadex.org/covers/{mangaId}/{fileName}.256.jpg (thumbnail size).
 //   * Chapters: GET /manga/{id}/feed, at most 500 per request, paged with offset/total.
-//     Licensed titles (Solo Leveling, My Dress-Up Darling...) often have only chapters hosted
-//     elsewhere (externalUrl set, no pages on MangaDex). Those are listed with the host's name
-//     and their absolute external URL, so the title isn't empty; pageList explains that they
-//     open in the browser (the reader's "Open in browser" goes straight there).
+//     Chapters hosted elsewhere (externalUrl set, no pages on MangaDex) are left out, as Mihon's
+//     MangaDex extension does: there is nothing to read in the app. Licensed titles (Solo
+//     Leveling, My Dress-Up Darling...) often have only those; then chapterList says so instead
+//     of returning an empty list that looks like a broken source.
 //   * Pages: GET /at-home/server/{chapterId} gives a server baseUrl, the chapter hash and file
 //     names; images are {baseUrl}/data/{hash}/{file}. The at-home URL is short-lived, so this is
 //     asked for each time a chapter is opened rather than stored.
@@ -25,7 +25,7 @@ Register(JSON.stringify({
   name: "MangaDex",
   lang: "en",
   baseUrl: "https://mangadex.org",
-  version: "1.1.0",
+  version: "1.2.0",
   kind: "manga",
   supportsLatest: true,
   // The cover host (uploads.mangadex.org) also turns browser User-Agents away.
@@ -152,6 +152,7 @@ function novelDetails(url) {
 function chapterList(url) {
   var id = mangaId(url);
   var out = [];
+  var externalHost = null;
   var offset = 0;
   var total = 1;
   while (offset < total) {
@@ -164,17 +165,25 @@ function chapterList(url) {
     if (data.data.length === 0) break;
     data.data.forEach(function (c) {
       var a = c.attributes;
-      if (!a.externalUrl && a.pages === 0) return;
+      if (a.externalUrl || a.pages === 0) {
+        if (a.externalUrl) externalHost = externalHost || host(a.externalUrl);
+        return;
+      }
       var name = (a.volume ? "Vol. " + a.volume + " " : "") + (a.chapter ? "Ch. " + a.chapter : "Oneshot");
       if (a.title) name += " - " + a.title;
-      if (a.externalUrl) name += " (on " + host(a.externalUrl) + ")";
       out.push({
         name: name,
-        url: a.externalUrl || "/chapter/" + c.id,
+        url: "/chapter/" + c.id,
         chapterNumber: a.chapter ? parseFloat(a.chapter) : -1,
         dateUpload: a.publishAt ? Date.parse(a.publishAt) : 0,
       });
     });
+  }
+  if (!out.length && externalHost) {
+    throw new Error(
+      "MangaDex doesn't host this title's English chapters: it's an official, licensed release, " +
+        "published on " + externalHost + "."
+    );
   }
   return out;
 }

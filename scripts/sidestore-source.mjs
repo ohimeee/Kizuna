@@ -17,8 +17,8 @@ const notes = notesFile ? readFileSync(notesFile, "utf8").trim() : `Kizuna ${ver
 const source = {
   name: "Kizuna",
   identifier: "app.kizuna.ios.source",
-  subtitle: "Light novel reader",
-  description: "Kizuna for iOS: read light novels from the same sources as Kizuna on Android and Windows.",
+  subtitle: "Light novel and manga reader",
+  description: "Kizuna for iOS: read light novels and manga from the same sources as Kizuna on Android and Windows.",
   iconURL: `${RAW}/src-tauri/icons/ios/AppIcon-512@2x.png`,
   website: REPO,
   tintColor: "#A8344A",
@@ -27,9 +27,9 @@ const source = {
       name: "Kizuna",
       bundleIdentifier: "app.kizuna.ios",
       developerName: "ohimeee",
-      subtitle: "Light novel reader",
+      subtitle: "Light novel and manga reader",
       localizedDescription:
-        "Read light novels from the same source plugins as Kizuna on Android and Windows. Library, updates, history, offline downloads and a customizable reader. Import your library from an Android backup.",
+        "Read light novels and manga from the same sources as Kizuna on Android and Windows. Library, updates, history, offline downloads, a customizable novel reader and a manga reader with paged and webtoon modes. Import your library from a Kizuna backup on Android.",
       iconURL: `${RAW}/src-tauri/icons/ios/AppIcon-512@2x.png`,
       tintColor: "#A8344A",
       category: "entertainment",

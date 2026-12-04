@@ -4,7 +4,7 @@
 
 # Kizuna for iOS
 
-### Your light novels, on iPhone and iPad.
+### Your light novels and manga, on iPhone and iPad.
 
 Free and open source. No ads, no account. The iOS member of the Kizuna family:
 [Kizuna](https://github.com/ohimeee/Kizuna) for Android and [Kizuna Desktop](https://github.com/ohimeee/Kizuna-Desktop) for Windows.
@@ -15,8 +15,8 @@ Free and open source. No ads, no account. The iOS member of the Kizuna family:
 
 </div>
 
-> **Early preview.** Kizuna for iOS is in active development. Novel sources work; sites behind
-> Cloudflare and manga are not supported yet. See [the roadmap](docs/ios-port-todo.md).
+> **Early preview.** Kizuna for iOS is in active development. Syncing with Kizuna on Android and
+> Windows isn't there yet. See [the roadmap](docs/ios-port-todo.md).
 
 ## Install with SideStore
 
@@ -24,31 +24,45 @@ Kizuna isn't on the App Store. You install it with [SideStore](https://sidestore
 apps with your own free Apple account.
 
 1. **Set up SideStore** on your iPhone by following the [official guide](https://docs.sidestore.io).
-   You need a computer once for this.
+   You need a computer and a USB cable once for this. In short:
+   - On the iPhone, install **LocalDevVPN** from the App Store and connect it. SideStore needs it
+     to install and refresh apps (Kizuna itself works with it off).
+   - On a Windows PC, install **iTunes from Apple's website** and **[iloader](https://iloader.app)**.
+     Plug in the iPhone, tap **Trust**, sign in to iloader with an Apple account and choose
+     **Install SideStore (Stable)**. Any Apple account works: it doesn't have to be the phone's.
+   - On the iPhone: Settings → General → **VPN & Device Management**, trust your Apple account;
+     on iOS 16 and later also turn on **Developer Mode** (Settings → Privacy & Security).
+   - Open SideStore, sign in with the same Apple account, and refresh it once (My Apps → tap
+     **7 DAYS**).
 2. **Add the Kizuna source** in SideStore → Sources → **+**, and paste:
    ```
    https://github.com/ohimeee/Kizuna-iOS/releases/latest/download/source.json
    ```
-3. **Install Kizuna** from that source. Updates then show up in SideStore.
+3. **Install Kizuna** from that source (with LocalDevVPN connected). Updates then show up in
+   SideStore.
 
 Or download `Kizuna.ipa` from the [latest release](https://github.com/ohimeee/Kizuna-iOS/releases/latest)
 and open it in SideStore (My Apps → **+**).
 
 **Good to know**
 
-- With a free Apple account, sideloaded apps expire after **7 days**. Open SideStore at least once a
-  week (with its VPN app connected) and it refreshes them for you.
+- With a free Apple account, sideloaded apps expire after **7 days**. About once a week, connect
+  LocalDevVPN and open SideStore so it refreshes them (or tap **7 DAYS**). If Kizuna expires, it
+  won't open until you refresh it; your library and downloads are kept.
 - A free account can have **3 sideloaded apps** at a time, SideStore included.
 - Downloads run while Kizuna is open; iOS pauses them in the background and they resume when you
   come back.
 
 ## Features
 
-- The same novel source plugins as Kizuna on Android and Windows
-- Library with categories, updates and reading history
-- A customizable reader: themes, fonts, text size, spacing
-- Offline chapter downloads
-- Import your library, progress and history from an Android backup
+- The same novel sources as Kizuna on Android and Windows, including sites behind a Cloudflare
+  check (you complete the check yourself when a site asks)
+- Manga: MangaDex, WEBTOON and over 70 more sites, with a paged or long-strip reader (18+ sources
+  stay hidden until you turn on "Show 18+")
+- Library with categories, updates, reading history and statistics
+- A customizable novel reader: themes, fonts, text size, spacing, auto-scroll
+- Offline downloads for novels and manga
+- Import your library, progress and history from a Kizuna backup on Android
 - Swipe back, long-press to select chapters, haptics, and support for Reduce Motion
 
 ## Building
@@ -57,7 +71,8 @@ Kizuna for iOS is a [Tauri 2](https://tauri.app) app: a Rust core with a Svelte 
 code with Kizuna Desktop.
 
 - **iOS builds** run on GitHub Actions ([`.github/workflows/ios.yml`](.github/workflows/ios.yml)):
-  an unsigned IPA plus a Simulator build, smoke-tested in the iPhone Simulator. Pushing a `v*` tag
+  an unsigned IPA plus a Simulator build, smoke-tested in the iPhone Simulator
+  ([Codemagic](codemagic.yaml) is a backup builder). Pushing a `v*` tag
   that matches `src-tauri/tauri.ios.conf.json` publishes a release with the IPA and the SideStore
   source.
 - **On a Mac:** `npm ci`, `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`, then
