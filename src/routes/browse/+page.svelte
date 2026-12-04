@@ -83,16 +83,21 @@
 
   const q = $derived(filter.trim().toLowerCase());
   const ofKind = (k: string | undefined) => (k ?? "novel") === sourceKind;
-  const shownSources = $derived(sources.valid.filter((s) => ofKind(s.kind) && (!q || s.name.toLowerCase().includes(q))));
+  // Manga sources A-Z (there are dozens, in index order they're hard to find); novels keep the
+  // index's own order, like Android.
+  const byName = (a: { name?: string }, b: { name?: string }) =>
+    (a.name ?? "").localeCompare(b.name ?? "", undefined, { sensitivity: "base", numeric: true });
+  const az = <T extends { name?: string }>(list: T[]) => (sourceKind === "manga" ? [...list].sort(byName) : list);
+  const shownSources = $derived(az(sources.valid.filter((s) => ofKind(s.kind) && (!q || s.name.toLowerCase().includes(q)))));
   // 18+ manga sources (same "Show 18+" setting as Desktop's manga extensions) stay listed once
   // installed, so they can still be updated or removed.
   const showNsfw = $derived(settings.values.mangaShowNsfw);
   const nsfwIds = $derived(new Set((index ?? []).filter((e) => e.nsfw).map((e) => e.id)));
-  const shownIndex = $derived(
+  const shownIndex = $derived(az(
     (index ?? []).filter(
       (e) => ofKind(e.kind) && (!q || e.name.toLowerCase().includes(q)) && (showNsfw || !e.nsfw || installedVersion(e.id) !== undefined),
     ),
-  );
+  ));
   const hiddenNsfw = $derived((index ?? []).filter((e) => ofKind(e.kind) && e.nsfw && installedVersion(e.id) === undefined).length);
   const hasSources = $derived(sources.valid.some((s) => ofKind(s.kind)));
   const broken = $derived(sources.installed.filter((s) => s.error));

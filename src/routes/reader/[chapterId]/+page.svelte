@@ -603,6 +603,10 @@
     font-family: var(--reader-font);
     font-size: 14px; /* bodyMedium */
     font-variant-numeric: tabular-nums;
+  }
+  /* Only the text is dimmed: an opacity on the strip itself made its background see-through,
+     so the chapter text scrolling behind showed through it (iPhone, 2026-12-05). */
+  .strip span {
     opacity: 0.85;
   }
 
