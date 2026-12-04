@@ -85,6 +85,15 @@ jobs:
           echo "Built: $IPA"
           mkdir -p out && cp "$IPA" out/Kizuna.ipa
 
+      # The iPhone app on its own, as soon as it's built (for SideStore: My Apps -> +).
+      - name: Upload the IPA
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.ipa)
+        uses: actions/upload-artifact@v4
+        with:
+          name: kizuna-ipa
+          path: out/Kizuna.ipa
+          compression-level: 0
+
       - name: Build for Simulator
         run: |
           mkdir -p out
