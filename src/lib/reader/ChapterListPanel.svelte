@@ -86,9 +86,15 @@
     padding: 8px 8px 8px 20px;
     flex: none;
   }
+  /* Below the status bar / Dynamic Island, and clear of the home indicator and the left edge in
+     landscape on iPhones (env() is 0 on desktop). */
+  header {
+    padding-top: calc(8px + env(safe-area-inset-top));
+    padding-left: calc(20px + env(safe-area-inset-left));
+  }
   footer {
     justify-content: space-between;
-    padding: 8px;
+    padding: 8px 8px calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
     border-top: 1px solid var(--outline-variant);
   }
   .spacer { flex: 1; }
@@ -97,7 +103,7 @@
     overflow-y: auto;
     list-style: none;
     margin: 0;
-    padding: 0 8px;
+    padding: 0 8px 0 calc(8px + env(safe-area-inset-left));
   }
   .row {
     display: flex;

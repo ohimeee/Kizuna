@@ -105,8 +105,9 @@
         </div>
       </div>
 
-      <div class="row">
-        <span>Text width <span class="body-small muted">(desktop)</span></span>
+      <!-- Only does something where the column is narrower than the screen: hidden on phones. -->
+      <div class="row wide-only">
+        <span>Text width <span class="body-small muted">(wide screens)</span></span>
         <div class="stepper">
           <button class="icon-btn" onclick={() => step("columnWidth", -40)}>−</button>
           <span class="val">{v.columnWidth}</span>
@@ -183,10 +184,12 @@
     box-shadow: -4px 0 16px rgb(0 0 0 / 0.3);
     animation: slide 220ms var(--ease);
   }
+  /* Below the status bar / Dynamic Island on iPhones, and clear of the home indicator and the
+     rounded corners in landscape (env() is 0 on desktop). */
   header {
     display: flex;
     align-items: center;
-    padding: 8px;
+    padding: calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) 8px 8px;
     border-bottom: 1px solid var(--outline-variant);
   }
   .tabs { display: flex; flex: 1; }
@@ -200,7 +203,14 @@
     border-bottom: 3px solid transparent;
   }
   .tabs button.on { color: var(--primary); border-bottom-color: var(--primary); }
-  .body { flex: 1; overflow-y: auto; padding: 8px 20px 20px; }
+  .body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px calc(20px + env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) 20px;
+  }
+  @media (max-width: 600px) {
+    .wide-only { display: none; }
+  }
   .row, .toggle {
     display: flex;
     align-items: center;
