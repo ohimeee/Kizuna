@@ -55,9 +55,15 @@ function images(html, sel) {
   var lists = ["data-lazy-src", "data-src", "data-cfsrc", "src"].map(function (a) { return Html.selectAllAttr(html, sel, a); });
   var out = [];
   for (var i = 0; i < lists[0].length; i++) {
+    // First real URL among the attributes (a data: placeholder in src means the real one is in
+    // a lazy-load attribute). Always one entry per element, "" when none, so covers stay
+    // matched to their titles by position.
     var u = "";
-    for (var k = 0; k < lists.length && !u; k++) u = (lists[k][i] || "").trim();
-    if (u && u.indexOf("data:") !== 0) out.push(abs(u));
+    for (var k = 0; k < lists.length && !u; k++) {
+      var v = (lists[k][i] || "").trim();
+      if (v.indexOf("data:") !== 0) u = v;
+    }
+    out.push(u ? abs(u) : "");
   }
   return out;
 }
@@ -74,7 +80,7 @@ function cards(html) {
     out.push({
       title: (titles[i] || (names.length === hrefs.length ? names[i] : "") || "Untitled").trim(),
       url: rel(hrefs[i]),
-      cover: covers.length === hrefs.length ? covers[i] : null,
+      cover: covers.length === hrefs.length && covers[i] ? covers[i] : null,
     });
   }
   var next = Html.selectAttr(html, "div.pagination .next, div.hpage .r", "href");
@@ -209,7 +215,7 @@ function base64Decode(s) {
 
 function pageList(url) {
   var html = get(abs(url));
-  var pages = images(html, "div#readerarea img");
+  var pages = images(html, "div#readerarea img").filter(Boolean);
   if (pages.length) return pages;
   // ts_reader.run({...}) inline, or as a base64 data: script ("ts_reader.run({" in base64)
   var script = html;

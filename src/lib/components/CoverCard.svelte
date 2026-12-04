@@ -1,3 +1,24 @@
+<script module lang="ts">
+  import { isMobile } from "$lib/platform";
+
+  // Phones have no web inspector: the first few covers that fail to load put the reason
+  // (the image route's status and message) into the on-screen error log.
+  let reported = 0;
+  function reportFailure(src: string) {
+    if (!isMobile || reported >= 3) return;
+    reported++;
+    const short = src.length > 160 ? src.slice(0, 160) + "…" : src;
+    fetch(src)
+      .then(async (r) => {
+        const body = r.ok ? `${(await r.blob()).size} bytes, ${r.headers.get("content-type")}` : await r.text();
+        console.error(`Cover failed: ${short}
+→ fetch ${r.status}: ${body.slice(0, 400)}`);
+      })
+      .catch((e) => console.error(`Cover failed: ${short}
+→ fetch error: ${e}`));
+  }
+</script>
+
 <script lang="ts">
   // A cover in a grid, Mihon's "compact grid" style: title over a gradient at the bottom,
   // badges in the top-left corner.
@@ -14,12 +35,24 @@
   }: { href: string; title: string; cover: string | null; unread?: number; downloaded?: number; inLibrary?: boolean; dimmed?: boolean } = $props();
 
   let failed = $state(false);
+  let retried = $state(false);
+  // One retry after a short wait (a page of covers arrives at once and one may time out), then
+  // the placeholder.
+  const src = $derived(cover && retried ? cover + (cover.includes("?") ? "&" : "?") + "retry=1" : cover);
+  function onError() {
+    if (!retried && cover?.includes("kimg")) {
+      setTimeout(() => (retried = true), 1500);
+      return;
+    }
+    failed = true;
+    reportFailure(cover!);
+  }
 </script>
 
 <a {href} class="card" class:dimmed title={title}>
   <div class="cover">
     {#if cover && !failed}
-      <img src={cover} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={() => (failed = true)} />
+      <img src={src} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={onError} />
     {:else}
       <div class="placeholder"><Icon name="menu_book" size={40} /></div>
     {/if}

@@ -248,11 +248,34 @@
   }
 
   // ---- seekbar ----------------------------------------------------------------------------
-  function seek(e: Event) {
+  function seekTo(v: number) {
     showControls = true; // seeking never hides the chrome
     if (!scroller) return;
-    const v = Number((e.target as HTMLInputElement).value);
+    v = Math.max(0, Math.min(100, v));
     scroller.scrollTop = ((scroller.scrollHeight - scroller.clientHeight) * v) / 100;
+  }
+
+  // Own vertical slider (top = start): `writing-mode: vertical-lr` on a range input needs
+  // Safari 17.4+, and on older iOS the input stays horizontal inside the tall bar.
+  let track = $state<HTMLDivElement | null>(null);
+  function seekPointer(e: PointerEvent) {
+    if (!track) return;
+    const r = track.getBoundingClientRect();
+    seekTo(((e.clientY - r.top) / r.height) * 100);
+  }
+  function seekDown(e: PointerEvent) {
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    seekPointer(e);
+  }
+  function seekMove(e: PointerEvent) {
+    if ((e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId)) seekPointer(e);
+  }
+  function seekKey(e: KeyboardEvent) {
+    const step = { ArrowDown: 5, ArrowRight: 5, ArrowUp: -5, ArrowLeft: -5, PageDown: 10, PageUp: -10 }[e.key];
+    if (step !== undefined) { e.preventDefault(); seekTo(percent + step); }
+    else if (e.key === "Home") { e.preventDefault(); seekTo(0); }
+    else if (e.key === "End") { e.preventDefault(); seekTo(100); }
   }
 
   // ---- auto-scroll (per frame, clamped delta; paused by user input) ----------------------
@@ -465,7 +488,23 @@
     {#if s.showVerticalSeekbar && !loading && !error}
       <div class="chrome seek">
         <span class="label-medium">{percent}</span>
-        <input type="range" min="0" max="100" value={percent} oninput={seek} aria-label="Reading progress" />
+        <div
+          class="vslider"
+          bind:this={track}
+          role="slider"
+          tabindex="0"
+          aria-label="Reading progress"
+          aria-orientation="vertical"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent}
+          onpointerdown={seekDown}
+          onpointermove={seekMove}
+          onkeydown={seekKey}
+        >
+          <div class="rail"><div class="fill" style:height="{percent}%"></div></div>
+          <div class="thumb" style:top="{percent}%"></div>
+        </div>
       </div>
     {/if}
   {/if}
@@ -619,13 +658,38 @@
     gap: 8px;
     animation: from-right 200ms var(--ease);
   }
-  .seek input {
+  .vslider {
+    position: relative;
     flex: 1;
-    writing-mode: vertical-lr;
-    width: 20px;
-    accent-color: var(--primary);
+    width: 30px;
+    margin: 8px 0; /* room for the thumb at both ends */
     cursor: pointer;
+    touch-action: none;
+    outline: none;
   }
+  .vslider .rail {
+    position: absolute;
+    left: 50%;
+    top: 0;
+    bottom: 0;
+    width: 4px;
+    transform: translateX(-50%);
+    border-radius: 2px;
+    background: var(--outline-variant);
+    overflow: hidden;
+  }
+  .vslider .fill { width: 100%; background: var(--primary); }
+  .vslider .thumb {
+    position: absolute;
+    left: 50%;
+    width: 16px;
+    height: 16px;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    background: var(--primary);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
+  }
+  .vslider:focus-visible .thumb { outline: 2px solid var(--primary); outline-offset: 2px; }
   .paused {
     position: absolute;
     top: calc(16px + env(safe-area-inset-top));

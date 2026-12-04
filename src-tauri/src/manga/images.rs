@@ -99,13 +99,57 @@ fn serve(
 /// `page_headers` (a page's own headers from `pageList`) win over both. Used by the image route
 /// and by chapter downloads.
 pub fn plugin_image(plugin: &Path, url: &str, page_headers: &HashMap<String, String>, out: &Path) -> Result<()> {
+    let mut headers = plugin_headers(plugin);
+    headers.extend(page_headers.clone());
+    let _slot = Slot::take();
+    // One retry: a grid asks for a whole page of covers at once, and on a slow phone or network
+    // a single timeout or reset shouldn't leave a placeholder for good.
+    crate::plugins::http::HTTP.download_with(url, &headers, out).or_else(|e| {
+        std::thread::sleep(std::time::Duration::from_millis(800));
+        crate::plugins::http::HTTP.download_with(url, &headers, out).map_err(|e2| e2.context(format!("first try: {e:#}")))
+    })
+}
+
+/// Referer + `imageHeaders` of a plugin, cached per file and modification time: reading them
+/// means running the plugin script, which a grid of covers would otherwise do for every image.
+fn plugin_headers(plugin: &Path) -> HashMap<String, String> {
+    use std::sync::{LazyLock, Mutex};
+    type Cache = HashMap<PathBuf, (Option<std::time::SystemTime>, HashMap<String, String>)>;
+    static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(Default::default);
+    let modified = std::fs::metadata(plugin).and_then(|m| m.modified()).ok();
+    if let Some((m, h)) = CACHE.lock().unwrap().get(plugin)
+        && *m == modified
+    {
+        return h.clone();
+    }
     let mut headers = HashMap::new();
     if let Ok(info) = crate::plugins::load_info(plugin) {
         headers.insert("Referer".to_string(), format!("{}/", info.base_url.trim_end_matches('/')));
         headers.extend(info.image_headers);
+        CACHE.lock().unwrap().insert(plugin.to_path_buf(), (modified, headers.clone()));
     }
-    headers.extend(page_headers.clone());
-    crate::plugins::http::HTTP.download_with(url, &headers, out)
+    headers
+}
+
+/// At most a few image downloads at once (a cover grid asks for ~24 together); the rest wait.
+struct Slot;
+const MAX_IMAGE_DOWNLOADS: usize = 6;
+static SLOTS: (std::sync::Mutex<usize>, std::sync::Condvar) = (std::sync::Mutex::new(0), std::sync::Condvar::new());
+impl Slot {
+    fn take() -> Slot {
+        let mut used = SLOTS.0.lock().unwrap();
+        while *used >= MAX_IMAGE_DOWNLOADS {
+            used = SLOTS.1.wait(used).unwrap();
+        }
+        *used += 1;
+        Slot
+    }
+}
+impl Drop for Slot {
+    fn drop(&mut self) {
+        *SLOTS.0.lock().unwrap() -= 1;
+        SLOTS.1.notify_one();
+    }
 }
 
 /// File extension for saved pages, from the file's magic bytes.

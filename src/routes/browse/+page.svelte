@@ -95,13 +95,17 @@
   );
 </script>
 
+{#snippet kindSwitch()}
+  <div class="seg">
+    <button class:on={kind === "novels"} onclick={() => (kind = "novels")} aria-label="Novels"><Icon name="menu_book" size={18} /><span>Novels</span></button>
+    <button class:on={kind === "manga"} onclick={() => (kind = "manga")} aria-label="Manga"><Icon name="auto_stories" size={18} /><span>Manga</span></button>
+  </div>
+{/snippet}
+
 <div class="screen">
   <header class="top-bar browse-bar">
     <h1>Browse</h1>
-    <div class="seg">
-      <button class:on={kind === "novels"} onclick={() => (kind = "novels")}><Icon name="menu_book" size={18} />Novels</button>
-      <button class:on={kind === "manga"} onclick={() => (kind = "manga")}><Icon name="auto_stories" size={18} />Manga</button>
-    </div>
+    {#if !isMobile}{@render kindSwitch()}{/if}
     <input class="text-field search" placeholder="Search sources" bind:value={filter} />
   </header>
 
@@ -114,6 +118,7 @@
       Extensions
       {#if updates.length}<span class="badge">{updates.length}</span>{/if}
     </button>
+    {#if isMobile}{@render kindSwitch()}{/if}
   </div>
 
   <div class="scroll">
@@ -206,6 +211,7 @@
   .seg { display: flex; border: 1px solid var(--outline); border-radius: 20px; overflow: hidden; margin-right: 8px; }
   .seg button { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border: none; background: none; color: var(--on-surface-variant); font-weight: 500; }
   .seg button + button { border-left: 1px solid var(--outline); }
+  .tabs .seg { align-self: center; margin: 0 0 0 auto; }
   .seg button.on { background: var(--secondary-container); color: var(--on-secondary-container); }
   .tabs {
     display: flex;
@@ -214,7 +220,7 @@
     border-bottom: 1px solid var(--outline-variant);
     flex: none;
   }
-  .tabs button {
+  .tabs > button {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -226,7 +232,7 @@
     font-weight: 500;
     border-bottom: 3px solid transparent;
   }
-  .tabs button.on {
+  .tabs > button.on {
     color: var(--primary);
     border-bottom-color: var(--primary);
   }
@@ -258,12 +264,14 @@
     flex: none;
     width: auto;
   }
-  /* Phones: the Novels/Manga switch gets a full-width row under the title and search. */
+  /* Phones: the Novels/Manga switch is a compact pill at the right end of the tabs row. */
   @media (max-width: 600px) {
-    .browse-bar { flex-wrap: wrap; row-gap: 8px; padding-top: 8px; padding-bottom: 8px; }
     .browse-bar .search { flex: 1; width: auto; min-width: 0; }
-    .browse-bar .seg { order: 3; width: 100%; margin-right: 8px; }
-    .browse-bar .seg button { flex: 1; justify-content: center; }
+    .tabs { padding: 0 12px 0 8px; align-items: center; }
+    .tabs .seg button { height: 32px; padding: 0 12px; gap: 4px; font-size: 13px; }
+  }
+  @media (max-width: 360px) {
+    .tabs .seg button span { display: none; }
   }
   /* Phones: like Android, the row itself opens Popular and only "Latest" stays as a button. */
   @media (max-width: 600px) {

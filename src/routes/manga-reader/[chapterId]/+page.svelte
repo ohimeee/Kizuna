@@ -543,7 +543,12 @@
       <div class="center err">
         <div class="face">(╥﹏╥)</div>
         <div class="msg">{error}</div>
-        <button class="btn tonal" onclick={() => load(chapterId)}><Icon name="refresh" size={18} />Retry</button>
+        <div class="err-actions">
+          <button class="btn tonal" onclick={() => load(chapterId)}><Icon name="refresh" size={18} />Retry</button>
+          {#if chapter && /^https?:/.test(chapter.url)}
+            <button class="btn tonal" onclick={() => chapter && openUrl(chapter.url)}><Icon name="public" size={18} />Open in browser</button>
+          {/if}
+        </div>
       </div>
     {:else if paged}
       {@const p = pages[current]}
@@ -722,4 +727,5 @@
   @media (pointer: coarse) { .seg button { height: 40px; } }
   @keyframes from-top { from { transform: translateY(-100%); opacity: 0; } }
   @keyframes from-bottom { from { transform: translateY(100%); opacity: 0; } }
+  .err-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 </style>

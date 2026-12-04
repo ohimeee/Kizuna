@@ -86,9 +86,15 @@ function images(html, sel) {
   ];
   var out = [];
   for (var i = 0; i < lists[0].length; i++) {
+    // First real URL among the attributes (a data: placeholder in src means the real one is in
+    // a lazy-load attribute). Always one entry per element, "" when none, so covers stay
+    // matched to their titles by position.
     var u = "";
-    for (var k = 0; k < lists.length && !u; k++) u = (lists[k][i] || "").trim();
-    if (u && u.indexOf("data:") !== 0) out.push(abs(u));
+    for (var k = 0; k < lists.length && !u; k++) {
+      var v = (lists[k][i] || "").trim();
+      if (v.indexOf("data:") !== 0) u = v;
+    }
+    out.push(u ? abs(u) : "");
   }
   return out;
 }
@@ -102,7 +108,7 @@ function cards(html, item, thumb) {
     out.push({
       title: titles[i] || "Untitled",
       url: rel(hrefs[i]),
-      cover: covers.length === hrefs.length ? fullSize(covers[i]) : null,
+      cover: covers.length === hrefs.length && covers[i] ? fullSize(covers[i]) : null,
     });
   }
   return out;
@@ -272,8 +278,8 @@ function chapterContent(url) {
 function pageList(url) {
   var u = abs(url);
   var html = get(u + (u.indexOf("?") < 0 ? "?style=list" : "&style=list"));
-  var pages = images(html, "div.page-break img");
-  if (!pages.length) pages = images(html, "div.reading-content img");
+  var pages = images(html, "div.page-break img").filter(Boolean);
+  if (!pages.length) pages = images(html, "div.reading-content img").filter(Boolean);
   if (!pages.length) throw new Error("No pages found on this chapter.");
   return pages;
 }
