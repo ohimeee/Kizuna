@@ -36,6 +36,8 @@ const source = {
       versions: [
         {
           version,
+          // The IPA's CFBundleVersion: Tauri sets it to the same value as the version.
+          buildVersion: version,
           date: new Date().toISOString(),
           localizedDescription: notes,
           downloadURL: `${REPO}/releases/download/v${version}/Kizuna.ipa`,

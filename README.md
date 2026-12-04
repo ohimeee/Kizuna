@@ -39,7 +39,8 @@ apps with your own free Apple account.
    https://github.com/ohimeee/Kizuna-iOS/releases/latest/download/source.json
    ```
 3. **Install Kizuna** from that source (with LocalDevVPN connected). Updates then show up in
-   SideStore.
+   SideStore → My Apps: tap **Update** (with LocalDevVPN connected). Don't delete Kizuna to
+   update it: deleting the app deletes your library and downloads, updating keeps them.
 
 Or download `Kizuna.ipa` from the [latest release](https://github.com/ohimeee/Kizuna-iOS/releases/latest)
 and open it in SideStore (My Apps → **+**).
