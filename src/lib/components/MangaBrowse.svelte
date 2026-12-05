@@ -131,9 +131,46 @@
   }
 
   const q = $derived(filter.trim().toLowerCase());
+
+  // Languages, like Mihon: an extension such as MangaDex has a source per language, so only the
+  // chosen ones are listed. Default: all-language sources, English and the device language.
+  const deviceLang = (navigator.language || "en").split("-")[0].toLowerCase();
+  const langs = $derived(new Set(settings.values.mangaLanguages ?? ["all", "en", deviceLang]));
+  const langOk = (lang: string) => langs.has(lang.toLowerCase());
+  let showLangs = $state(false);
+  const presentLangs = $derived(
+    [...new Set([...Object.values(cached).map((s) => s.lang.toLowerCase()), ...(available ?? []).map((e) => e.lang.toLowerCase())])].sort(
+      (a, b) => (a === "all" ? -1 : b === "all" ? 1 : langName(a).localeCompare(langName(b))),
+    ),
+  );
+  const displayNames = (() => {
+    try {
+      return new Intl.DisplayNames([navigator.language || "en"], { type: "language" });
+    } catch {
+      return null;
+    }
+  })();
+  function langName(code: string): string {
+    if (code === "all") return "All languages";
+    if (code === "other") return "Other";
+    try {
+      return displayNames?.of(code) ?? code.toUpperCase();
+    } catch {
+      return code.toUpperCase();
+    }
+  }
+  function toggleLang(code: string) {
+    const next = new Set(langs);
+    if (next.has(code)) next.delete(code);
+    else next.add(code);
+    settings.set("mangaLanguages", [...next]);
+  }
+
+  const hiddenByLang = $derived(Object.values(cached).filter((s) => !langOk(s.lang)).length);
   const sources = $derived(
     Object.entries(cached)
       .map(([id, s]) => ({ id, ...s }))
+      .filter((s) => langOk(s.lang))
       .filter((s) => !q || s.name.toLowerCase().includes(q))
       .sort((a, b) => a.name.localeCompare(b.name) || a.lang.localeCompare(b.lang)),
   );
@@ -141,6 +178,7 @@
   const shownAvailable = $derived(
     (available ?? [])
       .filter((e) => settings.values.mangaShowNsfw || !e.nsfw)
+      .filter((e) => langOk(e.lang))
       .filter((e) => !q || e.name.toLowerCase().includes(q))
       .sort((a, b) => a.name.localeCompare(b.name)),
   );
@@ -161,6 +199,24 @@
   {#if switcher}{@render switcher()}{/if}
 </div>
 
+{#snippet langBar()}
+  <div class="lang-bar">
+    <button class="btn text small" onclick={() => (showLangs = !showLangs)} aria-expanded={showLangs}>
+      <Icon name="language" size={18} />
+      {[...langs].filter((l) => presentLangs.includes(l)).map((l) => (l === "all" ? "All" : l.toUpperCase())).join(", ") || "No languages"}
+      <Icon name={showLangs ? "keyboard_arrow_up" : "keyboard_arrow_down"} size={18} />
+    </button>
+    {#if tab === "sources" && hiddenByLang && !showLangs}<span class="body-small muted">{hiddenByLang} hidden</span>{/if}
+  </div>
+  {#if showLangs}
+    <div class="lang-chips">
+      {#each presentLangs as l (l)}
+        <button class="chip" class:on={langs.has(l)} onclick={() => toggleLang(l)}>{#if langs.has(l)}<Icon name="check" size={16} />{/if}{langName(l)}</button>
+      {/each}
+    </div>
+  {/if}
+{/snippet}
+
 <div class="scroll">
   {#if status && !status.installed}
     <div class="empty">
@@ -170,7 +226,14 @@
       <a class="btn tonal" href="/more">Open More</a>
     </div>
   {:else if tab === "sources"}
-    {#if sources.length === 0}
+    {#if Object.keys(cached).length}{@render langBar()}{/if}
+    {#if sources.length === 0 && Object.keys(cached).length}
+      <div class="empty">
+        <div class="face">(・o・;)</div>
+        <div class="body-large">No sources in the chosen languages</div>
+        <button class="btn tonal" onclick={() => (showLangs = true)}><Icon name="language" size={18} />Choose languages</button>
+      </div>
+    {:else if sources.length === 0}
       <div class="empty">
         <div class="face">(・o・;)</div>
         <div class="body-large">No manga sources yet</div>
@@ -262,6 +325,7 @@
         </ul>
       {/if}
 
+      {#if available?.length}{@render langBar()}{/if}
       <h2 class="section label-large">
         Available
         <label class="nsfw-toggle body-small"><input type="checkbox" checked={settings.values.mangaShowNsfw}
@@ -291,6 +355,11 @@
   .tabs { display: flex; gap: 8px; padding: 0 24px; border-bottom: 1px solid var(--outline-variant); flex: none; }
   .tabs button { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 16px; border: none; background: none; color: var(--on-surface-variant); font-weight: 500; border-bottom: 3px solid transparent; }
   .tabs button.on { color: var(--primary); border-bottom-color: var(--primary); }
+  .lang-bar { display: flex; align-items: center; gap: 8px; padding: 8px 16px 0; }
+  .lang-bar .btn { gap: 6px; }
+  .lang-chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 24px 12px; }
+  .chip { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--outline); background: none; color: var(--on-surface-variant); font-weight: 500; }
+  .chip.on { background: var(--secondary-container); border-color: transparent; color: var(--on-secondary-container); }
   /* Phones: same compact row as the novel tabs, with the Novels/Manga switch at the end. */
   @media (max-width: 600px) {
     .tabs { gap: 0; padding: 0 12px 0 8px; align-items: center; }

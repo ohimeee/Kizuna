@@ -29,6 +29,8 @@ export const defaults = {
   // Manga
   mangaRepos: [] as string[],
   mangaShowNsfw: false,
+  /** Languages of sources and extensions to show; null = Mihon's default (all, English, device). */
+  mangaLanguages: null as string[] | null,
   mangaReaderMode: "webtoon" as "webtoon" | "paged-ltr" | "paged-rtl",
   mangaFit: "width" as "width" | "height" | "original",
   mangaPageGap: false,
