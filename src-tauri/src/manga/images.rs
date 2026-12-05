@@ -4,6 +4,8 @@
 //!
 //!   kimg://localhost/i?s=<source id>&u=<image url>    direct image
 //!   kimg://localhost/i?s=<source id>&p=<page url>     image URL resolved from a reader page
+//!   kimg://localhost/i?s=<source id>&u=<image>&p=<page url>   a reader page with both (cached by
+//!                                                       image URL; the page URL goes to the source)
 //!
 //! (On Windows the webview addresses it as http://kimg.localhost/...)
 
@@ -81,13 +83,13 @@ fn serve(
         plugin_image(&plugin, &url, &HashMap::new(), &path)?;
     }
     if !path.is_file() {
-        let url = match (image, page) {
-            (Some(u), _) => u,
-            (None, Some(p)) => super::image_url(host, &source, &p)?,
+        let url = match (&image, &page) {
+            (Some(u), _) => u.clone(),
+            (None, Some(p)) => super::image_url(host, &source, p)?,
             _ => unreachable!(),
         };
         std::fs::create_dir_all(cache_dir)?;
-        super::image(host, &source, &url, &path)?;
+        super::image(host, &source, &url, page.as_deref(), &path)?;
     }
     let bytes = std::fs::read(&path)?;
     let mime = sniff(&bytes);

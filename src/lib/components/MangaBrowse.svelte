@@ -10,8 +10,11 @@
   import { settings } from "$lib/settings.svelte";
   import { isSameRepo, repoCandidates } from "$lib/repoLink";
   import { openUrl } from "@tauri-apps/plugin-opener";
+  import type { Snippet } from "svelte";
+  import { isAndroid } from "$lib/platform";
 
-  let { filter = "" }: { filter?: string } = $props();
+  // `switcher`: phones put the Novels/Manga switch at the end of the tab row.
+  let { filter = "", switcher }: { filter?: string; switcher?: Snippet } = $props();
 
   let tab = $state<"sources" | "extensions">("sources");
   let status = $state<MangaEngineStatus | null>(null);
@@ -155,6 +158,7 @@
   <button class:on={tab === "extensions"} onclick={() => (tab = "extensions")}>
     Extensions {#if updates.length}<span class="badge">{updates.length}</span>{/if}
   </button>
+  {#if switcher}{@render switcher()}{/if}
 </div>
 
 <div class="scroll">
@@ -206,12 +210,16 @@
         <div class="guide">
           <p class="body-medium lead">Manga in Kizuna comes from <b>extensions</b>: small add-ons, one per manga site. Extensions are shared in <b>repos</b>, lists made by the community. Kizuna doesn't come with any, so you add the ones you trust.</p>
           <ol class="steps body-medium">
-            <li><span class="num">1</span><div><b>Find a repo.</b> Repos are made for Mihon, the manga app for Android, and Kizuna uses the same ones. Each has a website or GitHub page with its link; the community or friends you read with can point you to one. New to this? <button class="link" onclick={() => openUrl("https://mihon.app/docs/guides/getting-started#adding-sources")}>Mihon's getting-started guide</button> explains how repos work.</div></li>
+            <li><span class="num">1</span><div><b>Find a repo.</b> {isAndroid ? "Repos are made for Mihon, and Kizuna uses the same ones." : "Repos are made for Mihon, the manga app for Android, and Kizuna uses the same ones."} Each has a website or GitHub page with its link; the community or friends you read with can point you to one. New to this? <button class="link" onclick={() => openUrl("https://mihon.app/docs/guides/getting-started#adding-sources")}>Mihon's getting-started guide</button> explains how repos work.</div></li>
             <li><span class="num">2</span><div><b>Copy its link and paste it below.</b> The repo's link, its GitHub page or its "Add to Mihon" link all work. Kizuna checks it before adding it.</div></li>
             <li><span class="num">3</span><div><b>Install an extension</b> for each site you read from the list that appears, then find it under <b>Sources</b>.</div></li>
           </ol>
           <p class="body-small warn"><Icon name="info" size={16} /> Only add repos you trust: an extension runs inside the app and could contain malware. Repos and extensions are made by other people, not by Kizuna.</p>
-          <p class="body-small muted">Already use Mihon or Kizuna on your phone? Use the same repo links (Mihon: More → Settings → Browse → Extension repos), or import your phone backup from More → Library.</p>
+          {#if isAndroid}
+            <p class="body-small muted">Coming from Mihon? Add the same repo links (in Mihon: More → Settings → Browse → Extension repos), or import a backup from More → Library.</p>
+          {:else}
+            <p class="body-small muted">Already use Mihon or Kizuna on your phone? Use the same repo links (Mihon: More → Settings → Browse → Extension repos), or import your phone backup from More → Library.</p>
+          {/if}
         </div>
       {/if}
 
@@ -230,7 +238,7 @@
     </section>
 
     {#if loading}
-      <div class="empty small"><div class="spinner"></div><div class="body-small">Starting the manga engine…</div></div>
+      <div class="empty small"><div class="spinner"></div><div class="body-small">{isAndroid ? "Loading extensions…" : "Starting the manga engine…"}</div></div>
     {:else}
       {#if installed?.length}
         <h2 class="section label-large">Installed</h2>
@@ -283,6 +291,11 @@
   .tabs { display: flex; gap: 8px; padding: 0 24px; border-bottom: 1px solid var(--outline-variant); flex: none; }
   .tabs button { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 16px; border: none; background: none; color: var(--on-surface-variant); font-weight: 500; border-bottom: 3px solid transparent; }
   .tabs button.on { color: var(--primary); border-bottom-color: var(--primary); }
+  /* Phones: same compact row as the novel tabs, with the Novels/Manga switch at the end. */
+  @media (max-width: 600px) {
+    .tabs { gap: 0; padding: 0 12px 0 8px; align-items: center; }
+    .tabs > button { padding: 0 10px; gap: 6px; }
+  }
   .list { list-style: none; margin: 0; padding: 8px 12px; }
   .row { display: flex; align-items: center; gap: 16px; padding: 10px 12px; border-radius: var(--radius-m); }
   a.row:hover { background: color-mix(in srgb, var(--on-surface) 6%, transparent); }

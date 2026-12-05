@@ -11,7 +11,7 @@
   import { updater } from "$lib/updater.svelte";
   import { toast } from "$lib/components/Toasts.svelte";
   import { mangaEngine } from "$lib/mangaEngine.svelte";
-  import { isMobile } from "$lib/platform";
+  import { isAndroid, isMobile } from "$lib/platform";
   import Dialog from "$lib/components/Dialog.svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { renderReleaseNotes } from "$lib/releaseNotes";
@@ -34,6 +34,11 @@
     return m ? `${os} ${m[1]}.${m[2]}${m[3] ? `.${m[3]}` : ""}` : os;
   }
 
+  function androidVersion() {
+    const m = navigator.userAgent.match(/Android ([\d.]+)/);
+    return m ? `Android ${m[1]}` : "Android";
+  }
+
   /** "Windows 11 (build 26300)": Windows 11 still reports NT 10.0, so ask for the platform version. */
   async function windowsVersion(): Promise<string> {
     const uaData = (navigator as unknown as { userAgentData?: { getHighEntropyValues(h: string[]): Promise<{ platformVersion?: string }> } }).userAgentData;
@@ -49,7 +54,11 @@
   let feedbackKind = $state<"bug" | "idea">("bug");
   let env = $state("");
   async function openIssue(kind: "bug" | "idea") {
-    env = isMobile ? `Kizuna for iOS ${version} · ${iosVersion()}` : `Kizuna Desktop ${version} · ${await windowsVersion()}`;
+    env = isAndroid
+      ? `Kizuna for Android ${version} · ${androidVersion()}`
+      : isMobile
+        ? `Kizuna for iOS ${version} · ${iosVersion()}`
+        : `Kizuna Desktop ${version} · ${await windowsVersion()}`;
     feedbackKind = kind;
     feedbackOpen = true;
   }
@@ -315,7 +324,7 @@
         <h2 class="label-large">Help & support</h2>
         <button class="row link btn-row" onclick={() => openIssue("bug")}>
           <Icon name="bug_report" />
-          <span class="two-line"><span>Report a problem</span><span class="body-small muted">Tell us what went wrong; your app and {isMobile ? "iOS" : "Windows"} version are added for you</span></span>
+          <span class="two-line"><span>Report a problem</span><span class="body-small muted">Tell us what went wrong; your app and {isAndroid ? "Android" : isMobile ? "iOS" : "Windows"} version are added for you</span></span>
         </button>
         <button class="row link btn-row" onclick={() => openIssue("idea")}>
           <Icon name="lightbulb" />

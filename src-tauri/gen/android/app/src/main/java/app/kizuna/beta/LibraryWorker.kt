@@ -1,6 +1,5 @@
 package app.kizuna.beta
 
-import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
@@ -11,9 +10,8 @@ import androidx.work.CoroutineWorker
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import app.kizuna.beta.mihon.MihonExtensions
+import app.kizuna.mihon.MihonExtensions
 import eu.kanade.tachiyomi.source.CatalogueSource
-import java.io.File
 import java.util.concurrent.TimeUnit
 
 /**
@@ -43,14 +41,14 @@ class LibraryWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         KizunaNative.init(applicationContext)
         log("rust: " + nativeProbe(applicationContext.dataDir.absolutePath))
         notify("Manga…", 1)
-        MihonExtensions.initInjekt(applicationContext as Application)
-        val apk = File(applicationContext.filesDir, "exts").listFiles { f -> f.name.contains("mangadex") }?.firstOrNull()
-        if (apk != null) {
-            val src = MihonExtensions.load(applicationContext, apk).first() as CatalogueSource
+        // Manga: the installed Mihon extensions (same registry the UI uses). Placeholder until
+        // the real library update lands: ask the first catalogue source for its latest titles.
+        val src = MihonExtensions.registry(applicationContext).sources.values.filterIsInstance<CatalogueSource>().firstOrNull()
+        if (src != null) {
             val latest = src.getLatestUpdates(1)
             log("mihon ${src.name}: latest ${latest.mangas.size} titles, first: ${latest.mangas.firstOrNull()?.title}")
         } else {
-            log("mihon: no installed MangaDex APK")
+            log("mihon: no extensions installed")
         }
         notify("Done", 2)
         log("worker DONE")

@@ -8,7 +8,7 @@
   import { sources } from "$lib/sources.svelte";
   import MangaBrowse from "$lib/components/MangaBrowse.svelte";
   import { page } from "$app/state";
-  import { isMobile } from "$lib/platform";
+  import { hasMihon, isMobile } from "$lib/platform";
   import { settings } from "$lib/settings.svelte";
 
   // Novels and manga are separate lists. Desktop's Manga side is the Java engine (Mihon
@@ -124,8 +124,8 @@
     <input class="text-field search" placeholder="Search sources" bind:value={filter} />
   </header>
 
-  {#if kind === "manga" && !isMobile}
-    <MangaBrowse {filter} />
+  {#if kind === "manga" && hasMihon}
+    <MangaBrowse {filter} switcher={isMobile ? kindSwitch : undefined} />
   {:else}
   <div class="tabs">
     <button class:on={tab === "sources"} onclick={() => (tab = "sources")}>Sources</button>
@@ -233,7 +233,8 @@
   .seg { display: flex; border: 1px solid var(--outline); border-radius: 20px; overflow: hidden; margin-right: 8px; }
   .seg button { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border: none; background: none; color: var(--on-surface-variant); font-weight: 500; }
   .seg button + button { border-left: 1px solid var(--outline); }
-  .tabs .seg { align-self: center; margin: 0 0 0 auto; }
+  /* :global(.tabs): MangaBrowse renders this switch in its own tab row. */
+  :global(.tabs) .seg { align-self: center; margin: 0 0 0 auto; }
   .seg button.on { background: var(--secondary-container); color: var(--on-secondary-container); }
   .tabs {
     display: flex;
@@ -292,11 +293,11 @@
     .tabs { padding: 0 12px 0 8px; align-items: center; }
     .tabs { gap: 0; }
     .tabs > button { padding: 0 10px; gap: 6px; }
-    .tabs .seg button { height: 32px; padding: 0 10px; font-size: 13px; }
-    .tabs .seg :global(.icon) { display: none; }
+    :global(.tabs) .seg button { height: 32px; padding: 0 10px; font-size: 13px; }
+    :global(.tabs) .seg :global(.icon) { display: none; }
   }
   @media (max-width: 360px) {
-    .tabs .seg button span { display: none; }
+    :global(.tabs) .seg button span { display: none; }
   }
   /* Phones: like Android, the row itself opens Popular and only "Latest" stays as a button. */
   @media (max-width: 600px) {

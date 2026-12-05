@@ -84,6 +84,8 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_haptics::init());
     #[cfg(mobile)]
     let builder = builder.plugin(tauri_plugin_kizuna_browser::init());
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(tauri_plugin_kizuna_mihon::init());
     builder
         .setup(|app| {
             breadcrumb("setup: start");
@@ -110,6 +112,14 @@ pub fn run() {
             downloads.migrate_numeric(&db);
             let engine_dir = data_dir.join("manga-engine");
             let manga = manga::ExtHost::new(manga::EnginePaths::resolve(&engine_dir, data_dir.join("manga")));
+            // Android: extensions run inside the app (plugins/kizuna-mihon), not in a JVM process.
+            #[cfg(target_os = "android")]
+            {
+                let handle = app.handle().clone();
+                manga::host::set_android_backend(Box::new(move |method, params| {
+                    handle.state::<tauri_plugin_kizuna_mihon::Mihon<tauri::Wry>>().call(method, params)
+                }));
+            }
             let state = Arc::new(AppState {
                 db,
                 plugins,

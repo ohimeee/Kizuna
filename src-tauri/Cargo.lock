@@ -2414,6 +2414,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-haptics",
  "tauri-plugin-kizuna-browser",
+ "tauri-plugin-kizuna-mihon",
  "tauri-plugin-opener",
  "tauri-plugin-process",
  "tauri-plugin-updater",
@@ -4777,6 +4778,16 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-kizuna-browser"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
+]
+
+[[package]]
+name = "tauri-plugin-kizuna-mihon"
 version = "0.1.0"
 dependencies = [
  "serde",

@@ -344,7 +344,9 @@ pub fn extensions(host: &ExtHost) -> Result<Vec<InstalledExtension>> {
 /// Downloads an extension from its repo and installs it through the host. Prefers the prebuilt
 /// JAR (v2 repos): Keiyoushi's minified APKs don't survive dex2jar, and the host loads a JAR as-is.
 pub fn install(host: &ExtHost, ext: &RepoExtension, tmp_dir: &Path) -> Result<InstalledExtension> {
-    let (url, ext_name) = match &ext.jar_url {
+    // Android loads the APK itself (its dex code); the JAR is for the desktop JVM.
+    let jar = if cfg!(target_os = "android") { None } else { ext.jar_url.as_ref() };
+    let (url, ext_name) = match jar {
         Some(jar) => (jar.as_str(), "jar"),
         None => (ext.apk_url.as_str(), "apk"),
     };
@@ -404,8 +406,10 @@ pub fn image_url(host: &ExtHost, source: &str, page_url: &str) -> Result<String>
 }
 
 /// Fetches an image with the source's headers into `out` (the host writes the file).
-pub fn image(host: &ExtHost, source: &str, url: &str, out: &Path) -> Result<ImageDto> {
-    host.call("image", json!({ "source": source, "url": url, "out": out }))
+/// `page_url`: for a reader page, its own URL from the page list. Some sources build the image
+/// request from both (MangaDex keeps its image server and a timestamp there).
+pub fn image(host: &ExtHost, source: &str, url: &str, page_url: Option<&str>, out: &Path) -> Result<ImageDto> {
+    host.call("image", json!({ "source": source, "url": url, "pageUrl": page_url, "out": out }))
 }
 
 #[cfg(test)]

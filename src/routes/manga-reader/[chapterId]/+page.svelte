@@ -14,7 +14,7 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount, tick, untrack } from "svelte";
-  import { isIOS, isMobile } from "$lib/platform";
+  import { isMobile } from "$lib/platform";
   import * as haptics from "$lib/haptics";
   import { webUrl } from "$lib/webUrl";
   import { clamp, clampPan, DOUBLE_TAP_SCALE, MAX_SCALE, MIN_SCALE, scrollAfterZoom, swipeCommits, zoomAt } from "$lib/reader/zoom";
@@ -596,14 +596,14 @@
     if (isMobile) return;
     getCurrentWindow().setFullscreen(s.fullscreen).catch(() => {});
   });
-  // iOS: the status bar hides with the reader's bars, as in the novel reader
+  // Phones: the system bars hide with the reader's bars, as in the novel reader
   $effect(() => {
-    if (!isIOS) return;
+    if (!isMobile) return;
     const hidden = !showControls;
     untrack(() => api.statusBarSetHidden(hidden).catch(() => {}));
   });
   onMount(() => () => {
-    if (isIOS) api.statusBarSetHidden(false).catch(() => {});
+    if (isMobile) api.statusBarSetHidden(false).catch(() => {});
     clearTimeout(tapTimer);
   });
   onMount(() => () => {

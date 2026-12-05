@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { isIOS, isMobile } from "$lib/platform";
+  import { isMobile } from "$lib/platform";
   import * as haptics from "$lib/haptics";
   // The novel reader. Behaviour follows the Android reader's regression log
   // (Kizuna/docs/novel-reader-ui-notes.md); desktop-specific choices are noted inline.
@@ -322,15 +322,15 @@
     return () => { lock?.release(); };
   });
 
-  // ---- iOS status bar ---------------------------------------------------------------------
+  // ---- phone status bar -------------------------------------------------------------------
   // Like Android: the status bar hides with the reader's own bars and comes back with them.
   $effect(() => {
-    if (!isIOS) return;
+    if (!isMobile) return;
     const hidden = !showControls;
     untrack(() => api.statusBarSetHidden(hidden).catch(() => {}));
   });
   onMount(() => () => {
-    if (isIOS) api.statusBarSetHidden(false).catch(() => {});
+    if (isMobile) api.statusBarSetHidden(false).catch(() => {});
   });
 
   // ---- fullscreen -------------------------------------------------------------------------

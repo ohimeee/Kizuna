@@ -447,7 +447,8 @@ fn save_manga_chapter(state: &AppState, novel: &Novel, chapter: &Chapter, progre
                         Some(u) => u.clone(),
                         None => crate::manga::image_url(&state.manga, &novel.source_id, page)?,
                     };
-                    crate::manga::image(&state.manga, &novel.source_id, &url, &raw).map(|_| ())
+                    let page_url = Some(page.as_str()).filter(|p| !p.is_empty());
+                    crate::manga::image(&state.manga, &novel.source_id, &url, page_url, &raw).map(|_| ())
                 }
             }
         };

@@ -75,9 +75,10 @@ export function mangaImage(sourceId: string, url: string | null | undefined): st
 /** A reader page whose image URL the source resolves from the page URL. */
 export function mangaPageImage(sourceId: string, page: MangaPageRef): string {
   if (page.local) return `${KIMG}?l=${encodeURIComponent(page.local)}`;
-  return page.image
-    ? mangaImage(sourceId, page.image)!
-    : `${KIMG}?s=${encodeURIComponent(sourceId)}&p=${encodeURIComponent(page.pageUrl)}`;
+  if (!page.image) return `${KIMG}?s=${encodeURIComponent(sourceId)}&p=${encodeURIComponent(page.pageUrl)}`;
+  // The page URL goes along too: some sources need it to fetch the image (MangaDex).
+  const src = mangaImage(sourceId, page.image)!;
+  return page.pageUrl && page.pageUrl !== page.image ? `${src}&p=${encodeURIComponent(page.pageUrl)}` : src;
 }
 
 /** Cover src for a library/browse item of either kind. */
