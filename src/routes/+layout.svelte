@@ -5,7 +5,7 @@
   import Icon from "$lib/components/Icon.svelte";
   import Toasts from "$lib/components/Toasts.svelte";
   import ErrorLog from "$lib/components/ErrorLog.svelte";
-  import { isIOS, isMobile } from "$lib/platform";
+  import { isAndroid, isIOS, isMobile } from "$lib/platform";
   import { api } from "$lib/api";
   import { swipeBack } from "$lib/swipeBack";
   import * as haptics from "$lib/haptics";
@@ -20,7 +20,7 @@
   import { updater } from "$lib/updater.svelte";
   import { applyTheme } from "$lib/theme/apply";
   import { onMount, tick, untrack } from "svelte";
-  import { onNavigate } from "$app/navigation";
+  import { goto, onNavigate } from "$app/navigation";
   import { startUsageTracking } from "$lib/usage.svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { handleAndroidBack } from "$lib/androidBack";
@@ -48,6 +48,12 @@
       await new Promise((r) => setTimeout(r, Math.max(0, SPLASH_MIN_MS - (performance.now() - shownAt))));
       // Android: MainActivity keeps the system splash up until this is set, then fades it out.
       (window as Window & { __kizunaReady?: boolean }).__kizunaReady = true;
+      if (isAndroid) {
+        // Background library update (LibraryWorker); keeps an existing schedule's timing.
+        api.scheduleLibraryUpdates(settings.values.libraryUpdateHours).catch(() => {});
+        // Notifications open a screen through this (MainActivity.openPendingRoute).
+        (window as Window & { __kizunaNavigate?: (r: string) => void }).__kizunaNavigate = (r) => goto(r);
+      }
       const splash = document.getElementById("splash");
       if (splash) {
         splash.classList.add("hide");

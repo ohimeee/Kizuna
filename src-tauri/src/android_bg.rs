@@ -1,33 +1,119 @@
-//! Entry points for Android's Kotlin side: the Rust core called from a WorkManager worker, with no window or Tauri runtime
-//! (the app can be closed). Proves background library updates can reuse the same Rust code.
-use jni::objects::{JClass, JString};
+//! Entry points for Android's Kotlin side: the manga bridge to the Mihon extensions running in the
+//! app, and the Rust core called from a WorkManager worker with no window or Tauri runtime (the
+//! app can be closed).
+use jni::objects::{GlobalRef, JClass, JObject, JString};
 use jni::sys::jstring;
-use jni::JNIEnv;
+use jni::{JNIEnv, JavaVM};
+use serde_json::Value;
 use std::path::Path;
+use std::sync::OnceLock;
 use std::time::Instant;
 
+// ---- Mihon bridge ------------------------------------------------------------------------
+// Manga requests (src/manga/host.rs) go straight to app.kizuna.mihon.MihonBridge over JNI rather
+// than through the Tauri plugin, so they also work in a background worker with no window.
+
+static JVM: OnceLock<JavaVM> = OnceLock::new();
+static BRIDGE: OnceLock<GlobalRef> = OnceLock::new();
+static SCHEDULER: OnceLock<GlobalRef> = OnceLock::new();
+
+/// KizunaNative.initBridge: called from the main thread at startup, where app classes can be found
+/// (a Rust-spawned thread only sees the system class loader).
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_app_kizuna_beta_LibraryWorker_nativeProbe<'l>(
-    mut env: JNIEnv<'l>,
-    _class: JClass<'l>,
-    data_dir: JString<'l>,
-) -> jstring {
-    let dir: String = env.get_string(&data_dir).map(Into::into).unwrap_or_default();
-    let out = probe(&dir).unwrap_or_else(|e| format!("error: {e:#}"));
-    env.new_string(out).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+pub extern "system" fn Java_app_kizuna_beta_KizunaNative_initBridge<'l>(mut env: JNIEnv<'l>, _class: JClass<'l>) {
+    if let Err(e) = init_bridge(&mut env) {
+        eprintln!("Mihon bridge: {e:#}");
+    }
 }
 
-fn probe(dir: &str) -> anyhow::Result<String> {
+fn init_bridge(env: &mut JNIEnv) -> anyhow::Result<()> {
+    if BRIDGE.get().is_some() {
+        return Ok(());
+    }
+    let _ = JVM.set(env.get_java_vm()?);
+    let bridge = env.find_class("app/kizuna/mihon/MihonBridge")?;
+    let _ = BRIDGE.set(env.new_global_ref(bridge)?);
+    let scheduler = env.find_class("app/kizuna/beta/LibraryWorker")?;
+    let _ = SCHEDULER.set(env.new_global_ref(scheduler)?);
+    crate::manga::host::set_android_backend(Box::new(bridge_call));
+    Ok(())
+}
+
+fn bridge_call(method: &str, params: Value) -> Result<Value, String> {
+    let (vm, class) = JVM.get().zip(BRIDGE.get()).ok_or("the manga bridge isn't ready")?;
+    let mut env = vm.attach_current_thread_permanently().map_err(|e| e.to_string())?;
+    let reply = (|| -> jni::errors::Result<String> {
+        let class = JClass::from(env.new_local_ref(class.as_obj())?);
+        let m = env.new_string(method)?;
+        let p = env.new_string(params.to_string())?;
+        let out = env
+            .call_static_method(&class, "call", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", &[(&m).into(), (&p).into()])?
+            .l()?;
+        let out = JString::from(out);
+        let text: String = env.get_string(&out)?.into();
+        env.delete_local_ref(out)?;
+        env.delete_local_ref(m)?;
+        env.delete_local_ref(p)?;
+        env.delete_local_ref(class)?;
+        Ok(text)
+    })();
+    let reply = reply.map_err(|e| {
+        let _ = env.exception_clear();
+        format!("manga bridge: {e}")
+    })?;
+    let mut v: Value = serde_json::from_str(&reply).map_err(|e| e.to_string())?;
+    match v.get_mut("err").and_then(|e| e.as_str().map(String::from)) {
+        Some(err) => Err(err),
+        None => Ok(v.get_mut("ok").map(Value::take).unwrap_or(Value::Null)),
+    }
+}
+
+/// Schedules (hours > 0) or cancels (0) the periodic background library update.
+pub fn schedule_updates(hours: u32) -> anyhow::Result<()> {
+    let (vm, class) = JVM.get().zip(SCHEDULER.get()).ok_or_else(|| anyhow::anyhow!("not ready"))?;
+    let mut env = vm.attach_current_thread_permanently()?;
+    let class = JClass::from(env.new_local_ref(class.as_obj())?);
+    let r = env.call_static_method(&class, "schedulePeriodic", "(I)V", &[(hours as i32).into()]);
+    if r.is_err() {
+        let _ = env.exception_describe();
+        let _ = env.exception_clear();
+    }
+    r?;
+    Ok(())
+}
+
+// ---- background library update ----------------------------------------------------------
+
+/// LibraryWorker.nativeUpdate: checks the library for new chapters with the same code as the
+/// in-app update. Calls `worker.onProgress(done, total, title)` as it goes; returns the result as
+/// JSON (`LibraryUpdateResult`), or `{"error": ...}`.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_kizuna_beta_LibraryWorker_nativeUpdate<'l>(
+    mut env: JNIEnv<'l>,
+    worker: JObject<'l>,
+    data_dir: JString<'l>,
+    cache_dir: JString<'l>,
+) -> jstring {
+    let data_dir: String = env.get_string(&data_dir).map(Into::into).unwrap_or_default();
+    let cache_dir: String = env.get_string(&cache_dir).map(Into::into).unwrap_or_default();
     let t = Instant::now();
-    let db = crate::db::Db::open(&Path::new(dir).join("kizuna.db"))?;
-    let library = db.library()?;
-    let index = crate::plugins::fetch_index(crate::plugins::DEFAULT_INDEX_URL)?;
-    Ok(format!(
-        "library: {} titles; novel plugin index: {} plugins (network ok); {} ms",
-        library.len(),
-        index.len(),
-        t.elapsed().as_millis()
-    ))
+    let out = (|| -> anyhow::Result<String> {
+        let state = crate::commands::AppState::open(Path::new(&data_dir), Path::new(&cache_dir).join("image-cache"))?;
+        let res = crate::commands::update_library(&state, |done, total, title| {
+            let r = (|| -> jni::errors::Result<()> {
+                let title = env.new_string(title)?;
+                env.call_method(&worker, "onProgress", "(IILjava/lang/String;)V", &[(done as i32).into(), (total as i32).into(), (&title).into()])?;
+                env.delete_local_ref(title)
+            })();
+            if r.is_err() {
+                let _ = env.exception_clear();
+            }
+        })?;
+        eprintln!("background update: {} checked, {} new, {} errors in {} ms", res.checked, res.new_chapters, res.errors.len(), t.elapsed().as_millis());
+        Ok(serde_json::to_string(&res)?)
+    })()
+    .unwrap_or_else(|e| serde_json::json!({ "error": format!("{e:#}") }).to_string());
+    env.new_string(out).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
 }
 
 /// Called once per process (MainActivity and LibraryWorker) before any Rust networking: without it

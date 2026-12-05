@@ -140,6 +140,8 @@ export const api = {
 
   libraryList: () => invoke<LibraryItem[]>("library_list"),
   libraryUpdate: () => invoke<LibraryUpdateResult>("library_update"),
+  /** Android: background update every `hours` (0 = off). */
+  scheduleLibraryUpdates: (hours: number) => invoke<void>("library_schedule_updates", { hours }),
   categoriesList: () => invoke<Category[]>("categories_list"),
   categoryCreate: (name: string) => invoke<Category>("category_create", { name }),
   categoryRename: (id: number, name: string) => invoke<void>("category_rename", { id, name }),

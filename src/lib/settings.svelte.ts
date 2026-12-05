@@ -25,6 +25,8 @@ export const defaults = {
   /** The first-run onboarding was finished or skipped. */
   onboarded: false,
   libraryKind: "all" as "all" | "novel" | "manga",
+  /** Android: check the library for new chapters in the background every N hours (0 = off). */
+  libraryUpdateHours: 24,
 
   // Manga
   mangaRepos: [] as string[],

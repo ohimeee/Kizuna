@@ -21,6 +21,40 @@ pub struct AppState {
     pub image_cache: std::path::PathBuf,
 }
 
+impl AppState {
+    /// Opens the database, sources, downloads and manga host under `data_dir`. Used by the app at
+    /// startup and by Android's background library update (no window, possibly no Tauri runtime).
+    pub fn open(data_dir: &std::path::Path, image_cache: std::path::PathBuf) -> anyhow::Result<Self> {
+        std::fs::create_dir_all(data_dir)?;
+        let db = Db::open(&data_dir.join("kizuna.db"))?;
+        let plugins = PluginStore::new(data_dir.join("sources"))?;
+        // The download folder the user picked (More -> Library), else the default.
+        let default_downloads = data_dir.join("downloads");
+        let chosen = db
+            .settings()?
+            .get(DOWNLOAD_DIR_SETTING)
+            .and_then(|v| v.as_str())
+            .filter(|p| !p.is_empty())
+            .map(std::path::PathBuf::from);
+        let downloads = chosen
+            .and_then(|p| Downloads::new(p).ok())
+            .map(Ok)
+            .unwrap_or_else(|| Downloads::new(default_downloads.clone()))?;
+        // Downloads from before readable names: <novel id>/<chapter id> -> <title>/<chapter>.
+        downloads.migrate_numeric(&db);
+        let manga = manga::ExtHost::new(manga::EnginePaths::resolve(&data_dir.join("manga-engine"), data_dir.join("manga")));
+        Ok(AppState {
+            db,
+            plugins,
+            downloads,
+            manga,
+            manga_tmp: data_dir.join("manga-tmp"),
+            default_downloads,
+            image_cache,
+        })
+    }
+}
+
 pub type Shared<'a> = State<'a, Arc<AppState>>;
 
 type CmdResult<T> = Result<T, String>;
@@ -343,40 +377,70 @@ pub async fn updates_list(state: Shared<'_>) -> CmdResult<Vec<UpdateItem>> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryUpdateResult {
-    new_chapters: usize,
-    checked: usize,
-    errors: Vec<String>,
+    pub new_chapters: usize,
+    pub checked: usize,
+    pub errors: Vec<String>,
+    /// Titles that got new chapters, for the update notification.
+    pub updated: Vec<UpdatedTitle>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdatedTitle {
+    pub id: i64,
+    pub title: String,
+    pub new_chapters: usize,
+}
+
+/// Checks every library title for new chapters. `progress(done, total, title)` is called before
+/// each title. Shared by the in-app update and Android's background update.
+pub fn update_library(s: &AppState, mut progress: impl FnMut(usize, usize, &str)) -> anyhow::Result<LibraryUpdateResult> {
+    let mut res = LibraryUpdateResult { new_chapters: 0, checked: 0, errors: vec![], updated: vec![] };
+    let library = s.db.library()?;
+    let total = library.len();
+    for (i, item) in library.into_iter().enumerate() {
+        let n = item.novel;
+        progress(i, total, &n.title);
+        // Never refreshed here (e.g. imported from a phone backup): also fetch details once,
+        // since a backup's cover URL may be long gone from the site (HTTP 410).
+        let details = n.last_update == 0;
+        let outcome = (|| -> anyhow::Result<usize> {
+            if n.kind == "manga" && !is_js_source(s, &n.source_id) {
+                return manga_refresh(s, &n, details, true);
+            }
+            let path = s.plugins.path_for(&n.source_id)?;
+            if details {
+                s.db.apply_details(n.id, &plugins::details(&path, &n.url)?)?;
+            }
+            let list = plugins::chapters(&path, &n.url)?;
+            s.db.sync_chapters(n.id, &list)
+        })();
+        res.checked += 1;
+        match outcome {
+            Ok(0) => {}
+            Ok(c) => {
+                res.new_chapters += c;
+                res.updated.push(UpdatedTitle { id: n.id, title: n.title.clone(), new_chapters: c });
+            }
+            Err(e) => res.errors.push(format!("{}: {e:#}", n.title)),
+        }
+    }
+    progress(total, total, "");
+    Ok(res)
+}
+
+/// Android: schedules the background library update every `hours` (0 = off). Elsewhere a no-op.
+#[tauri::command]
+pub fn library_schedule_updates(hours: u32) -> CmdResult<()> {
+    #[cfg(target_os = "android")]
+    crate::android_bg::schedule_updates(hours).map_err(|e| format!("{e:#}"))?;
+    let _ = hours;
+    Ok(())
 }
 
 #[tauri::command]
 pub async fn library_update(state: Shared<'_>) -> CmdResult<LibraryUpdateResult> {
-    blocking(&state, |s| {
-        let mut res = LibraryUpdateResult { new_chapters: 0, checked: 0, errors: vec![] };
-        for item in s.db.library()? {
-            let n = item.novel;
-            // Never refreshed here (e.g. imported from a phone backup): also fetch details once,
-            // since a backup's cover URL may be long gone from the site (HTTP 410).
-            let details = n.last_update == 0;
-            let outcome = (|| -> anyhow::Result<usize> {
-                if n.kind == "manga" && !is_js_source(s, &n.source_id) {
-                    return manga_refresh(s, &n, details, true);
-                }
-                let path = s.plugins.path_for(&n.source_id)?;
-                if details {
-                    s.db.apply_details(n.id, &plugins::details(&path, &n.url)?)?;
-                }
-                let list = plugins::chapters(&path, &n.url)?;
-                s.db.sync_chapters(n.id, &list)
-            })();
-            res.checked += 1;
-            match outcome {
-                Ok(c) => res.new_chapters += c,
-                Err(e) => res.errors.push(format!("{}: {e:#}", n.title)),
-            }
-        }
-        Ok(res)
-    })
-    .await
+    blocking(&state, |s| update_library(s, |_, _, _| {})).await
 }
 
 // ---- downloads ---------------------------------------------------------------------------

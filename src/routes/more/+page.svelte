@@ -1,5 +1,6 @@
 <script lang="ts">
   import { getVersion } from "@tauri-apps/api/app";
+  import { api } from "$lib/api";
   import { iosUpdate } from "$lib/iosUpdate.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import ThemePicker from "$lib/components/ThemePicker.svelte";
@@ -50,6 +51,12 @@
   }
 
   // Report a problem / suggest an idea: an in-app form (FeedbackDialog) that sends via GitHub.
+  const UPDATE_INTERVALS: [number, string][] = [[0, "Off"], [6, "Every 6 hours"], [12, "Every 12 hours"], [24, "Daily"], [48, "Every 2 days"], [168, "Weekly"]];
+  async function setUpdateHours(hours: number) {
+    settings.set("libraryUpdateHours", hours);
+    await api.scheduleLibraryUpdates(hours).catch((e) => toast(`Couldn't change automatic updates: ${e}`));
+  }
+
   let feedbackOpen = $state(false);
   let feedbackKind = $state<"bug" | "idea">("bug");
   let env = $state("");
@@ -221,6 +228,15 @@
       {#if shows("data")}
       <section>
         <h2 class="label-large">Library</h2>
+        {#if isAndroid}
+        <label class="row link">
+          <Icon name="refresh" />
+          <span class="two-line"><span>Automatic updates</span><span class="body-small muted">Checks your library for new chapters, also while the app is closed</span></span>
+          <select class="interval" value={String(settings.values.libraryUpdateHours)} onchange={(e) => setUpdateHours(Number((e.target as HTMLSelectElement).value))}>
+            {#each UPDATE_INTERVALS as [h, label] (h)}<option value={String(h)}>{label}</option>{/each}
+          </select>
+        </label>
+        {/if}
         <a class="row link" href="/more/categories"><Icon name="label" /><span>Edit categories</span></a>
         <a class="row link" href="/more/downloads">
           <Icon name="download" /><span>Download queue</span>
@@ -385,6 +401,7 @@
   section { margin-bottom: 24px; }
   h2 { color: var(--primary); margin: 16px 0 8px; }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 52px; }
+  .interval { margin-left: auto; height: 36px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--outline); background: var(--surface); color: var(--on-surface); font: inherit; font-size: 14px; }
   .link { justify-content: flex-start; padding: 0 8px; border-radius: var(--radius-m); }
   .btn-row { width: 100%; border: none; background: none; text-align: left; }
   .link:hover { background: color-mix(in srgb, var(--on-surface) 6%, transparent); }

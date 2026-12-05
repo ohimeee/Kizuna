@@ -1,11 +1,16 @@
 package app.kizuna.beta
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
+import androidx.core.app.ActivityCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -33,7 +38,37 @@ class MainActivity : TauriActivity() {
     KizunaNative.init(this) // before the Rust core makes any request
     super.onCreate(savedInstanceState)
     alive = true
+    pendingRoute = routeOf(intent)
     if (BuildConfig.DEBUG) DebugHooks.run(this, intent)
+  }
+
+  // A notification (LibraryWorker's "new chapters") opens a screen: right away if the page is up,
+  // else once it is (waitForPage).
+  private var pendingRoute: String? = null
+
+  private fun routeOf(intent: Intent?): String? =
+    intent?.getStringExtra(LibraryWorker.EXTRA_ROUTE)?.takeIf { it.matches(Regex("^/[a-z/-]*$")) }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    pendingRoute = routeOf(intent)
+    if (pageDrawn) openPendingRoute()
+  }
+
+  private fun openPendingRoute() {
+    val route = pendingRoute ?: return
+    pendingRoute = null
+    webView?.evaluateJavascript("window.__kizunaNavigate && window.__kizunaNavigate('$route')", null)
+  }
+
+  /** Android 13+: ask once for notifications (library updates), after the splash is gone. */
+  private fun askForNotifications() {
+    if (Build.VERSION.SDK_INT < 33) return
+    if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+    val prefs = getSharedPreferences("kizuna", MODE_PRIVATE)
+    if (prefs.getBoolean("asked_notifications", false)) return
+    prefs.edit().putBoolean("asked_notifications", true).apply()
+    ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
   }
 
   override fun onWebViewCreate(webView: WebView) {
@@ -68,7 +103,11 @@ class MainActivity : TauriActivity() {
       if (found == "true") {
         applySafeArea()
         webView.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
-          override fun onComplete(requestId: Long) { pageDrawn = true }
+          override fun onComplete(requestId: Long) {
+            pageDrawn = true
+            openPendingRoute()
+            main.postDelayed({ askForNotifications() }, 800)
+          }
         })
       } else {
         main.postDelayed({ waitForPage(webView) }, 32)

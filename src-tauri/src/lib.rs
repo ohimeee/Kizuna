@@ -93,47 +93,16 @@ pub fn run() {
             breadcrumb("setup: browser ready");
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
-            let db = db::Db::open(&data_dir.join("kizuna.db"))?;
+            // Phones: the Caches folder, which isn't backed up to iCloud and which the system
+            // may clear when storage runs low (covers are fetched again as needed).
+            #[cfg(mobile)]
+            let image_cache = app.path().app_cache_dir().map(|d| d.join("image-cache")).unwrap_or_else(|_| data_dir.join("image-cache"));
+            #[cfg(desktop)]
+            let image_cache = data_dir.join("image-cache");
+            // Android: manga requests go to the extensions running inside the app over JNI
+            // (android_bg, set up by KizunaNative.init), so background work can use them too.
+            let state = Arc::new(AppState::open(&data_dir, image_cache)?);
             breadcrumb(&format!("setup: database open in {}", data_dir.display()));
-            let plugins = plugins::PluginStore::new(data_dir.join("sources"))?;
-            // The download folder the user picked (More -> Library), else the default.
-            let default_downloads = data_dir.join("downloads");
-            let chosen = db
-                .settings()?
-                .get(commands::DOWNLOAD_DIR_SETTING)
-                .and_then(|v| v.as_str())
-                .filter(|p| !p.is_empty())
-                .map(std::path::PathBuf::from);
-            let downloads = chosen
-                .and_then(|p| downloads::Downloads::new(p).ok())
-                .map(Ok)
-                .unwrap_or_else(|| downloads::Downloads::new(default_downloads.clone()))?;
-            // Downloads from before readable names: <novel id>/<chapter id> -> <title>/<chapter>.
-            downloads.migrate_numeric(&db);
-            let engine_dir = data_dir.join("manga-engine");
-            let manga = manga::ExtHost::new(manga::EnginePaths::resolve(&engine_dir, data_dir.join("manga")));
-            // Android: extensions run inside the app (plugins/kizuna-mihon), not in a JVM process.
-            #[cfg(target_os = "android")]
-            {
-                let handle = app.handle().clone();
-                manga::host::set_android_backend(Box::new(move |method, params| {
-                    handle.state::<tauri_plugin_kizuna_mihon::Mihon<tauri::Wry>>().call(method, params)
-                }));
-            }
-            let state = Arc::new(AppState {
-                db,
-                plugins,
-                downloads,
-                manga,
-                manga_tmp: data_dir.join("manga-tmp"),
-                default_downloads,
-                // Phones: the Caches folder, which isn't backed up to iCloud and which the system
-                // may clear when storage runs low (covers are fetched again as needed).
-                #[cfg(mobile)]
-                image_cache: app.path().app_cache_dir().map(|d| d.join("image-cache")).unwrap_or_else(|_| data_dir.join("image-cache")),
-                #[cfg(desktop)]
-                image_cache: data_dir.join("image-cache"),
-            });
             app.manage(state.clone());
             breadcrumb("setup: state ready");
             // iOS: downloaded chapters stay out of iCloud backups (they can be fetched again).
@@ -193,6 +162,7 @@ pub fn run() {
             commands::chapters_set_bookmark,
             commands::library_list,
             commands::library_update,
+            commands::library_schedule_updates,
             commands::categories_list,
             commands::category_create,
             commands::category_rename,

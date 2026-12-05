@@ -8,6 +8,9 @@ object KizunaNative {
 
   @JvmStatic private external fun initTls(context: Context)
 
+  /** Connects the Rust manga code to the Mihon extensions (MihonBridge) and the update scheduler. */
+  @JvmStatic private external fun initBridge()
+
   /** Debug check (DebugHooks): a request through the Rust browser path (src/browser.rs). Blocks; not on the main thread. */
   @JvmStatic external fun browserFetch(url: String): String
 
@@ -18,6 +21,9 @@ object KizunaNative {
       if (ready) return
       System.loadLibrary("kizuna_desktop_lib")
       initTls(context.applicationContext)
+      app.kizuna.mihon.MihonBridge.init(context)
+      LibraryWorker.appContext = context.applicationContext
+      initBridge()
       ready = true
     }
   }
