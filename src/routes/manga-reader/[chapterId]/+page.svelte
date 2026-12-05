@@ -285,7 +285,6 @@
     kind: "pending" | "swipe" | "pan" | "pull" | "none";
     x0: number; y0: number; t0: number; lastX: number; lastT: number; vx: number; pan0: { x: number; y: number };
     atTop: boolean; atBottom: boolean; // webtoon: where the strip was when the finger went down
-    axis?: "x" | "y"; // webtoon pull: left at the bottom, or up/down
   };
   type Pinch = { kind: "pinch"; d0: number; s0: number; mid0: { x: number; y: number }; center: { x: number; y: number }; v0: { s: number; x: number; y: number }; r: number };
   let g: Drag | Pinch | { kind: "done" } | null = null;
@@ -402,20 +401,17 @@
     g.lastT = now;
     if (g.kind === "pending") {
       if (!paged) {
-        // webtoon: a drag up past the bottom (or down past the top) of the strip, or left at the
-        // bottom, is a chapter pull; it must be claimed on the first moves, before WebKit starts
-        // its own (uncancelable) scroll. Left only while not zoomed: zoomed, it pans the strip.
+        // webtoon: a vertical drag past the bottom (or top) of the strip is a chapter pull; it must
+        // be claimed on the first moves, before WebKit starts its own (uncancelable) scroll
         const vertical = Math.abs(dy) >= Math.abs(dx);
-        const pullY = vertical && ((g.atBottom && dy < 0) || (g.atTop && dy > 0));
-        const pullX = !vertical && g.atBottom && dx < 0 && wz <= 1.01;
-        if (!pullY && !pullX) {
+        const pulling = vertical && ((g.atBottom && dy < 0) || (g.atTop && dy > 0));
+        if (!pulling) {
           if (Math.hypot(dx, dy) >= 10) g = null; // native scrolling
           return;
         }
         e.preventDefault();
         if (Math.hypot(dx, dy) < 10) return;
         g.kind = "pull";
-        g.axis = pullX ? "x" : "y";
         if (stripEl) stripEl.style.transition = "none";
       } else {
         if (Math.hypot(dx, dy) < 10) return;
@@ -425,18 +421,7 @@
     }
     e.preventDefault();
     if (g.kind === "pull") {
-      // webtoon: the strip follows the finger; up or left at the bottom = next chapter
-      if (g.axis === "x") {
-        if (dx < 0) {
-          setPull(1, "right", -dx);
-          if (stripEl) stripEl.style.transform = `translateX(${-pull!.px}px)`;
-          return;
-        }
-        pull = null;
-        pullArmed = false;
-        if (stripEl) stripEl.style.transform = "";
-        return;
-      }
+      // webtoon: the strip follows the finger; dy < 0 = up at the bottom = next chapter
       const dir = dy < 0 ? 1 : -1;
       if ((dir > 0 && g.atBottom) || (dir < 0 && g.atTop)) {
         setPull(dir, dir > 0 ? "bottom" : "top", Math.abs(dy));
