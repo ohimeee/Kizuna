@@ -24,6 +24,15 @@
     "iconUrl": "https://www.google.com/s2/favicons?sz=64&domain=mangakatana.com"
   },
   {
+    "id": "comizy",
+    "name": "Comizy",
+    "lang": "en",
+    "version": "1.0.0",
+    "fileUrl": "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/comizy.js",
+    "iconUrl": "https://comizy.io/static/sites/comizy/icons/android-chrome-192x192.png",
+    "nsfw": true
+  },
+  {
     "id": "mangaread",
     "name": "MangaRead",
     "lang": "en",
