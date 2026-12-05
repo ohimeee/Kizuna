@@ -310,4 +310,17 @@ html {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+  /* ...except loading indicators: frozen, they look like a hung app (iPhone report: "loading is
+     stuck, not moving"). iOS's own spinners keep turning under Reduce Motion too. */
+  .spinner,
+  .mini-spin,
+  .spin,
+  .arc.indeterminate {
+    animation-duration: 0.9s !important;
+    animation-iteration-count: infinite !important;
+  }
+  .ring.dashed {
+    animation-duration: 4s !important;
+    animation-iteration-count: infinite !important;
+  }
 }
