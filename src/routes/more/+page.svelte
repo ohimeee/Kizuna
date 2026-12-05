@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getVersion } from "@tauri-apps/api/app";
-  import { api } from "$lib/api";
+  import { api, type Category } from "$lib/api";
   import { iosUpdate } from "$lib/iosUpdate.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import ThemePicker from "$lib/components/ThemePicker.svelte";
@@ -51,6 +51,11 @@
   }
 
   // Report a problem / suggest an idea: an in-app form (FeedbackDialog) that sends via GitHub.
+  let categories = $state<Category[]>([]);
+  $effect(() => {
+    if (settings.values.autoDownloadNew) untrack(() => api.categoriesList().then((c) => (categories = c)).catch(() => {}));
+  });
+
   const UPDATE_INTERVALS: [number, string][] = [[0, "Off"], [6, "Every 6 hours"], [12, "Every 12 hours"], [24, "Daily"], [48, "Every 2 days"], [168, "Weekly"]];
   async function setUpdateHours(hours: number) {
     settings.set("libraryUpdateHours", hours);
@@ -237,6 +242,24 @@
           </select>
         </label>
         {/if}
+        <label class="row link toggle">
+          <Icon name="download" />
+          <span class="two-line"><span>Download new chapters</span><span class="body-small muted">When an update finds new chapters, download them{isAndroid ? ", also while the app is closed" : ""}</span></span>
+          <input type="checkbox" checked={settings.values.autoDownloadNew} onchange={(e) => settings.set("autoDownloadNew", (e.target as HTMLInputElement).checked)} />
+        </label>
+        {#if settings.values.autoDownloadNew && categories.length}
+          <div class="auto-cats">
+            <span class="body-small muted">{settings.values.autoDownloadCategories.length ? "Only these categories:" : "All categories (or pick some):"}</span>
+            <div class="chips">
+              {#each categories as c (c.id)}
+                {@const on = settings.values.autoDownloadCategories.includes(c.id)}
+                <button class="chip" class:on onclick={() => settings.set("autoDownloadCategories", on ? settings.values.autoDownloadCategories.filter((x) => x !== c.id) : [...settings.values.autoDownloadCategories, c.id])}>
+                  {#if on}<Icon name="check" size={16} />{/if}{c.name}
+                </button>
+              {/each}
+            </div>
+          </div>
+        {/if}
         <a class="row link" href="/more/categories"><Icon name="label" /><span>Edit categories</span></a>
         <a class="row link" href="/more/downloads">
           <Icon name="download" /><span>Download queue</span>
@@ -401,6 +424,10 @@
   section { margin-bottom: 24px; }
   h2 { color: var(--primary); margin: 16px 0 8px; }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 52px; }
+  .auto-cats { display: flex; flex-direction: column; gap: 8px; padding: 0 0 12px 40px; }
+  .auto-cats .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .auto-cats .chip { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--outline); background: none; color: var(--on-surface-variant); font: inherit; font-size: 14px; font-weight: 500; }
+  .auto-cats .chip.on { background: var(--secondary-container); border-color: transparent; color: var(--on-secondary-container); }
   .interval { margin-left: auto; height: 36px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--outline); background: var(--surface); color: var(--on-surface); font: inherit; font-size: 14px; }
   .link { justify-content: flex-start; padding: 0 8px; border-radius: var(--radius-m); }
   .btn-row { width: 100%; border: none; background: none; text-align: left; }

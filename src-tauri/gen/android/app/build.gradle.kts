@@ -79,8 +79,6 @@ dependencies {
     implementation("androidx.core:core-splashscreen:1.0.1")
     // Must match the rustls-platform-verifier-android version in src-tauri/Cargo.lock.
     implementation("org.rustls:rustls-platform-verifier:0.2.0")
-    // Background library updates (LibraryWorker).
-    implementation("androidx.work:work-runtime-ktx:2.10.5")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.4")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.0")

@@ -27,6 +27,10 @@ export const defaults = {
   libraryKind: "all" as "all" | "novel" | "manga",
   /** Android: check the library for new chapters in the background every N hours (0 = off). */
   libraryUpdateHours: 24,
+  /** Download new chapters found by a library update (Android: also in the background). */
+  autoDownloadNew: false,
+  /** Only titles in these categories (empty = all). */
+  autoDownloadCategories: [] as number[],
 
   // Manga
   mangaRepos: [] as string[],

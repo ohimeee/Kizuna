@@ -22,7 +22,7 @@ object KizunaNative {
       System.loadLibrary("kizuna_desktop_lib")
       initTls(context.applicationContext)
       app.kizuna.mihon.MihonBridge.init(context)
-      LibraryWorker.appContext = context.applicationContext
+      LibraryUpdateJob.appContext = context.applicationContext
       initBridge()
       ready = true
     }

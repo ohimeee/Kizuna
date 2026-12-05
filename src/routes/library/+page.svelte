@@ -27,7 +27,7 @@
     try {
       const r = await api.libraryUpdate();
       await load();
-      toast(r.newChapters ? `${r.newChapters} new chapter${r.newChapters === 1 ? "" : "s"}` : "No new chapters");
+      toast(r.newChapters ? `${r.newChapters} new chapter${r.newChapters === 1 ? "" : "s"}${r.downloads ? `, ${r.downloads} downloading` : ""}` : "No new chapters");
       if (r.errors.length) toast(`${r.errors.length} failed: ${r.errors[0]}`, undefined, 8000);
     } catch (e) {
       toast(errorText(e));

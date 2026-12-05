@@ -101,7 +101,7 @@ export interface UpdateItem { chapter: Chapter; novelTitle: string; novelCover: 
 /** Reader route for a chapter of either kind. */
 export const readerHref = (kind: string | undefined, chapterId: number) =>
   kind === "manga" ? `/manga-reader/${chapterId}` : `/reader/${chapterId}`;
-export interface LibraryUpdateResult { newChapters: number; checked: number; errors: string[] }
+export interface LibraryUpdateResult { newChapters: number; checked: number; errors: string[]; downloads: number }
 export interface BackupImportResult {
   novels: number;
   manga: number;

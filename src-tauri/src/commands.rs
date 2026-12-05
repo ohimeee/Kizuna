@@ -382,6 +382,12 @@ pub struct LibraryUpdateResult {
     pub errors: Vec<String>,
     /// Titles that got new chapters, for the update notification.
     pub updated: Vec<UpdatedTitle>,
+    /// New chapters downloaded (Android background update) or queued (in the app) because of
+    /// "Download new chapters".
+    pub downloads: usize,
+    /// When the update started (ms): chapters first seen since then are the new ones.
+    #[serde(skip)]
+    pub started: i64,
 }
 
 #[derive(Serialize)]
@@ -390,16 +396,45 @@ pub struct UpdatedTitle {
     pub id: i64,
     pub title: String,
     pub new_chapters: usize,
+    #[serde(skip)]
+    pub category_ids: Vec<i64>,
+}
+
+/// The new chapters that "Download new chapters" (settings `autoDownloadNew`, limited to
+/// `autoDownloadCategories` when that isn't empty) asks for after an update.
+pub fn auto_download_items(s: &AppState, res: &LibraryUpdateResult) -> anyhow::Result<Vec<QueueItem>> {
+    let settings = s.db.settings()?;
+    if settings.get("autoDownloadNew").and_then(|v| v.as_bool()) != Some(true) {
+        return Ok(vec![]);
+    }
+    let categories: Vec<i64> = settings
+        .get("autoDownloadCategories")
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_i64()).collect())
+        .unwrap_or_default();
+    let mut items = vec![];
+    for t in &res.updated {
+        if !categories.is_empty() && !t.category_ids.iter().any(|c| categories.contains(c)) {
+            continue;
+        }
+        for (chapter_id, name) in s.db.new_chapters_since(t.id, res.started)? {
+            if !s.downloads.is_downloaded(&s.db, chapter_id) {
+                items.push(QueueItem { chapter_id, novel_id: t.id, chapter_name: name, novel_title: t.title.clone() });
+            }
+        }
+    }
+    Ok(items)
 }
 
 /// Checks every library title for new chapters. `progress(done, total, title)` is called before
 /// each title. Shared by the in-app update and Android's background update.
 pub fn update_library(s: &AppState, mut progress: impl FnMut(usize, usize, &str)) -> anyhow::Result<LibraryUpdateResult> {
-    let mut res = LibraryUpdateResult { new_chapters: 0, checked: 0, errors: vec![], updated: vec![] };
+    let mut res = LibraryUpdateResult { new_chapters: 0, checked: 0, errors: vec![], updated: vec![], downloads: 0, started: db::now_ms() };
     let library = s.db.library()?;
     let total = library.len();
     for (i, item) in library.into_iter().enumerate() {
         let n = item.novel;
+        let category_ids = item.category_ids;
         progress(i, total, &n.title);
         // Never refreshed here (e.g. imported from a phone backup): also fetch details once,
         // since a backup's cover URL may be long gone from the site (HTTP 410).
@@ -420,7 +455,7 @@ pub fn update_library(s: &AppState, mut progress: impl FnMut(usize, usize, &str)
             Ok(0) => {}
             Ok(c) => {
                 res.new_chapters += c;
-                res.updated.push(UpdatedTitle { id: n.id, title: n.title.clone(), new_chapters: c });
+                res.updated.push(UpdatedTitle { id: n.id, title: n.title.clone(), new_chapters: c, category_ids });
             }
             Err(e) => res.errors.push(format!("{}: {e:#}", n.title)),
         }
@@ -439,8 +474,17 @@ pub fn library_schedule_updates(hours: u32) -> CmdResult<()> {
 }
 
 #[tauri::command]
-pub async fn library_update(state: Shared<'_>) -> CmdResult<LibraryUpdateResult> {
-    blocking(&state, |s| update_library(s, |_, _, _| {})).await
+pub async fn library_update(state: Shared<'_>, app: tauri::AppHandle) -> CmdResult<LibraryUpdateResult> {
+    blocking(&state, move |s| {
+        let mut res = update_library(s, |_, _, _| {})?;
+        let items = auto_download_items(s, &res)?;
+        res.downloads = items.len();
+        if !items.is_empty() {
+            s.downloads.enqueue(&s.db, items, &app);
+        }
+        Ok(res)
+    })
+    .await
 }
 
 // ---- downloads ---------------------------------------------------------------------------

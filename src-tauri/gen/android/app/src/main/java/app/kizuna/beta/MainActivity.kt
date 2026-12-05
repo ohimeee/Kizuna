@@ -42,16 +42,17 @@ class MainActivity : TauriActivity() {
     if (BuildConfig.DEBUG) DebugHooks.run(this, intent)
   }
 
-  // A notification (LibraryWorker's "new chapters") opens a screen: right away if the page is up,
+  // A notification (LibraryUpdateJob's "new chapters") opens a screen: right away if the page is up,
   // else once it is (waitForPage).
   private var pendingRoute: String? = null
 
   private fun routeOf(intent: Intent?): String? =
-    intent?.getStringExtra(LibraryWorker.EXTRA_ROUTE)?.takeIf { it.matches(Regex("^/[a-z/-]*$")) }
+    intent?.getStringExtra(LibraryUpdateJob.EXTRA_ROUTE)?.takeIf { it.matches(Regex("^/[a-z/-]*$")) }
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     pendingRoute = routeOf(intent)
+    if (BuildConfig.DEBUG) DebugHooks.run(this, intent)
     if (pageDrawn) openPendingRoute()
   }
 

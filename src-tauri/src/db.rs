@@ -488,6 +488,17 @@ impl Db {
         Ok(new_count)
     }
 
+    /// Chapters of a title first seen at or after `since` (ms), oldest first, skipping locked
+    /// (paid) ones: what "Download new chapters" fetches after a library update.
+    pub fn new_chapters_since(&self, novel_id: i64, since: i64) -> Result<Vec<(i64, String)>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare_cached(
+            "SELECT id, name FROM chapters WHERE novel_id = ?1 AND date_fetch >= ?2 AND locked = 0 ORDER BY source_order DESC",
+        )?;
+        let rows = stmt.query_map(params![novel_id, since], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn set_read(&self, ids: &[i64], read: bool) -> Result<()> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;

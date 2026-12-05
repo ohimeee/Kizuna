@@ -33,7 +33,7 @@ fn init_bridge(env: &mut JNIEnv) -> anyhow::Result<()> {
     let _ = JVM.set(env.get_java_vm()?);
     let bridge = env.find_class("app/kizuna/mihon/MihonBridge")?;
     let _ = BRIDGE.set(env.new_global_ref(bridge)?);
-    let scheduler = env.find_class("app/kizuna/beta/LibraryWorker")?;
+    let scheduler = env.find_class("app/kizuna/beta/LibraryUpdateJob")?;
     let _ = SCHEDULER.set(env.new_global_ref(scheduler)?);
     crate::manga::host::set_android_backend(Box::new(bridge_call));
     Ok(())
@@ -84,11 +84,11 @@ pub fn schedule_updates(hours: u32) -> anyhow::Result<()> {
 
 // ---- background library update ----------------------------------------------------------
 
-/// LibraryWorker.nativeUpdate: checks the library for new chapters with the same code as the
+/// LibraryUpdateJob.Updater.nativeUpdate: checks the library for new chapters with the same code as the
 /// in-app update. Calls `worker.onProgress(done, total, title)` as it goes; returns the result as
 /// JSON (`LibraryUpdateResult`), or `{"error": ...}`.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_app_kizuna_beta_LibraryWorker_nativeUpdate<'l>(
+pub extern "system" fn Java_app_kizuna_beta_LibraryUpdateJob_00024Updater_nativeUpdate<'l>(
     mut env: JNIEnv<'l>,
     worker: JObject<'l>,
     data_dir: JString<'l>,
@@ -99,24 +99,44 @@ pub extern "system" fn Java_app_kizuna_beta_LibraryWorker_nativeUpdate<'l>(
     let t = Instant::now();
     let out = (|| -> anyhow::Result<String> {
         let state = crate::commands::AppState::open(Path::new(&data_dir), Path::new(&cache_dir).join("image-cache"))?;
-        let res = crate::commands::update_library(&state, |done, total, title| {
+        // `phase`: 0 = checking titles, 1 = downloading new chapters.
+        let mut report = |phase: i32, done: usize, total: usize, text: &str| {
             let r = (|| -> jni::errors::Result<()> {
-                let title = env.new_string(title)?;
-                env.call_method(&worker, "onProgress", "(IILjava/lang/String;)V", &[(done as i32).into(), (total as i32).into(), (&title).into()])?;
-                env.delete_local_ref(title)
+                let text = env.new_string(text)?;
+                env.call_method(
+                    &worker,
+                    "onProgress",
+                    "(IIILjava/lang/String;)V",
+                    &[phase.into(), (done as i32).into(), (total as i32).into(), (&text).into()],
+                )?;
+                env.delete_local_ref(text)
             })();
             if r.is_err() {
                 let _ = env.exception_clear();
             }
-        })?;
+        };
+        let mut res = crate::commands::update_library(&state, |done, total, title| report(0, done, total, title))?;
         eprintln!("background update: {} checked, {} new, {} errors in {} ms", res.checked, res.new_chapters, res.errors.len(), t.elapsed().as_millis());
+        // "Download new chapters": right here, since the app's download queue may not be running.
+        let items = crate::commands::auto_download_items(&state, &res)?;
+        for (i, item) in items.iter().enumerate() {
+            report(1, i, items.len(), &format!("{} · {}", item.chapter_name, item.novel_title));
+            match crate::downloads::fetch_and_save(&state, item, &|_, _| {}) {
+                Ok(()) => res.downloads += 1,
+                Err(e) => res.errors.push(format!("{} {}: {e:#}", item.novel_title, item.chapter_name)),
+            }
+        }
+        if !items.is_empty() {
+            report(1, items.len(), items.len(), "");
+            eprintln!("background update: downloaded {}/{} new chapters", res.downloads, items.len());
+        }
         Ok(serde_json::to_string(&res)?)
     })()
     .unwrap_or_else(|e| serde_json::json!({ "error": format!("{e:#}") }).to_string());
     env.new_string(out).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
 }
 
-/// Called once per process (MainActivity and LibraryWorker) before any Rust networking: without it
+/// Called once per process (MainActivity and LibraryUpdateJob) before any Rust networking: without it
 /// every HTTPS request from reqwest fails on Android ("couldn't connect").
 #[jni22::jni_mangle("app.kizuna.beta.KizunaNative")]
 pub fn init_tls<'caller>(
