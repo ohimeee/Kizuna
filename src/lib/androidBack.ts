@@ -1,0 +1,22 @@
+// Android's back button / back gesture. Without a handler the WebView went back through its own
+// history or closed the app outright, even with a dialog open. Order here: close the open dialog,
+// else go back a page, else from another tab go to Library, else leave the app.
+import { onBackButtonPress, exit } from "@tauri-apps/api/app";
+import { goto } from "$app/navigation";
+
+const TAB_ROOTS = ["/", "/library", "/updates", "/history", "/browse", "/more"];
+
+export function handleAndroidBack() {
+  if (!/Android/.test(navigator.userAgent)) return;
+  onBackButtonPress(() => {
+    // Dialogs (Dialog.svelte and friends) close on Escape, as on desktop.
+    if (document.querySelector('[role="dialog"][aria-modal="true"]')) {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      return;
+    }
+    const path = location.pathname;
+    if (!TAB_ROOTS.includes(path)) history.back();
+    else if (path !== "/library" && path !== "/") goto("/library");
+    else void exit(0);
+  }).catch((e) => console.warn("back button handler", e));
+}

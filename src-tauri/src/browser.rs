@@ -187,11 +187,11 @@ fn existing_page(app: &AppHandle) -> Option<Page> {
     app.get_webview_window(LABEL)
 }
 
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 #[derive(Clone)]
 struct Page(AppHandle);
 
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 impl Page {
     fn plugin(&self) -> tauri::State<'_, tauri_plugin_kizuna_browser::Browser<tauri::Wry>> {
         use tauri::Manager;
@@ -199,13 +199,13 @@ impl Page {
     }
 }
 
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 impl PageOps for Page {
     fn go(&self, url: &str) -> Result<()> {
         self.plugin().navigate(url).map_err(|e| anyhow!(e))
     }
     fn run(&self, js: &str) -> Result<serde_json::Value> {
-        // WKWebView hands back plain values; stringify in the page so this matches WebView2's
+        // WKWebView / Android WebView hand back plain values; stringify in the page so this matches WebView2's
         // JSON results. `eval` (not `(js)`) because some scripts are statement lists
         // ("window.__kzOld = true; true"), like WebView2's ExecuteScript accepts.
         let wrapped = format!("JSON.stringify(eval({}))", serde_json::to_string(js)?);
@@ -226,36 +226,9 @@ impl PageOps for Page {
     }
 }
 
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 fn existing_page(app: &AppHandle) -> Option<Page> {
     Some(Page(app.clone()))
-}
-
-#[cfg(target_os = "android")]
-#[derive(Clone)]
-struct Page;
-
-#[cfg(target_os = "android")]
-impl PageOps for Page {
-    fn go(&self, _url: &str) -> Result<()> {
-        bail!("browser fetching is not available on Android")
-    }
-    fn run(&self, _js: &str) -> Result<serde_json::Value> {
-        bail!("browser fetching is not available on Android")
-    }
-    fn reveal(&self) {}
-    fn conceal(&self) {}
-    fn closed(&self) -> bool {
-        true
-    }
-    fn cookie_value(&self, _url: &str, _name: &str) -> Option<String> {
-        None
-    }
-}
-
-#[cfg(target_os = "android")]
-fn existing_page(_app: &AppHandle) -> Option<Page> {
-    None
 }
 
 /// Makes a request through the browser window and returns the response body.

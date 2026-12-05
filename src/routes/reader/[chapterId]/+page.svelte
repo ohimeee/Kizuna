@@ -420,7 +420,7 @@
     {:else}
       <article
         style:max-width="{s.columnWidth + s.contentPadding * 2}px"
-        style:padding="calc({CHAPTER_TOP_PADDING}px + env(safe-area-inset-top)) {s.contentPadding}px calc({s.showBatteryAndTime ? 48 : 24}px + env(safe-area-inset-bottom))"
+        style:padding="calc({CHAPTER_TOP_PADDING}px + var(--safe-top)) {s.contentPadding}px calc({s.showBatteryAndTime ? 48 : 24}px + var(--safe-bottom))"
         style:font-size="{s.fontSize}px"
         style:line-height={s.lineSpacing}
         style:text-align={s.textAlign}
@@ -578,7 +578,7 @@
   .err .face { font-size: 40px; }
   .pull-hint {
     position: sticky;
-    top: calc(12px + env(safe-area-inset-top));
+    top: calc(12px + var(--safe-top));
     z-index: 5;
     width: max-content;
     margin: 0 auto -32px;
@@ -597,7 +597,7 @@
     z-index: 10;
     display: flex;
     justify-content: space-between;
-    padding: 6px 24px calc(8px + env(safe-area-inset-bottom));
+    padding: 6px 24px calc(8px + var(--safe-bottom));
     background: var(--page-bg); /* solid page color, never the translucent chrome */
     color: var(--page-fg);
     font-family: var(--reader-font);
@@ -626,8 +626,8 @@
     align-items: center;
     gap: 4px;
     /* the bar's background runs up behind the status bar; its content sits below it */
-    height: calc(64px + env(safe-area-inset-top));
-    padding: env(safe-area-inset-top) 8px 0;
+    height: calc(64px + var(--safe-top));
+    padding: var(--safe-top) 8px 0;
     box-sizing: border-box;
     animation: from-top 200ms var(--ease);
   }
@@ -640,8 +640,8 @@
     display: flex;
     justify-content: space-evenly;
     /* content height 64px, plus the home indicator on iPhones */
-    height: calc(64px + env(safe-area-inset-bottom));
-    padding-bottom: env(safe-area-inset-bottom);
+    height: calc(64px + var(--safe-bottom));
+    padding-bottom: var(--safe-bottom);
     box-sizing: border-box;
     align-items: center;
     animation: from-bottom 200ms var(--ease);
@@ -650,7 +650,7 @@
      little of it as possible. */
   .chrome.seek {
     top: 50%;
-    right: max(4px, env(safe-area-inset-right));
+    right: max(4px, var(--safe-right));
     transform: translateY(-50%);
     width: 30px;
     height: 60vh; /* ~60% of the height, not full length */
@@ -696,7 +696,7 @@
   .vslider:focus-visible .thumb { outline: 2px solid var(--primary); outline-offset: 2px; }
   .paused {
     position: absolute;
-    top: calc(16px + env(safe-area-inset-top));
+    top: calc(16px + var(--safe-top));
     left: 50%;
     transform: translateX(-50%);
     z-index: 15;

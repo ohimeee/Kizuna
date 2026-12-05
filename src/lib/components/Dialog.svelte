@@ -41,7 +41,7 @@
   .dialog {
     max-width: calc(100vw - 48px);
     max-height: calc(100vh - 48px);
-    max-height: calc(100dvh - 48px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    max-height: calc(100dvh - 48px - var(--safe-top) - var(--safe-bottom));
     display: flex;
     flex-direction: column;
     padding: 24px;
@@ -76,8 +76,8 @@
     .dialog {
       width: auto !important;
       max-width: none;
-      max-height: calc(100dvh - 48px - env(safe-area-inset-top));
-      padding: 12px 24px calc(24px + env(safe-area-inset-bottom));
+      max-height: calc(100dvh - 48px - var(--safe-top));
+      padding: 12px 24px calc(24px + var(--safe-bottom));
       border-radius: var(--radius-xl) var(--radius-xl) 0 0;
       animation: sheet 260ms var(--ease);
     }

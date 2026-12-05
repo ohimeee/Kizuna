@@ -1,3 +1,5 @@
+#[cfg(target_os = "android")]
+mod android_bg;
 pub mod backup;
 pub mod browser;
 pub mod commands;
@@ -80,7 +82,7 @@ pub fn run() {
         );
     #[cfg(mobile)]
     let builder = builder.plugin(tauri_plugin_haptics::init());
-    #[cfg(target_os = "ios")]
+    #[cfg(mobile)]
     let builder = builder.plugin(tauri_plugin_kizuna_browser::init());
     builder
         .setup(|app| {

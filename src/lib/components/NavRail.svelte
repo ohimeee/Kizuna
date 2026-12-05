@@ -74,7 +74,7 @@
       justify-content: space-around;
       gap: 0;
       width: 100%;
-      padding: 12px 0 calc(12px + env(safe-area-inset-bottom));
+      padding: 12px 0 calc(12px + var(--safe-bottom));
     }
     .logo {
       display: none;

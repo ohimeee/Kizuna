@@ -15,7 +15,7 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { untrack } from "svelte";
   import { downloads } from "$lib/downloads.svelte";
-  import { isIOS } from "$lib/platform";
+  import { isIOS, isMobile } from "$lib/platform";
   import { webUrl } from "$lib/webUrl";
 
   const id = $derived(Number(page.params.id));
@@ -248,7 +248,7 @@
       {/if}
       <button class="icon-btn" title="Refresh" disabled={refreshing || !view} onclick={refresh}><Icon name="refresh" class={refreshing ? "spin" : ""} /></button>
       {#if view}
-        {#if isIOS}<button class="icon-btn" title="Share" onclick={share}><Icon name="ios_share" /></button>{/if}
+        {#if isMobile}<button class="icon-btn" title="Share" onclick={share}><Icon name={isIOS ? "ios_share" : "share"} /></button>{/if}
         <button class="icon-btn" title="Open in browser" onclick={() => view && openUrl(siteUrl)}><Icon name="open_in_new" /></button>
       {/if}
     {/if}

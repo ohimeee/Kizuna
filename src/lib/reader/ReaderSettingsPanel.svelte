@@ -189,7 +189,7 @@
   header {
     display: flex;
     align-items: center;
-    padding: calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) 8px 8px;
+    padding: calc(8px + var(--safe-top)) calc(8px + var(--safe-right)) 8px 8px;
     border-bottom: 1px solid var(--outline-variant);
   }
   .tabs { display: flex; flex: 1; }
@@ -206,7 +206,7 @@
   .body {
     flex: 1;
     overflow-y: auto;
-    padding: 8px calc(20px + env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) 20px;
+    padding: 8px calc(20px + var(--safe-right)) calc(20px + var(--safe-bottom)) 20px;
   }
   /* .row.wide-only: beats `.row { display: flex }`, which comes later in this sheet. */
   @media (max-width: 600px) {

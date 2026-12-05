@@ -57,12 +57,22 @@ tauri-plugin-process = "2.4.0"
 # Mobile-only plugins.
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
 tauri-plugin-haptics = "2"
+# The native web page for Cloudflare-protected sites (src/browser.rs): WKWebView on iOS, WebView on Android.
+tauri-plugin-kizuna-browser = { path = "plugins/kizuna-browser" }
 
 # rquickjs ships no prebuilt iOS bindings, so generate them there (needs libclang, which Xcode has).
 [target.'cfg(target_os = "ios")'.dependencies]
 rquickjs = { version = "0.14.0", features = ["loader", "bindgen"] }
-# The WKWebView page for Cloudflare-protected sites (src/browser.rs).
-tauri-plugin-kizuna-browser = { path = "plugins/kizuna-browser" }
+
+# Same on Android (bindgen needs libclang: set LIBCLANG_PATH, e.g. to pip's `libclang` package).
+[target.'cfg(target_os = "android")'.dependencies]
+rquickjs = { version = "0.14.0", features = ["loader", "bindgen"] }
+# Background worker entry point (src/android_bg.rs); same jni version Tauri already pulls in.
+jni = "0.21"
+# reqwest's rustls uses Android's certificate store through rustls-platform-verifier, which must be
+# given the app context first (src/android_bg.rs `initTls`); its API is on jni 0.22.
+jni22 = { package = "jni", version = "0.22" }
+rustls-platform-verifier = "0.7"
 
 # Real-browser fetching for Cloudflare-protected sites (src/browser.rs).
 [target.'cfg(windows)'.dependencies]

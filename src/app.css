@@ -1,6 +1,16 @@
 /* Global styles. Colors come from CSS variables set by lib/theme/apply.ts, one per Material 3
    role of the active Kizuna theme (same names as the Android color schemes, kebab-cased). */
 
+/* Safe areas (notch, status bar, home indicator / gesture bar). Use these, not env(), everywhere:
+   Android's WebView before 140 reports wrong insets, so MainActivity sets --safe-* itself from
+   the real window insets; iOS and desktop keep the browser's values (0 on desktop). */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+}
+
 @font-face {
   font-family: "Lora";
   src: url("/fonts/lora.ttf") format("truetype");

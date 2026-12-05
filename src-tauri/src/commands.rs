@@ -70,15 +70,9 @@ pub async fn sources_installed(state: Shared<'_>) -> CmdResult<Vec<InstalledSour
 pub async fn sources_index(state: Shared<'_>, url: Option<String>) -> CmdResult<Vec<IndexEntry>> {
     blocking(&state, move |_| match url {
         Some(u) => plugins::fetch_index(&u),
-        // The default listing: novel sources, then the JS manga sources (if that index is
-        // reachable; a missing manga index never hides the novel ones).
-        None => {
-            let mut all = plugins::fetch_index(plugins::DEFAULT_INDEX_URL)?;
-            if let Ok(manga) = plugins::fetch_index(plugins::MANGA_INDEX_URL) {
-                all.extend(manga.into_iter().map(|e| IndexEntry { kind: "manga".into(), ..e }));
-            }
-            Ok(all)
-        }
+        // The default listing: novel sources only. Manga on Android comes from Mihon
+        // extension repos (index.min.json), not the iOS JS manga sources.
+        None => plugins::fetch_index(plugins::DEFAULT_INDEX_URL),
     })
     .await
 }
@@ -495,24 +489,24 @@ pub fn log_breadcrumb(msg: String) {
 // and the plugin's Swift side finishes on the main queue, so waiting for it there deadlocks
 // the whole app (it froze on the launch screen when appearance_set was sync).
 
-/// iOS: hides/shows the system status bar (the reader's immersive mode). No-op elsewhere.
+/// Phones: hides/shows the system bars (the reader's immersive mode). No-op on desktop.
 #[tauri::command]
 pub async fn status_bar_set_hidden(app: tauri::AppHandle, hidden: bool) {
-    #[cfg(target_os = "ios")]
+    #[cfg(mobile)]
     {
         use tauri::Manager;
         if let Some(b) = app.try_state::<tauri_plugin_kizuna_browser::Browser<tauri::Wry>>() {
             let _ = b.set_status_bar_hidden(hidden);
         }
     }
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(not(mobile))]
     let _ = (app, hidden);
 }
 
-/// iOS: the system share sheet for a link. Errors elsewhere (the UI only offers it on iOS).
+/// Phones: the system share sheet for a link. Errors on desktop.
 #[tauri::command]
 pub async fn share_link(app: tauri::AppHandle, url: String, title: Option<String>) -> CmdResult<()> {
-    #[cfg(target_os = "ios")]
+    #[cfg(mobile)]
     {
         use tauri::Manager;
         let b = app
@@ -520,24 +514,25 @@ pub async fn share_link(app: tauri::AppHandle, url: String, title: Option<String
             .ok_or_else(|| "sharing isn't available".to_string())?;
         b.share(&url, title.as_deref())
     }
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(not(mobile))]
     {
         let _ = (app, url, title);
-        Err("sharing is only available on iOS".to_string())
+        Err("sharing is only available on phones".to_string())
     }
 }
 
-/// iOS: the app's Light/Dark choice for native UI ("light", "dark" or "system"). No-op elsewhere.
+/// Phones: the app's Light/Dark choice for native UI ("light", "dark" or "system"): status bar
+/// text/icons, sheets, pickers. No-op on desktop.
 #[tauri::command]
 pub async fn appearance_set(app: tauri::AppHandle, style: String) {
-    #[cfg(target_os = "ios")]
+    #[cfg(mobile)]
     {
         use tauri::Manager;
         if let Some(b) = app.try_state::<tauri_plugin_kizuna_browser::Browser<tauri::Wry>>() {
             let _ = b.set_appearance(&style);
         }
     }
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(not(mobile))]
     let _ = (app, style);
 }
 

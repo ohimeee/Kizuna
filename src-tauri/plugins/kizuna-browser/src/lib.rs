@@ -129,7 +129,7 @@ impl<R: Runtime> Browser<R> {
     }
 }
 
-/// Registers the plugin. On iOS it manages a [`Browser`]; elsewhere it does nothing.
+/// Registers the plugin. On iOS and Android it manages a [`Browser`]; on desktop it does nothing.
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("kizuna-browser")
         .setup(|app, api| {
@@ -138,7 +138,13 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
                 let handle = api.register_ios_plugin(init_plugin_kizuna_browser)?;
                 app.manage(Browser(handle));
             }
-            #[cfg(not(target_os = "ios"))]
+            // Android: everything but excludeFromBackup (iOS-only; Android backups are opt-in).
+            #[cfg(target_os = "android")]
+            {
+                let handle = api.register_android_plugin("app.kizuna.browser", "BrowserPlugin")?;
+                app.manage(Browser(handle));
+            }
+            #[cfg(not(mobile))]
             let _ = (app, api);
             Ok(())
         })

@@ -63,8 +63,8 @@ export const mangaApi = {
   pages: (chapterId: number) => invoke<MangaPageRef[]>("manga_pages", { chapterId }),
 };
 
-/** The kimg route: on Windows, custom schemes are reached as http://<scheme>.localhost/. */
-const KIMG = navigator.userAgent.includes("Windows") ? "http://kimg.localhost/i" : "kimg://localhost/i";
+/** The kimg route: on Windows and Android, custom schemes are reached as http://<scheme>.localhost/. */
+const KIMG = /Windows|Android/.test(navigator.userAgent) ? "http://kimg.localhost/i" : "kimg://localhost/i";
 
 /** Image URL that the extension host fetches with the source's own headers. */
 export function mangaImage(sourceId: string, url: string | null | undefined): string | null {

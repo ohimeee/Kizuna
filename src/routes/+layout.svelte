@@ -23,12 +23,14 @@
   import { onNavigate } from "$app/navigation";
   import { startUsageTracking } from "$lib/usage.svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
+  import { handleAndroidBack } from "$lib/androidBack";
 
   let { children } = $props();
 
   onMount(() => {
     api.logBreadcrumb("layout mounted");
     startUsageTracking();
+    handleAndroidBack();
     // The window starts hidden (tauri.conf.json) so it never flashes white; the splash in
     // app.html is already painted by now, so show it.
     getCurrentWindow()
@@ -44,6 +46,8 @@
       // 2026-11-26: ~0.8 s). The app keeps loading underneath; nothing waits on this.
       const SPLASH_MIN_MS = 800;
       await new Promise((r) => setTimeout(r, Math.max(0, SPLASH_MIN_MS - (performance.now() - shownAt))));
+      // Android: MainActivity keeps the system splash up until this is set, then fades it out.
+      (window as Window & { __kizunaReady?: boolean }).__kizunaReady = true;
       const splash = document.getElementById("splash");
       if (splash) {
         splash.classList.add("hide");
@@ -64,10 +68,10 @@
   $effect(() => {
     applyTheme(settings.values.appTheme, settings.values.themeMode, settings.values.pureBlack);
   });
-  // iOS: native UI (status bar text, the verification sheet, pickers) follows the same Light/Dark
-  // choice; "system" leaves it to the phone.
+  // Phones: native UI (status bar text/icons, the verification sheet, pickers) follows the same
+  // Light/Dark choice; "system" leaves it to the phone.
   $effect(() => {
-    if (!isIOS || !settings.loaded) return;
+    if (!isMobile || !settings.loaded) return;
     const mode = settings.values.themeMode;
     untrack(() => api.appearanceSet(mode).catch(() => {}));
   });
@@ -90,6 +94,9 @@
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const from = nav.from.url.pathname;
     const to = nav.to.url.pathname;
+    // The startup redirect (/ -> /library) runs under the splash: a transition there froze a
+    // snapshot of the splash and showed it again after the splash had faded (Android).
+    if (from === "/") return;
     if (isReader(from) && isReader(to)) return;
     if (from === to && nav.from.url.search === nav.to.url.search) return;
     const tabSwitch = TAB_ROOTS.includes(from) && TAB_ROOTS.includes(to);
@@ -148,9 +155,9 @@
     inset: 0;
     display: flex;
     flex-direction: column;
-    padding-top: env(safe-area-inset-top);
-    padding-left: env(safe-area-inset-left);
-    padding-right: env(safe-area-inset-right);
+    padding-top: var(--safe-top);
+    padding-left: var(--safe-left);
+    padding-right: var(--safe-right);
     box-sizing: border-box;
   }
   .shell.immersive { padding-top: 0; }

@@ -1,0 +1,218 @@
+package app.kizuna.browser
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Color
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import app.tauri.annotation.Command
+import app.tauri.annotation.InvokeArg
+import app.tauri.annotation.TauriPlugin
+import app.tauri.plugin.Invoke
+import app.tauri.plugin.JSObject
+import app.tauri.plugin.Plugin
+import org.json.JSONTokener
+
+@InvokeArg class UrlArgs { lateinit var url: String }
+@InvokeArg class JsArgs { lateinit var js: String }
+@InvokeArg class CookieArgs { lateinit var url: String; lateinit var name: String }
+@InvokeArg class StatusBarArgs { var hidden: Boolean = false }
+@InvokeArg class ShareArgs { lateinit var url: String; var title: String? = null }
+@InvokeArg class AppearanceArgs { var style: String = "system" }
+
+/**
+ * Android side of Kizuna's browser fetching (`src/browser.rs`): a real WebView page, kept out of
+ * sight over the app, that loads a site and runs JavaScript in it. When Cloudflare wants the user
+ * to complete a check, the page is shown full screen with a Close button and the user solves it
+ * themselves; nothing here automates or hides a check. Same commands as the iOS plugin.
+ */
+@TauriPlugin
+class BrowserPlugin(private val activity: Activity) : Plugin(activity) {
+  private var page: WebView? = null
+  private var sheet: LinearLayout? = null
+  private var open = false
+  private var closedByUser = false
+
+  private val back = object : OnBackPressedCallback(false) {
+    override fun handleOnBackPressed() = userClosed()
+  }
+
+  @SuppressLint("SetJavaScriptEnabled")
+  private fun ensurePage(): WebView {
+    page?.let { return it }
+    val p = WebView(activity)
+    p.settings.javaScriptEnabled = true
+    p.settings.domStorageEnabled = true
+    p.webViewClient = WebViewClient()
+    p.webChromeClient = WebChromeClient()
+    CookieManager.getInstance().setAcceptThirdPartyCookies(p, true)
+
+    val bar = LinearLayout(activity).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      setBackgroundColor(Color.parseColor("#FFEF98A6"))
+      setPadding(32, 16, 16, 16)
+      addView(TextView(activity).apply {
+        text = "Complete the check to continue"
+        setTextColor(Color.WHITE)
+        textSize = 16f
+      }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+      addView(Button(activity).apply {
+        text = "Close"
+        setOnClickListener { userClosed() }
+      })
+    }
+    val s = LinearLayout(activity).apply {
+      orientation = LinearLayout.VERTICAL
+      setBackgroundColor(Color.WHITE)
+      addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+      addView(p, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+      // Kept laid out but invisible while hidden, so the page keeps running at full size.
+      visibility = View.INVISIBLE
+      isClickable = true
+    }
+    ViewCompat.setOnApplyWindowInsetsListener(s) { v, insets ->
+      val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+      v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+      insets
+    }
+    val root = activity.findViewById<FrameLayout>(android.R.id.content)
+    root.addView(s, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    (activity as? AppCompatActivity)?.onBackPressedDispatcher?.addCallback(back)
+    page = p
+    sheet = s
+    return p
+  }
+
+  private fun setShown(shown: Boolean) {
+    val s = sheet ?: return
+    open = shown
+    back.isEnabled = shown
+    s.visibility = if (shown) View.VISIBLE else View.INVISIBLE
+    if (shown) { s.bringToFront(); s.requestApplyInsets() }
+  }
+
+  private fun userClosed() {
+    closedByUser = true
+    setShown(false)
+  }
+
+  @Command fun navigate(invoke: Invoke) {
+    val args = invoke.parseArgs(UrlArgs::class.java)
+    activity.runOnUiThread {
+      ensurePage().loadUrl(args.url)
+      invoke.resolve()
+    }
+  }
+
+  @Command fun eval(invoke: Invoke) {
+    val args = invoke.parseArgs(JsArgs::class.java)
+    activity.runOnUiThread {
+      ensurePage().evaluateJavascript(args.js) { raw ->
+        // `raw` is the script's value as JSON; callers make it a string with JSON.stringify.
+        val v = runCatching { JSONTokener(raw ?: "null").nextValue() }.getOrNull()
+        val out = JSObject()
+        if (v is String) out.put("result", v)
+        invoke.resolve(out)
+      }
+    }
+  }
+
+  @Command fun show(invoke: Invoke) {
+    activity.runOnUiThread {
+      ensurePage()
+      closedByUser = false
+      setShown(true)
+      invoke.resolve()
+    }
+  }
+
+  @Command fun hide(invoke: Invoke) {
+    activity.runOnUiThread {
+      setShown(false)
+      invoke.resolve()
+    }
+  }
+
+  @Command fun status(invoke: Invoke) {
+    activity.runOnUiThread {
+      val out = JSObject()
+      out.put("open", open)
+      out.put("closedByUser", closedByUser)
+      invoke.resolve(out)
+    }
+  }
+
+  @Command fun cookie(invoke: Invoke) {
+    val args = invoke.parseArgs(CookieArgs::class.java)
+    val all = CookieManager.getInstance().getCookie(args.url)
+    val value = all?.split(";")?.map { it.trim() }?.firstOrNull { it.startsWith(args.name + "=") }?.substringAfter('=')
+    val out = JSObject()
+    if (value != null) out.put("value", value)
+    invoke.resolve(out)
+  }
+
+  /** Reader immersive mode: hide the status and navigation bars (a swipe brings them back briefly). */
+  @Command fun statusBar(invoke: Invoke) {
+    val args = invoke.parseArgs(StatusBarArgs::class.java)
+    activity.runOnUiThread {
+      val c = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+      c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+      if (args.hidden) c.hide(WindowInsetsCompat.Type.systemBars()) else c.show(WindowInsetsCompat.Type.systemBars())
+      invoke.resolve()
+    }
+  }
+
+  @Command fun share(invoke: Invoke) {
+    val args = invoke.parseArgs(ShareArgs::class.java)
+    activity.runOnUiThread {
+      val send = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, args.url)
+        args.title?.let { putExtra(Intent.EXTRA_SUBJECT, it) }
+      }
+      activity.startActivity(Intent.createChooser(send, args.title))
+      invoke.resolve()
+    }
+  }
+
+  /** Status bar / navigation bar icon colour for the app's Light/Dark choice ("system" follows the phone). */
+  @Command fun appearance(invoke: Invoke) {
+    val args = invoke.parseArgs(AppearanceArgs::class.java)
+    style = args.style
+    activity.runOnUiThread {
+      reapplyAppearance(activity)
+      invoke.resolve()
+    }
+  }
+
+  companion object {
+    @Volatile private var style = "system"
+
+    /** Applies the last Light/Dark choice again (the splash screen resets the bars when it goes). */
+    @JvmStatic fun reapplyAppearance(activity: Activity) {
+      val systemDark = (activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+      val dark = when (style) { "dark" -> true; "light" -> false; else -> systemDark }
+      val c = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+      c.isAppearanceLightStatusBars = !dark
+      c.isAppearanceLightNavigationBars = !dark
+    }
+  }
+}
