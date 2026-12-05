@@ -132,11 +132,13 @@
 
   const q = $derived(filter.trim().toLowerCase());
 
-  // Languages, like Mihon: an extension such as MangaDex has a source per language, so only the
-  // chosen ones are listed. Default: all-language sources, English and the device language.
-  const deviceLang = (navigator.language || "en").split("-")[0].toLowerCase();
-  const langs = $derived(new Set(settings.values.mangaLanguages ?? ["all", "en", deviceLang]));
+  // Languages: an extension such as MangaDex has a source per language, so only the chosen ones
+  // are listed (default English). An "all languages" source shows when "all" is chosen, or when
+  // its extension has no source in a chosen language (sites that only come as one source).
+  const langs = $derived(new Set(settings.values.mangaLanguages ?? ["en"]));
   const langOk = (lang: string) => langs.has(lang.toLowerCase());
+  const pkgsWithLang = $derived(new Set(Object.values(cached).filter((s) => langOk(s.lang)).map((s) => s.pkgName)));
+  const sourceShown = (s: CachedSource) => langOk(s.lang) || (s.lang.toLowerCase() === "all" && !pkgsWithLang.has(s.pkgName));
   let showLangs = $state(false);
   const presentLangs = $derived(
     [...new Set([...Object.values(cached).map((s) => s.lang.toLowerCase()), ...(available ?? []).map((e) => e.lang.toLowerCase())])].sort(
@@ -166,11 +168,13 @@
     settings.set("mangaLanguages", [...next]);
   }
 
-  const hiddenByLang = $derived(Object.values(cached).filter((s) => !langOk(s.lang)).length);
+  const langLabel = $derived(
+    presentLangs.filter((l) => langs.has(l)).map(langName).join(", ") || "Choose languages",
+  );
   const sources = $derived(
     Object.entries(cached)
       .map(([id, s]) => ({ id, ...s }))
-      .filter((s) => langOk(s.lang))
+      .filter((s) => sourceShown(s))
       .filter((s) => !q || s.name.toLowerCase().includes(q))
       .sort((a, b) => a.name.localeCompare(b.name) || a.lang.localeCompare(b.lang)),
   );
@@ -178,7 +182,7 @@
   const shownAvailable = $derived(
     (available ?? [])
       .filter((e) => settings.values.mangaShowNsfw || !e.nsfw)
-      .filter((e) => langOk(e.lang))
+      .filter((e) => langOk(e.lang) || e.lang.toLowerCase() === "all")
       .filter((e) => !q || e.name.toLowerCase().includes(q))
       .sort((a, b) => a.name.localeCompare(b.name)),
   );
@@ -201,12 +205,11 @@
 
 {#snippet langBar()}
   <div class="lang-bar">
-    <button class="btn text small" onclick={() => (showLangs = !showLangs)} aria-expanded={showLangs}>
-      <Icon name="language" size={18} />
-      {[...langs].filter((l) => presentLangs.includes(l)).map((l) => (l === "all" ? "All" : l.toUpperCase())).join(", ") || "No languages"}
+    <button class="lang-pill" class:open={showLangs} onclick={() => (showLangs = !showLangs)} aria-expanded={showLangs}>
+      <Icon name="language" size={16} />
+      <span class="lang-label">{langLabel}</span>
       <Icon name={showLangs ? "keyboard_arrow_up" : "keyboard_arrow_down"} size={18} />
     </button>
-    {#if tab === "sources" && hiddenByLang && !showLangs}<span class="body-small muted">{hiddenByLang} hidden</span>{/if}
   </div>
   {#if showLangs}
     <div class="lang-chips">
@@ -355,8 +358,10 @@
   .tabs { display: flex; gap: 8px; padding: 0 24px; border-bottom: 1px solid var(--outline-variant); flex: none; }
   .tabs button { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 16px; border: none; background: none; color: var(--on-surface-variant); font-weight: 500; border-bottom: 3px solid transparent; }
   .tabs button.on { color: var(--primary); border-bottom-color: var(--primary); }
-  .lang-bar { display: flex; align-items: center; gap: 8px; padding: 8px 16px 0; }
-  .lang-bar .btn { gap: 6px; }
+  .lang-bar { display: flex; padding: 12px 24px 4px; }
+  .lang-pill { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 32px; padding: 0 8px 0 12px; border-radius: 8px; border: 1px solid var(--outline); background: none; color: var(--on-surface-variant); font-weight: 500; font-size: 14px; }
+  .lang-pill.open { background: var(--secondary-container); border-color: transparent; color: var(--on-secondary-container); }
+  .lang-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .lang-chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 24px 12px; }
   .chip { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--outline); background: none; color: var(--on-surface-variant); font-weight: 500; }
   .chip.on { background: var(--secondary-container); border-color: transparent; color: var(--on-secondary-container); }
