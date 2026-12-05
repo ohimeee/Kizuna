@@ -15,6 +15,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount, tick, untrack } from "svelte";
   import { isIOS, isMobile } from "$lib/platform";
+  import * as haptics from "$lib/haptics";
   import { webUrl } from "$lib/webUrl";
   import { clamp, clampPan, DOUBLE_TAP_SCALE, MAX_SCALE, MIN_SCALE, scrollAfterZoom, swipeCommits, zoomAt } from "$lib/reader/zoom";
 
@@ -70,6 +71,8 @@
     error = null;
     failed = {};
     showChapterList = false;
+    pull = null;
+    pullArmed = false;
     try {
       const ch = await api.chapterGet(id);
       if (gen !== loadGen) return;
@@ -278,7 +281,11 @@
     pan = { x: 0, y: 0 };
   }
 
-  type Drag = { kind: "pending" | "swipe" | "pan" | "none"; x0: number; y0: number; t0: number; lastX: number; lastT: number; vx: number; pan0: { x: number; y: number } };
+  type Drag = {
+    kind: "pending" | "swipe" | "pan" | "pull" | "none";
+    x0: number; y0: number; t0: number; lastX: number; lastT: number; vx: number; pan0: { x: number; y: number };
+    atTop: boolean; atBottom: boolean; // webtoon: where the strip was when the finger went down
+  };
   type Pinch = { kind: "pinch"; d0: number; s0: number; mid0: { x: number; y: number }; center: { x: number; y: number }; v0: { s: number; x: number; y: number }; r: number };
   let g: Drag | Pinch | { kind: "done" } | null = null;
   let lastTouchAt = 0;
@@ -294,8 +301,46 @@
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   };
   const panOf = (v: { x: number; y: number }) => ({ x: v.x, y: v.y });
-  /** Is there a page (or chapter) that way? delta -1 = back, +1 = forward. */
-  const canTurn = (delta: number) => (delta > 0 ? current < pages.length - 1 || !!next : current > 0 || !!prev);
+  /** Is there a page in this chapter that way? delta -1 = back, +1 = forward. */
+  const canTurnPage = (delta: number) => (delta > 0 ? current < pages.length - 1 : current > 0);
+
+  // ---- pull to the next / previous chapter ------------------------------------------------
+  // Past the end of a chapter (webtoon: drag up at the bottom; paged: swipe on from the last page)
+  // the strip or page follows the finger with resistance and a hint names the chapter; letting go
+  // past PULL_COMMIT opens it. The same at the start goes to the previous chapter.
+  const PULL_COMMIT = 70; // resisted px (about 140 px of finger travel)
+  type PullSide = "top" | "bottom" | "left" | "right";
+  let pull = $state<{ dir: 1 | -1; side: PullSide; px: number } | null>(null);
+  const pullTarget = $derived(pull ? (pull.dir > 0 ? next : prev) : null);
+  const pullReady = $derived(!!pull && !!pullTarget && pull.px >= PULL_COMMIT);
+  let pullArmed = false; // haptic once per crossing of the threshold
+
+  /** Finger travel → resisted pull distance; much stiffer when there's no chapter that way. */
+  function setPull(dir: 1 | -1, side: PullSide, travel: number) {
+    const has = dir > 0 ? !!next : !!prev;
+    const px = has ? Math.min(travel * 0.5, PULL_COMMIT * 1.6) : Math.min(travel * 0.2, 36);
+    pull = { dir, side, px };
+    const ready = has && px >= PULL_COMMIT;
+    if (ready && !pullArmed) haptics.impact("light");
+    pullArmed = ready;
+  }
+
+  /** Lets go of a pull: switches chapter past the threshold, otherwise springs back. */
+  function endPull(cancelled: boolean) {
+    const p = pull;
+    const go = !cancelled && pullReady;
+    pull = null;
+    pullArmed = false;
+    if (paged) slideX = 0;
+    else if (stripEl) {
+      stripEl.style.transition = "transform 180ms ease-out";
+      stripEl.style.transform = "";
+    }
+    if (!go || !p) return;
+    haptics.impact("medium");
+    if (p.dir > 0) finishAndNext();
+    else goChapter(prev);
+  }
 
   function onTouchStart(e: TouchEvent) {
     lastTouchAt = Date.now();
@@ -321,7 +366,9 @@
     } else if (e.touches.length === 1 && g?.kind !== "done") {
       const t = e.touches[0];
       const now = performance.now();
-      g = { kind: "pending", x0: t.clientX, y0: t.clientY, t0: now, lastX: t.clientX, lastT: now, vx: 0, pan0: { ...pan } };
+      const atTop = scroller.scrollTop <= 1;
+      const atBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2;
+      g = { kind: "pending", x0: t.clientX, y0: t.clientY, t0: now, lastX: t.clientX, lastT: now, vx: 0, pan0: { ...pan }, atTop, atBottom };
     }
   }
 
@@ -353,16 +400,49 @@
     g.lastX = t.clientX;
     g.lastT = now;
     if (g.kind === "pending") {
-      if (Math.hypot(dx, dy) < 10) return;
-      if (!paged) return void (g = null); // webtoon: native scrolling
-      g.kind = zoom > 1.01 ? "pan" : Math.abs(dx) > Math.abs(dy) ? "swipe" : "none";
-      live = true;
+      if (!paged) {
+        // webtoon: a vertical drag past the bottom (or top) of the strip is a chapter pull; it must
+        // be claimed on the first moves, before WebKit starts its own (uncancelable) scroll
+        const vertical = Math.abs(dy) >= Math.abs(dx);
+        const pulling = vertical && ((g.atBottom && dy < 0) || (g.atTop && dy > 0));
+        if (!pulling) {
+          if (Math.hypot(dx, dy) >= 10) g = null; // native scrolling
+          return;
+        }
+        e.preventDefault();
+        if (Math.hypot(dx, dy) < 10) return;
+        g.kind = "pull";
+        if (stripEl) stripEl.style.transition = "none";
+      } else {
+        if (Math.hypot(dx, dy) < 10) return;
+        g.kind = zoom > 1.01 ? "pan" : Math.abs(dx) > Math.abs(dy) ? "swipe" : "none";
+        live = true;
+      }
     }
     e.preventDefault();
-    if (g.kind === "swipe") {
+    if (g.kind === "pull") {
+      // webtoon: the strip follows the finger; dy < 0 = up at the bottom = next chapter
+      const dir = dy < 0 ? 1 : -1;
+      if ((dir > 0 && g.atBottom) || (dir < 0 && g.atTop)) {
+        setPull(dir, dir > 0 ? "bottom" : "top", Math.abs(dy));
+        if (stripEl) stripEl.style.transform = `translateY(${-dir * pull!.px}px)`;
+        return;
+      }
+      pull = null; // dragged back past where it started
+      pullArmed = false;
+      if (stripEl) stripEl.style.transform = "";
+    } else if (g.kind === "swipe") {
       // forward = towards the next page: a leftward drag in L→R, rightward in R→L
       const delta = (dx < 0 ? 1 : -1) * (rtl ? -1 : 1);
-      slideX = canTurn(delta) ? dx : dx * 0.3; // resistance when there's nothing that way
+      if (canTurnPage(delta)) {
+        pull = null;
+        pullArmed = false;
+        slideX = dx;
+      } else {
+        // past the first/last page: pull for the previous/next chapter from that side
+        setPull(delta as 1 | -1, dx < 0 ? "right" : "left", Math.abs(dx));
+        slideX = Math.sign(dx) * pull!.px;
+      }
     } else if (g.kind === "pan") {
       pan = panOf(clampPan({ s: zoom, x: g.pan0.x + dx, y: g.pan0.y + dy }, pageSize(), viewSize()));
     }
@@ -380,10 +460,13 @@
       return;
     }
     live = false;
-    if (g.kind === "pending" && performance.now() - g.t0 < 350) onTap(g.x0, g.y0);
+    const cancelled = e.type === "touchcancel";
+    if (pull) endPull(cancelled);
+    else if (g.kind === "pull" && stripEl) stripEl.style.transform = "";
+    else if (g.kind === "pending" && !cancelled && performance.now() - g.t0 < 350) onTap(g.x0, g.y0);
     else if (g.kind === "swipe") {
       const delta = (slideX < 0 ? 1 : -1) * (rtl ? -1 : 1);
-      if (swipeCommits(slideX, g.vx, viewSize().w) && canTurn(delta)) turnAnimated(delta, slideX < 0 ? -1 : 1);
+      if (!cancelled && swipeCommits(slideX, g.vx, viewSize().w) && canTurnPage(delta)) turnAnimated(delta, slideX < 0 ? -1 : 1);
       else slideX = 0;
     }
     g = null;
@@ -589,8 +672,20 @@
     {/if}
   </div>
 
-  {#if !loading && !error && pages.length && !chromeVisible}
+  {#if !loading && !error && pages.length && !chromeVisible && !pull}
     <div class="counter label-medium">{current + 1} / {pages.length}</div>
+  {/if}
+
+  {#if pull}
+    {@const way = { bottom: "up", top: "down", right: "left", left: "right" }[pull.side]}
+    {@const which = pull.dir > 0 ? "next" : "previous"}
+    <div class="pull-hint {pull.side}" class:ready={pullReady} style:opacity={Math.min(1, pull.px / (PULL_COMMIT * 0.5))} role="status">
+      <Icon name={{ bottom: "arrow_upward", top: "arrow_downward", right: "chevron_left", left: "chevron_right" }[pull.side]} size={20} />
+      <div class="pull-text">
+        <div class="label-medium">{!pullTarget ? `No ${which} chapter` : pullReady ? `Release for the ${which} chapter` : `Pull ${way} for the ${which} chapter`}</div>
+        {#if pullTarget}<div class="body-small ellipsis">{pullTarget.name}</div>{/if}
+      </div>
+    </div>
   {/if}
 
   {#if chromeVisible}
@@ -700,6 +795,14 @@
   .err .face { font-size: 40px; }
   .err .msg { max-width: 640px; white-space: pre-line; word-break: break-word; }
   .counter { position: absolute; bottom: calc(10px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); padding: 3px 10px; border-radius: 10px; background: rgb(0 0 0 / 0.55); color: #fff; pointer-events: none; z-index: 5; }
+  .pull-hint { position: absolute; z-index: 6; display: flex; width: max-content; box-sizing: border-box; align-items: center; gap: 10px; max-width: min(78vw, 420px); padding: 8px 14px; border-radius: 18px; background: rgb(30 30 30 / 0.92); color: #eee; pointer-events: none; transition: background 120ms, color 120ms; }
+  .pull-hint.ready { background: var(--primary); color: var(--on-primary); }
+  .pull-hint.bottom { bottom: calc(18px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); }
+  .pull-hint.top { top: calc(18px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); }
+  .pull-hint.left, .pull-hint.right { top: 50%; transform: translateY(-50%); max-width: 60vw; }
+  .pull-hint.right { right: 12px; }
+  .pull-hint.left { left: 12px; }
+  .pull-text { min-width: 0; }
   .chrome { position: absolute; z-index: 20; color: var(--on-surface); background: color-mix(in srgb, var(--surface-container) 92%, transparent); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
   .chrome.top { top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 4px; height: calc(64px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 8px 0; box-sizing: border-box; animation: from-top 200ms var(--ease); }
   .titles { flex: 1; min-width: 0; margin-left: 4px; }

@@ -43,6 +43,13 @@ const setup = () => {
       for (let i = 1; i <= steps; i++) { await wait(ms / steps); fire("touchmove", [{ x: x0 + ((x1 - x0) * i) / steps, y: y0 + ((y1 - y0) * i) / steps }]); }
       fire("touchend", [{ x: x1, y: y1 }]);
     },
+    // a drag that keeps the finger down (check the pull hint), then release()
+    async drag(x0, y0, x1, y1, steps = 10, ms = 200) {
+      fire("touchstart", [{ x: x0, y: y0 }]);
+      for (let i = 1; i <= steps; i++) { await wait(ms / steps); fire("touchmove", [{ x: x0 + ((x1 - x0) * i) / steps, y: y0 + ((y1 - y0) * i) / steps }]); }
+      this.last = { x: x1, y: y1 };
+    },
+    release() { fire("touchend", [this.last]); },
     async tap(x, y) { fire("touchstart", [{ x, y }]); await wait(40); fire("touchend", [{ x, y }]); },
     async pinch(cx, cy, d0, d1, steps = 8) {
       const pts = (d) => [{ id: 0, x: cx - d / 2, y: cy }, { id: 1, x: cx + d / 2, y: cy }];
@@ -110,6 +117,40 @@ try {
   await p.waitForTimeout(600);
   check("tap right third turns forward", (await counter()) === "2 / 8", await counter());
 
+  // ---- paged: pull past the last page for the next chapter
+  const hint = () => p.evaluate(() => { const h = document.querySelector(".pull-hint"); return h ? `${h.className} | ${h.innerText.replace(/\s+/g, " ")}` : ""; });
+  await p.keyboard.press("End");
+  await p.waitForTimeout(300);
+  check("End goes to the last page", (await counter()) === "8 / 8", await counter());
+  await p.evaluate(() => window.__t.drag(320, 400, 260, 400));
+  const h1 = await hint();
+  check("short pull at the end shows the hint", /right/.test(h1) && /Pull left for the next chapter/.test(h1) && !/ready/.test(h1), h1);
+  await p.evaluate(() => window.__t.release());
+  await p.waitForTimeout(500);
+  check("short pull springs back", p.url().endsWith("/4001") && (await counter()) === "8 / 8" && !(await hint()), p.url());
+  await p.evaluate(() => window.__t.drag(350, 400, 30, 400));
+  const h2 = await hint();
+  check("long pull arms the next chapter", /ready/.test(h2) && /Release for the next chapter/.test(h2) && /Chapter 2/.test(h2), h2);
+  await p.screenshot({ path: `${out}/manga-paged-pull.png` });
+  await p.evaluate(() => window.__t.release());
+  await p.waitForFunction(() => location.pathname.endsWith("/4002"), null, { timeout: 5000 }).catch(() => {});
+  await p.waitForSelector(".counter", { timeout: 10000 });
+  await p.evaluate(setup);
+  check("release opens the next chapter", p.url().endsWith("/4002") && (await counter()) === "1 / 8", `${p.url()} ${await counter()}`);
+  await p.evaluate(() => window.__t.drag(30, 400, 350, 400));
+  const h3 = await hint();
+  check("pull right on the first page offers the previous chapter", /left/.test(h3) && /previous/.test(h3) && /Chapter 1/.test(h3), h3);
+  await p.evaluate(() => window.__t.release());
+  await p.waitForFunction(() => location.pathname.endsWith("/4001"), null, { timeout: 5000 }).catch(() => {});
+  await p.waitForSelector(".counter", { timeout: 10000 });
+  await p.evaluate(setup);
+  await p.evaluate(() => window.__t.drag(30, 400, 350, 400));
+  const h4 = await hint();
+  check("no previous chapter: says so and doesn't arm", /No previous chapter/.test(h4) && !/ready/.test(h4), h4);
+  await p.evaluate(() => window.__t.release());
+  await p.waitForTimeout(500);
+  check("…and stays", p.url().endsWith("/4001"), p.url());
+
   // ---- webtoon
   await p.addInitScript(() => { window.__mockSettings = { mangaReaderMode: "webtoon" }; });
   await p.goto(`http://localhost:${PORT}/manga-reader/4001`, { waitUntil: "load" });
@@ -132,6 +173,37 @@ try {
   await p.waitForTimeout(700);
   const w3 = await p.evaluate(() => document.querySelector(".strip").getBoundingClientRect().width);
   check("webtoon double tap zooms to 2x", Math.abs(w3 - w0 * 2) < 4, `${w3}`);
+
+  // ---- webtoon: pull up past the bottom for the next chapter
+  await p.goto(`http://localhost:${PORT}/manga-reader/4001`, { waitUntil: "load" });
+  await p.waitForSelector(".strip", { timeout: 15000 });
+  await p.evaluate(setup);
+  await p.waitForTimeout(800);
+  await p.evaluate(() => window.__t.drag(196, 300, 196, 650));
+  check("pull down at the top: no previous chapter", /No previous chapter/.test(await hint()), await hint());
+  await p.evaluate(() => window.__t.release());
+  await p.waitForTimeout(300);
+  // lazy pages grow the strip as they load: scroll to the bottom until it stops growing
+  for (let i = 0, h = -1; i < 20; i++) {
+    const nh = await p.evaluate(() => { const s = document.querySelector(".stage"); s.scrollTop = s.scrollHeight; return s.scrollHeight; });
+    if (nh === h) break;
+    h = nh;
+    await p.waitForTimeout(300);
+  }
+  const atBottom = await p.evaluate(() => { const s = document.querySelector(".stage"); return `${s.scrollTop}+${s.clientHeight}/${s.scrollHeight}`; });
+  results.push(`INFO scroll ${atBottom}`);
+  await p.evaluate(() => window.__t.drag(196, 300, 196, 260));
+  check("drag up at the bottom shows the hint", /bottom/.test(await hint()) && /Pull up for the next chapter/.test(await hint()), await hint());
+  await p.evaluate(() => window.__t.release());
+  await p.waitForTimeout(400);
+  check("short webtoon pull springs back", p.url().endsWith("/4001") && !(await hint()) && (await p.evaluate(() => document.querySelector(".strip").style.transform)) === "", p.url());
+  await p.evaluate(() => window.__t.drag(196, 650, 196, 300));
+  const st = await p.evaluate(() => document.querySelector(".strip").style.transform);
+  check("long webtoon pull moves the strip and arms", /ready/.test(await hint()) && /translateY\(-/.test(st), `${await hint()} ${st}`);
+  await p.screenshot({ path: `${out}/manga-webtoon-pull.png` });
+  await p.evaluate(() => window.__t.release());
+  await p.waitForFunction(() => location.pathname.endsWith("/4002"), null, { timeout: 5000 }).catch(() => {});
+  check("webtoon release opens the next chapter", p.url().endsWith("/4002"), p.url());
   await b.close();
 } catch (e) {
   results.push("ERROR " + e.message);
@@ -139,5 +211,5 @@ try {
   await b?.close().catch(() => {});
   execSync(`taskkill /pid ${vite.pid} /T /F`, { stdio: "ignore" });
   console.log(results.join("\n"));
-  if (results.some((r) => !r.startsWith("PASS"))) process.exitCode = 1;
+  if (results.some((r) => !r.startsWith("PASS") && !r.startsWith("INFO"))) process.exitCode = 1;
 }
