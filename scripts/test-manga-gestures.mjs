@@ -204,6 +204,32 @@ try {
   await p.evaluate(() => window.__t.release());
   await p.waitForFunction(() => location.pathname.endsWith("/4002"), null, { timeout: 5000 }).catch(() => {});
   check("webtoon release opens the next chapter", p.url().endsWith("/4002"), p.url());
+
+  // ---- webtoon: drag left at the bottom also opens the next chapter (not mid-strip)
+  await p.goto(`http://localhost:${PORT}/manga-reader/4001`, { waitUntil: "load" });
+  await p.waitForSelector(".strip", { timeout: 15000 });
+  await p.evaluate(setup);
+  await p.waitForTimeout(800);
+  await p.evaluate(() => { document.querySelector(".stage").scrollTop = 600; });
+  await p.waitForTimeout(300);
+  await p.evaluate(() => window.__t.drag(350, 400, 30, 400));
+  check("left drag mid-strip does nothing", !(await hint()), await hint());
+  await p.evaluate(() => window.__t.release());
+  await p.waitForTimeout(300);
+  for (let i = 0, h = -1; i < 20; i++) {
+    const nh = await p.evaluate(() => { const s = document.querySelector(".stage"); s.scrollTop = s.scrollHeight; return s.scrollHeight; });
+    if (nh === h) break;
+    h = nh;
+    await p.waitForTimeout(300);
+  }
+  await p.evaluate(() => window.__t.drag(350, 400, 30, 400));
+  const hx = await hint();
+  const sx = await p.evaluate(() => document.querySelector(".strip").style.transform);
+  check("left drag at the bottom arms the next chapter", /right/.test(hx) && /ready/.test(hx) && /Chapter 2/.test(hx) && /translateX\(-/.test(sx), `${hx} ${sx}`);
+  await p.screenshot({ path: `${out}/manga-webtoon-pull-left.png` });
+  await p.evaluate(() => window.__t.release());
+  await p.waitForFunction(() => location.pathname.endsWith("/4002"), null, { timeout: 5000 }).catch(() => {});
+  check("webtoon left release opens the next chapter", p.url().endsWith("/4002"), p.url());
   await b.close();
 } catch (e) {
   results.push("ERROR " + e.message);
