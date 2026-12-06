@@ -20,6 +20,7 @@
   import { DOWNLOADS_DELETED } from "$lib/reader/device";
   import { isIOS, isMobile } from "$lib/platform";
   import { webUrl } from "$lib/webUrl";
+  import { scanlatorsOf, withoutExcluded } from "$lib/scanlators";
 
   const id = $derived(Number(page.params.id));
 
@@ -75,7 +76,7 @@
 
   function downloadNext(n: number | "unread" | "all") {
     if (!view) return;
-    const list = n === "all" ? view.chapters : view.chapters.filter((c) => !c.read);
+    const list = n === "all" ? visible : visible.filter((c) => !c.read);
     const pick = typeof n === "number" ? list.filter((c) => !downloaded.has(c.id)).slice(0, n) : list;
     download(pick.map((c) => c.id));
   }
@@ -142,16 +143,38 @@
     toast("Added to library");
   }
 
+  /** Translation groups of this title (manga); the filter shows when there's a choice. */
+  const groups = $derived(view ? scanlatorsOf(view.chapters) : []);
+  const excluded = $derived((view && settings.values.excludedScanlators[String(view.novel.id)]) || []);
+  let groupDialog = $state(false);
+  function setGroupShown(name: string, on: boolean) {
+    if (!view) return;
+    const key = String(view.novel.id);
+    const next = on ? excluded.filter((g) => g !== name) : [...excluded, name];
+    const all = { ...settings.values.excludedScanlators };
+    if (next.length) all[key] = next;
+    else delete all[key];
+    settings.set("excludedScanlators", all);
+  }
+  function showAllGroups() {
+    if (!view) return;
+    const all = { ...settings.values.excludedScanlators };
+    delete all[String(view.novel.id)];
+    settings.set("excludedScanlators", all);
+  }
+  /** The chapter list without hidden groups: what the list, Continue and "download unread" use. */
+  const visible = $derived(view ? withoutExcluded(view.chapters, excluded) : ([] as Chapter[]));
+
   const shown = $derived.by(() => {
     if (!view) return [] as Chapter[];
-    let list = view.chapters;
+    let list = visible;
     if (filter === "unread") list = list.filter((c) => !c.read);
     if (filter === "bookmarked") list = list.filter((c) => c.bookmark);
     return sortDesc ? [...list].reverse() : list;
   });
 
   /** Next chapter to read: the first unread in reading order (resumes a half-read one). */
-  const nextChapter = $derived(view?.chapters.find((c) => !c.read) ?? null);
+  const nextChapter = $derived(visible.find((c) => !c.read) ?? null);
   const anyRead = $derived(view?.chapters.some((c) => c.read || c.lastParagraph > 0) ?? false);
 
   function onRowClick(e: MouseEvent, c: Chapter) {
@@ -326,11 +349,16 @@
 
       <section class="chapters">
         <div class="ch-head">
-          <span class="title-medium">{view.chapters.length} chapters</span>
+          <span class="title-medium count">{view.chapters.length} chapters</span>
           <span class="spacer"></span>
           <button class="chip" class:selected={filter !== "all"} onclick={() => (filter = filter === "all" ? "unread" : filter === "unread" ? "bookmarked" : "all")}>
             <Icon name="filter_list" size={18} />{filter === "all" ? "All" : filter === "unread" ? "Unread" : "Bookmarked"}
           </button>
+          {#if groups.length > 1}
+            <button class="chip" class:selected={excluded.length > 0} title={excluded.length ? `Showing ${groups.length - excluded.length} of ${groups.length} groups` : "Filter by group"} onclick={() => (groupDialog = true)}>
+              <Icon name="group" size={18} />Groups
+            </button>
+          {/if}
           <button class="icon-btn" title={sortDesc ? "Newest first" : "Oldest first"} onclick={() => (sortDesc = !sortDesc)}>
             <Icon name={sortDesc ? "arrow_downward" : "arrow_upward"} />
           </button>
@@ -358,7 +386,7 @@
                       {c.name}
                     </div>
                     <div class="body-small muted">
-                      {formatDate(c.dateUpload)}
+                      {formatDate(c.dateUpload)}{#if c.scanlator}{c.dateUpload ? " • " : ""}{c.scanlator}{/if}
                       {#if !c.read && c.progress > 0 && c.progress < 100}{c.dateUpload ? " • " : ""}Progress {c.progress}%{/if}
                     </div>
                   </div>
@@ -401,6 +429,19 @@
   {/if}
 </div>
 
+<Dialog bind:open={groupDialog} title="Scanlators">
+  {#each groups as g (g)}
+    <label class="cat">
+      <input type="checkbox" checked={!excluded.includes(g)} onchange={(e) => setGroupShown(g, (e.target as HTMLInputElement).checked)} />
+      {g}
+    </label>
+  {/each}
+  {#snippet actions()}
+    {#if excluded.length}<button class="btn text" onclick={showAllGroups}>Show all</button>{/if}
+    <button class="btn" onclick={() => (groupDialog = false)}>Done</button>
+  {/snippet}
+</Dialog>
+
 <Dialog bind:open={catDialog} title="Set categories">
   {#each categories as c (c.id)}
     <label class="cat">
@@ -420,6 +461,7 @@
 </Dialog>
 
 <style>
+  .count { white-space: nowrap; }
   .panes {
     flex: 1;
     min-height: 0;

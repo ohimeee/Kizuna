@@ -147,6 +147,7 @@ pub struct BChapter {
     pub chapter_number: f64,
     pub source_order: i64,
     pub memo: Option<String>,
+    pub scanlator: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -210,6 +211,7 @@ fn parse_chapter(buf: &[u8]) -> Result<BChapter> {
         match n {
             1 => c.url = text(&w),
             2 => c.name = text(&w),
+            3 => c.scanlator = Some(text(&w)).filter(|s| !s.trim().is_empty()),
             4 => c.read = int(&w) != 0,
             5 => c.bookmark = int(&w) != 0,
             6 => c.last_page_read = int(&w),
@@ -432,14 +434,15 @@ pub fn import(db: &Db, backup: &Backup, kinds: &SourceKinds) -> Result<(ImportSu
             chapters.sort_by_key(|c| std::cmp::Reverse(c.source_order));
             let mut ins = tx.prepare_cached(
                 "INSERT INTO chapters (novel_id, url, name, chapter_number, date_upload, source_order, read, bookmark,
-                                       last_paragraph, progress, date_fetch, memo)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, COALESCE(?11, '{}'))
+                                       last_paragraph, progress, date_fetch, memo, scanlator)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, COALESCE(?11, '{}'), ?12)
                  ON CONFLICT(novel_id, url) DO UPDATE SET
                    read = MAX(read, excluded.read),
                    bookmark = MAX(bookmark, excluded.bookmark),
                    last_paragraph = MAX(last_paragraph, excluded.last_paragraph),
                    progress = MAX(progress, excluded.progress),
-                   memo = CASE WHEN memo = '{}' THEN excluded.memo ELSE memo END",
+                   memo = CASE WHEN memo = '{}' THEN excluded.memo ELSE memo END,
+                   scanlator = COALESCE(scanlator, excluded.scanlator)",
             )?;
             for (i, c) in chapters.iter().enumerate() {
                 ins.execute(params![
@@ -454,6 +457,7 @@ pub fn import(db: &Db, backup: &Backup, kinds: &SourceKinds) -> Result<(ImportSu
                     c.last_page_read.max(0),
                     if c.read { 100 } else { 0 },
                     c.memo,
+                    c.scanlator,
                 ])?;
                 sum.chapters += 1;
             }
@@ -573,7 +577,7 @@ pub fn export(db: &Db, source_names: &HashMap<String, String>, repos: &[String])
         )?;
         let mut cats = tx.prepare_cached("SELECT category_id FROM novel_categories WHERE novel_id = ?1")?;
         let mut chapters = tx.prepare_cached(
-            "SELECT url, name, read, bookmark, last_paragraph, date_fetch, date_upload, chapter_number, memo
+            "SELECT url, name, read, bookmark, last_paragraph, date_fetch, date_upload, chapter_number, memo, scanlator
              FROM chapters WHERE novel_id = ?1 ORDER BY source_order",
         )?;
         let mut history = tx.prepare_cached(
@@ -630,16 +634,19 @@ pub fn export(db: &Db, source_names: &HashMap<String, String>, repos: &[String])
             }
 
             // Mihon's sourceOrder is newest-first; ours is reading order.
-            let list: Vec<(String, String, bool, bool, i64, i64, i64, f64, String)> = chapters
+            let list: Vec<(String, String, bool, bool, i64, i64, i64, f64, String, Option<String>)> = chapters
                 .query_map([id], |r| {
-                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?))
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?))
                 })?
                 .collect::<rusqlite::Result<_>>()?;
             let n = list.len() as i64;
-            for (i, (curl, name, read, bookmark, para, fetched, uploaded, number, cmemo)) in list.into_iter().enumerate() {
+            for (i, (curl, name, read, bookmark, para, fetched, uploaded, number, cmemo, scan)) in list.into_iter().enumerate() {
                 let mut c = Writer::new();
                 c.str(1, &curl);
                 c.str(2, &name);
+                if let Some(s) = scan.as_deref().filter(|s| !s.is_empty()) {
+                    c.str(3, s);
+                }
                 if read {
                     c.bool(4, true);
                 }
@@ -737,6 +744,9 @@ mod tests {
         let mut c = Vec::new();
         by(&mut c, 1, url.as_bytes());
         by(&mut c, 2, format!("Ch {url}").as_bytes());
+        if url == "c1" {
+            by(&mut c, 3, b"Team A");
+        }
         vi(&mut c, 4, read as u64);
         vi(&mut c, 6, page);
         f32f(&mut c, 9, 1.5);
@@ -878,6 +888,7 @@ mod tests {
         assert!(m.chapters[0].read && m.chapters[0].last_page_read == 30);
         assert_eq!(m.chapters[0].chapter_number, 1.5);
         assert_eq!(m.chapters[0].memo.as_deref(), Some(r#"{"p":1}"#));
+        assert_eq!((m.chapters[0].scanlator.as_deref(), m.chapters[1].scanlator.as_deref()), (Some("Team A"), None));
         assert_eq!(m.memo.as_deref(), Some(r#"{"path":"/a"}"#));
         assert_eq!(m.history, [("c2".to_string(), 1_700_000_500_000)]);
         assert_eq!(b.categories[0].name, "Reading");
@@ -895,6 +906,7 @@ mod tests {
         let ch = db2.chapters(n.novel.id).unwrap();
         assert_eq!(ch.iter().map(|c| c.url.as_str()).collect::<Vec<_>>(), ["c1", "c2", "c3"]);
         assert!(ch[0].read && ch[0].last_paragraph == 30 && ch[1].last_paragraph == 7);
+        assert_eq!(ch[0].scanlator.as_deref(), Some("Team A"));
         drop((db, db2));
         let _ = (std::fs::remove_file(src), std::fs::remove_file(dst));
     }

@@ -142,6 +142,9 @@ pub struct ChapterItem {
     /// stored value.
     #[serde(skip)]
     pub memo: Option<String>,
+    /// Manga scanlation group; novel plugins don't set it.
+    #[serde(skip)]
+    pub scanlator: Option<String>,
 }
 
 fn default_chapter_number() -> f64 {

@@ -83,6 +83,8 @@ export interface Chapter {
   lastParagraph: number;
   progress: number;
   dateFetch: number;
+  /** Manga translation group, when the source names one. */
+  scanlator?: string | null;
 }
 
 export interface NovelView {

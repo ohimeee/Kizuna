@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::plugins::{ChapterItem, NovelDetails};
 
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS novels (
@@ -132,6 +132,8 @@ pub struct Chapter {
     pub last_paragraph: i64,
     pub progress: i64,
     pub date_fetch: i64,
+    /// Group that translated it (manga); empty when the source doesn't say.
+    pub scanlator: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -221,7 +223,9 @@ const NOVEL_COLS: &str = "n.id, n.source_id, n.url, n.title, n.cover, n.author, 
      n.status, n.favorite, n.initialized, n.date_added, n.last_update, n.kind";
 
 const CHAPTER_COLS: &str = "c.id, c.novel_id, c.url, c.name, c.chapter_number, c.date_upload, c.source_order, \
-     c.read, c.bookmark, c.locked, c.last_paragraph, c.progress, c.date_fetch";
+     c.read, c.bookmark, c.locked, c.last_paragraph, c.progress, c.date_fetch, c.scanlator";
+/// How many columns CHAPTER_COLS selects: extra columns of a query start at this index.
+const CHAPTER_N: usize = 14;
 
 fn novel_from(row: &rusqlite::Row, o: usize) -> rusqlite::Result<Novel> {
     let genres: String = row.get(o + 7)?;
@@ -258,6 +262,7 @@ fn chapter_from(row: &rusqlite::Row, o: usize) -> rusqlite::Result<Chapter> {
         last_paragraph: row.get(o + 10)?,
         progress: row.get(o + 11)?,
         date_fetch: row.get(o + 12)?,
+        scanlator: row.get(o + 13)?,
     })
 }
 
@@ -279,6 +284,11 @@ impl Db {
         let has_dl: bool = conn.prepare("SELECT 1 FROM pragma_table_info('chapters') WHERE name = 'download_path'")?.exists([])?;
         if !has_dl {
             conn.execute_batch("ALTER TABLE chapters ADD COLUMN download_path TEXT;")?;
+        }
+        // v5: a manga chapter's scanlator (the chapter list can filter by group).
+        let has_scan: bool = conn.prepare("SELECT 1 FROM pragma_table_info('chapters') WHERE name = 'scanlator'")?.exists([])?;
+        if !has_scan {
+            conn.execute_batch("ALTER TABLE chapters ADD COLUMN scanlator TEXT;")?;
         }
         // v3: manga extensions' private `memo` (extension-lib 1.6), handed back on later calls.
         for table in ["novels", "chapters"] {
@@ -465,12 +475,12 @@ impl Db {
         {
             let mut exists = tx.prepare_cached("SELECT 1 FROM chapters WHERE novel_id = ?1 AND url = ?2")?;
             let mut upsert = tx.prepare_cached(
-                "INSERT INTO chapters (novel_id, url, name, chapter_number, date_upload, source_order, locked, date_fetch, memo)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, COALESCE(?9, '{}'))
+                "INSERT INTO chapters (novel_id, url, name, chapter_number, date_upload, source_order, locked, date_fetch, memo, scanlator)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, COALESCE(?9, '{}'), ?10)
                  ON CONFLICT(novel_id, url) DO UPDATE SET
                    name = excluded.name, chapter_number = excluded.chapter_number,
                    date_upload = excluded.date_upload, source_order = excluded.source_order,
-                   locked = excluded.locked, memo = COALESCE(?9, memo)",
+                   locked = excluded.locked, memo = COALESCE(?9, memo), scanlator = excluded.scanlator",
             )?;
             for (i, c) in fetched.iter().enumerate() {
                 let is_new = !exists.exists(params![novel_id, c.url])?;
@@ -480,7 +490,7 @@ impl Db {
                     new_count += 1;
                 }
                 upsert.execute(params![
-                    novel_id, c.url, c.name, c.chapter_number, c.date_upload, i as i64, c.locked, fetch_time, c.memo
+                    novel_id, c.url, c.name, c.chapter_number, c.date_upload, i as i64, c.locked, fetch_time, c.memo, c.scanlator
                 ])?;
             }
         }
@@ -649,11 +659,11 @@ impl Db {
         let rows = stmt.query_map([limit], |r| {
             Ok(HistoryItem {
                 chapter: chapter_from(r, 0)?,
-                novel_title: r.get(13)?,
-                novel_cover: r.get(14)?,
-                last_read: r.get(15)?,
-                kind: r.get(16)?,
-                source_id: r.get(17)?,
+                novel_title: r.get(CHAPTER_N)?,
+                novel_cover: r.get(CHAPTER_N + 1)?,
+                last_read: r.get(CHAPTER_N + 2)?,
+                kind: r.get(CHAPTER_N + 3)?,
+                source_id: r.get(CHAPTER_N + 4)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -769,11 +779,11 @@ impl Db {
         let rows = stmt.query_map([limit], |r| {
             Ok(UpdateItem {
                 chapter: chapter_from(r, 0)?,
-                novel_title: r.get(13)?,
-                novel_cover: r.get(14)?,
-                kind: r.get(15)?,
-                source_id: r.get(16)?,
-                downloaded: r.get(17)?,
+                novel_title: r.get(CHAPTER_N)?,
+                novel_cover: r.get(CHAPTER_N + 1)?,
+                kind: r.get(CHAPTER_N + 2)?,
+                source_id: r.get(CHAPTER_N + 3)?,
+                downloaded: r.get(CHAPTER_N + 4)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -814,7 +824,7 @@ mod tests {
     use super::*;
 
     fn ch(url: &str) -> ChapterItem {
-        ChapterItem { name: url.into(), url: url.into(), chapter_number: -1.0, date_upload: 0, locked: false, memo: None }
+        ChapterItem { name: url.into(), url: url.into(), chapter_number: -1.0, date_upload: 0, locked: false, memo: None, scanlator: None }
     }
 
     #[test]

@@ -60,6 +60,8 @@ export const defaults = {
   mangaReaderMode: "webtoon" as MangaMode,
   /** Per-series reading mode by novel id (Mihon's per-series viewer). */
   mangaModeBySeries: {} as Record<string, MangaMode>,
+  /** Scanlators hidden from a title's chapter list, by novel id. */
+  excludedScanlators: {} as Record<string, string[]>,
   mangaFit: "width" as "width" | "height" | "original",
   mangaPageGap: false,
   mangaMaxWidth: 900,

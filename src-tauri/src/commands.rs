@@ -991,6 +991,7 @@ pub fn manga_refresh(s: &AppState, novel: &Novel, details: bool, chapters: bool)
                 chapter_number: c.chapter_number,
                 date_upload: c.date_upload,
                 locked: false,
+                scanlator: c.scanlator.filter(|s| !s.trim().is_empty()),
             })
             .collect();
         return s.db.sync_chapters(novel.id, &list);

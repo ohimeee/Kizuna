@@ -512,7 +512,7 @@ mod tests {
         let db = Db::open(&root.join("t.db")).unwrap();
         let a = db.upsert_listed("1", "/a", "Ice: Lord", None, "manga").unwrap();
         let b = db.upsert_listed("2", "/b", "Ice: Lord", None, "manga").unwrap();
-        let ch = |url: &str| crate::plugins::ChapterItem { name: "Chapter 12".into(), url: url.into(), chapter_number: 12.0, date_upload: 0, locked: false, memo: None };
+        let ch = |url: &str| crate::plugins::ChapterItem { name: "Chapter 12".into(), url: url.into(), chapter_number: 12.0, date_upload: 0, locked: false, memo: None, scanlator: None };
         db.sync_chapters(a, &[ch("x"), ch("y")]).unwrap();
         db.sync_chapters(b, &[ch("z")]).unwrap();
         let (na, nb) = (db.novel(a).unwrap(), db.novel(b).unwrap());
