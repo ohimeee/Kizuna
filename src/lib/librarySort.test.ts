@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LibraryItem } from "./api";
-import { filterLibrary, isCompleted, sortLibrary } from "./librarySort";
+import { filterLibrary, isCompleted, libraryDuplicates, sortLibrary } from "./librarySort";
 
 const item = (id: number, title: string, o: Partial<LibraryItem> = {}): LibraryItem => ({
   id, title, sourceId: "s", url: `/${id}`, cover: null, author: null, description: null, genres: [], status: null,
@@ -47,5 +47,13 @@ describe("filterLibrary", () => {
     expect(isCompleted("COMPLETED")).toBe(true);
     expect(isCompleted("Ongoing")).toBe(false);
     expect(isCompleted(null)).toBe(false);
+  });
+});
+
+describe("libraryDuplicates", () => {
+  it("matches the same title of the same kind, ignoring case and spacing", () => {
+    const list = [item(1, "Solo  Leveling"), item(2, "solo leveling", { kind: "novel" }), item(3, "Solo Leveling 2"), item(4, "SOLO LEVELING", { favorite: false })];
+    expect(libraryDuplicates(list, { id: 9, title: " solo leveling", kind: "manga" }).map((i) => i.id)).toEqual([1]);
+    expect(libraryDuplicates(list, { id: 1, title: "Solo Leveling", kind: "manga" })).toEqual([]);
   });
 });

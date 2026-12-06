@@ -21,6 +21,7 @@
   import { isIOS, isMobile } from "$lib/platform";
   import { webUrl } from "$lib/webUrl";
   import { scanlatorsOf, withoutExcluded } from "$lib/scanlators";
+  import { libraryDuplicates } from "$lib/librarySort";
 
   const id = $derived(Number(page.params.id));
 
@@ -125,6 +126,23 @@
       toast("Removed from library");
       return;
     }
+    // Same title already in the library (another source, usually): ask first, like Mihon.
+    const dups = libraryDuplicates(await api.libraryList().catch(() => []), n);
+    if (dups.length) {
+      const other = await api.novelGet(dups[0].id).catch(() => null);
+      duplicate = { id: dups[0].id, title: dups[0].title, source: other?.sourceName ?? null };
+      dupOpen = true;
+      return;
+    }
+    await chooseCategories();
+  }
+
+  /** Possible duplicate found when adding: the entry already in the library. */
+  let duplicate = $state<{ id: number; title: string; source: string | null } | null>(null);
+  let dupOpen = $state(false);
+
+  async function chooseCategories() {
+    if (!view) return;
     categories = await api.categoriesList();
     if (categories.length) {
       catChoice = new Set(view.categoryIds);
@@ -428,6 +446,19 @@
     </div>
   {/if}
 </div>
+
+<Dialog bind:open={dupOpen} title="Possible duplicate">
+  {#if duplicate}
+    <p class="body-medium">
+      Your library already has <b>{duplicate.title.trim()}</b>{duplicate.source ? ` from ${duplicate.source}` : ""}. Add this one too?
+    </p>
+  {/if}
+  {#snippet actions()}
+    <button class="btn text" onclick={() => { const id = duplicate?.id; dupOpen = false; if (id) goto(`/novel/${id}`); }}>Open it</button>
+    <button class="btn text" onclick={() => (dupOpen = false)}>Cancel</button>
+    <button class="btn" onclick={() => { dupOpen = false; chooseCategories(); }}>Add anyway</button>
+  {/snippet}
+</Dialog>
 
 <Dialog bind:open={groupDialog} title="Scanlators">
   {#each groups as g (g)}
