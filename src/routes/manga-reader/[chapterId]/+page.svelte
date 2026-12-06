@@ -670,12 +670,15 @@
 
   // An error screen always keeps the top bar: without it there is no way back (no pages to tap).
   const chromeVisible = $derived((showControls || !!error) && !showChapterList);
+  /** Grayscale / invert as one CSS filter on the page images (none when both are off). */
+  const pageFilter = $derived([s.mangaGrayscale && "grayscale(1)", s.mangaInvert && "invert(1)"].filter(Boolean).join(" ") || "none");
   const fitClass = $derived(`fit-${s.mangaFit}`);
 </script>
 
 <svelte:window onkeydown={onKey} />
 
 <div class="reader">
+  {#if s.mangaDim > 0}<div class="dim" style:opacity={s.mangaDim / 100}></div>{/if}
   {#if zonesShown}
     <div class="zones" aria-hidden="true">
       {#each tapRects(tapLayout, s.mangaTapInvert).filter((r) => r[4] !== "menu") as [x0, y0, x1, y1, r]}
@@ -684,7 +687,7 @@
     </div>
   {/if}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="stage {fitClass}" class:paged class:touch={isTouch} bind:this={scroller} onscroll={onScroll} onwheel={onWheel} onclick={onPageClick}>
+  <div class="stage {fitClass} bg-{s.mangaBackground}" style:--page-filter={pageFilter} class:paged class:touch={isTouch} bind:this={scroller} onscroll={onScroll} onwheel={onWheel} onclick={onPageClick}>
     {#if loading}
       <div class="center"><div class="spinner"></div></div>
     {:else if error}
@@ -810,6 +813,18 @@
         <label class="row-s"><span>Gap between pages</span><input type="checkbox" checked={s.mangaPageGap} onchange={(e) => settings.set("mangaPageGap", (e.target as HTMLInputElement).checked)} /></label>
       {/if}
       <div class="row-s"><span>Zoom</span><span class="stepper"><button class="icon-btn" onclick={() => (zoom = Math.max(0.3, +(zoom - 0.1).toFixed(2)))}>−</button><span>{Math.round(zoom * 100)}%</span><button class="icon-btn" onclick={() => (zoom = Math.min(3, +(zoom + 0.1).toFixed(2)))}>+</button></span></div>
+      <div class="label-large">Colours</div>
+      <div class="seg">
+        {#each [["black", "Black"], ["gray", "Gray"], ["white", "White"]] as [b, label]}
+          <button class:on={s.mangaBackground === b} onclick={() => settings.set("mangaBackground", b as typeof s.mangaBackground)}>{label}</button>
+        {/each}
+      </div>
+      <div class="row-s"><span>Dim</span>
+        <input class="slider dim-slider" type="range" min="0" max="80" step="5" value={s.mangaDim} oninput={(e) => settings.set("mangaDim", Number((e.target as HTMLInputElement).value))} aria-label="Dim" />
+        <span class="dim-val">{s.mangaDim}%</span>
+      </div>
+      <label class="row-s"><span>Grayscale</span><input type="checkbox" checked={s.mangaGrayscale} onchange={(e) => settings.set("mangaGrayscale", (e.target as HTMLInputElement).checked)} /></label>
+      <label class="row-s"><span>Invert colours</span><input type="checkbox" checked={s.mangaInvert} onchange={(e) => settings.set("mangaInvert", (e.target as HTMLInputElement).checked)} /></label>
       <div class="row-s"><span>Tap zones</span>
         <select class="pick" value={tapLayout} onchange={(e) => setTapLayout((e.target as HTMLSelectElement).value as TapLayout)}>
           {#each TAP_LAYOUTS as [v, label]}<option value={v}>{label}</option>{/each}
@@ -871,6 +886,12 @@
      the status bar and home indicator themselves, as in the novel reader. */
   .reader { position: relative; height: 100%; overflow: hidden; background: #111; color: #eee; }
   .stage { height: 100%; overflow: auto; user-select: none; container-type: size; }
+  .stage.bg-gray { background: #6b6b6b; }
+  .stage.bg-white { background: #fff; }
+  .stage :global(img.page) { filter: var(--page-filter, none); }
+  .dim { position: absolute; inset: 0; z-index: 15; background: #000; pointer-events: none; }
+  .dim-slider { margin: 0 12px; }
+  .dim-val { width: 40px; text-align: right; font-variant-numeric: tabular-nums; }
   .stage.paged { display: grid; place-items: center; overflow: hidden; }
   .strip { margin: 0 auto; display: flex; flex-direction: column; align-items: center; }
   .slot { width: 100%; min-height: 200px; display: flex; justify-content: center; }

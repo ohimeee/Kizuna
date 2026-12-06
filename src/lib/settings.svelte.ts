@@ -69,6 +69,11 @@ export const defaults = {
   mangaTapPaged: "rightLeft" as TapLayout,
   mangaTapWebtoon: "off" as TapLayout,
   mangaTapInvert: "none" as TapInvert,
+  /** Manga reader colours: page background, a dimming layer (0-80 %), grayscale, inverted pages. */
+  mangaBackground: "black" as "black" | "gray" | "white",
+  mangaDim: 0,
+  mangaGrayscale: false,
+  mangaInvert: false,
   mangaMaxWidth: 900,
   /** Android: the manga reader's orientation lock. */
   mangaOrientation: "free" as "free" | "portrait" | "landscape",
