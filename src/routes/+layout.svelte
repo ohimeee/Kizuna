@@ -96,7 +96,10 @@
     const skip = skipTransition;
     skipTransition = false;
     const doc = document as Document & { startViewTransition?: (cb: () => Promise<void>) => unknown };
-    if (!isMobile || skip || !doc.startViewTransition || !nav.from || !nav.to) return;
+    // Not on Android: its WebView shows every transition snapshot black for its first frame or two
+    // (seen frame by frame in screen recordings of tab switches and back navigation), and no CSS
+    // hid it. Switching instantly, as Android apps' tabs do, beats a black flash each time.
+    if (!isMobile || isAndroid || skip || !doc.startViewTransition || !nav.from || !nav.to) return;
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const from = nav.from.url.pathname;
     const to = nav.to.url.pathname;
@@ -207,7 +210,9 @@
   }
 
   /* Page transitions (phones): only the page area moves; the tab bar and the rest stay put. */
-  :global(::view-transition-group(root)) { animation: none; }
+  /* The root isn't captured at all: the tab bar and status strip stay live instead of being
+     swapped for a snapshot. */
+  :global(:root) { view-transition-name: none; }
   :global(::view-transition-old(page)),
   :global(::view-transition-new(page)) {
     animation-duration: 260ms;
