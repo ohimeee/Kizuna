@@ -15,7 +15,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount, tick, untrack } from "svelte";
   import { isAndroid, isMobile } from "$lib/platform";
-  import { keepScreenOn, volumeKeys } from "$lib/reader/device";
+  import { keepScreenOn, setOrientation, volumeKeys } from "$lib/reader/device";
   import * as haptics from "$lib/haptics";
   import { webUrl } from "$lib/webUrl";
   import { clamp, clampPan, DOUBLE_TAP_SCALE, MAX_SCALE, MIN_SCALE, scrollAfterZoom, swipeCommits, zoomAt } from "$lib/reader/zoom";
@@ -608,6 +608,9 @@
     clearTimeout(tapTimer);
   });
   onMount(keepScreenOn);
+  // One call per change (no unlock in between, which could race the next lock); unlock on leave.
+  $effect(() => setOrientation(s.mangaOrientation));
+  onMount(() => () => setOrientation("free"));
   // Android: volume keys turn the page (paged) or scroll most of a screen (webtoon), like Mihon.
   $effect(() => {
     if (!s.volumeKeys) return;
@@ -749,6 +752,12 @@
       {/if}
       <div class="row-s"><span>Zoom</span><span class="stepper"><button class="icon-btn" onclick={() => (zoom = Math.max(0.3, +(zoom - 0.1).toFixed(2)))}>−</button><span>{Math.round(zoom * 100)}%</span><button class="icon-btn" onclick={() => (zoom = Math.min(3, +(zoom + 0.1).toFixed(2)))}>+</button></span></div>
       {#if isAndroid}
+        <div class="label-large">Orientation</div>
+        <div class="seg">
+          {#each [["free", "Free"], ["portrait", "Portrait"], ["landscape", "Landscape"]] as [o, label]}
+            <button class:on={s.mangaOrientation === o} onclick={() => settings.set("mangaOrientation", o as typeof s.mangaOrientation)}>{label}</button>
+          {/each}
+        </div>
         <label class="row-s"><span>Volume keys turn pages</span><input type="checkbox" checked={s.volumeKeys} onchange={(e) => settings.set("volumeKeys", (e.target as HTMLInputElement).checked)} /></label>
         {#if s.volumeKeys}
           <label class="row-s"><span>Invert volume keys</span><input type="checkbox" checked={s.volumeKeysInverted} onchange={(e) => settings.set("volumeKeysInverted", (e.target as HTMLInputElement).checked)} /></label>
@@ -827,7 +836,8 @@
   .slider { flex: 1; accent-color: var(--primary); }
   .slider.rtl { direction: rtl; }
   .sheet-scrim { position: absolute; inset: 0; z-index: 40; }
-  .sheet { position: absolute; top: calc(72px + var(--safe-top)); right: 12px; z-index: 41; width: 340px; display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: var(--radius-l); background: var(--surface-container-high); color: var(--on-surface); box-shadow: 0 8px 24px rgb(0 0 0 / 0.4); }
+  .sheet { position: absolute; top: calc(72px + var(--safe-top)); right: 12px; z-index: 41; width: 340px; display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: var(--radius-l); background: var(--surface-container-high); color: var(--on-surface); box-shadow: 0 8px 24px rgb(0 0 0 / 0.4); max-height: calc(100% - 84px - var(--safe-top) - var(--safe-bottom)); overflow-y: auto; overscroll-behavior: contain; }
+  .sheet > * { flex: none; }
   .seg { display: flex; border: 1px solid var(--outline); border-radius: 18px; overflow: hidden; }
   .seg button { flex: 1; height: 34px; border: none; background: none; color: var(--on-surface-variant); font-size: 13px; }
   .seg button + button { border-left: 1px solid var(--outline); }
@@ -841,7 +851,7 @@
   .keys dt { display: flex; gap: 4px; }
   .keys dd { margin: 0; color: var(--on-surface-variant); }
   @media (max-width: 600px) {
-    .sheet { left: 12px; right: 12px; width: auto; max-height: calc(100% - 96px - var(--safe-top) - var(--safe-bottom)); overflow-y: auto; }
+    .sheet { left: 12px; right: 12px; width: auto; max-height: calc(100% - 96px - var(--safe-top) - var(--safe-bottom)); }
     .chrome.bottom { gap: 2px; padding-left: 4px; padding-right: 4px; }
   }
   @media (pointer: coarse) { .seg button { height: 40px; } }

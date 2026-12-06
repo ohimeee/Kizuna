@@ -42,3 +42,10 @@ export function volumeKeys(onTurn: (delta: 1 | -1) => void, inverted: boolean): 
     invoke("volume_keys", { on: false }).catch(() => {});
   };
 }
+
+export type Orientation = "free" | "portrait" | "landscape";
+
+/** Android: locks the screen to portrait or landscape; "free" unlocks it. */
+export function setOrientation(mode: Orientation): void {
+  if (isAndroid) invoke("screen_orientation", { mode }).catch(() => {});
+}

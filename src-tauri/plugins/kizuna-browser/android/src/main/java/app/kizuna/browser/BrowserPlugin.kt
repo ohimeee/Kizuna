@@ -3,6 +3,7 @@ package app.kizuna.browser
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Color
 import android.view.Gravity
@@ -43,6 +44,7 @@ import org.json.JSONTokener
 @InvokeArg class AppearanceArgs { var style: String = "system" }
 @InvokeArg class PathArgs { lateinit var path: String }
 @InvokeArg class OnArgs { var on: Boolean = false }
+@InvokeArg class OrientationArgs { var mode: String = "free" }
 @InvokeArg class SaveFileArgs { lateinit var path: String; lateinit var name: String; var mime: String = "application/octet-stream" }
 
 /**
@@ -90,6 +92,19 @@ class BrowserPlugin(private val activity: Activity) : Plugin(activity) {
     activity.runOnUiThread {
       if (args.on) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
       else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+      invoke.resolve()
+    }
+  }
+
+  /** Manga reader: lock the screen to portrait or landscape ("free" follows the sensor again). */
+  @Command fun orientation(invoke: Invoke) {
+    val mode = invoke.parseArgs(OrientationArgs::class.java).mode
+    activity.runOnUiThread {
+      activity.requestedOrientation = when (mode) {
+        "portrait" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+      }
       invoke.resolve()
     }
   }

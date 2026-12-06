@@ -626,6 +626,20 @@ pub async fn keep_screen_on(app: tauri::AppHandle, on: bool) {
     let _ = (app, on);
 }
 
+/// Android: the manga reader's orientation lock ("free", "portrait" or "landscape").
+#[tauri::command]
+pub async fn screen_orientation(app: tauri::AppHandle, mode: String) {
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        if let Some(b) = app.try_state::<tauri_plugin_kizuna_browser::Browser<tauri::Wry>>() {
+            let _ = b.set_orientation(&mode);
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = (app, mode);
+}
+
 /// Android: while on, the volume keys turn pages (`kizuna-volume-key` window events).
 #[tauri::command]
 pub async fn volume_keys(app: tauri::AppHandle, on: bool) {

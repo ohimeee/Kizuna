@@ -46,6 +46,11 @@ pub struct Status {
 }
 
 #[derive(Serialize)]
+struct OrientationArgs<'a> {
+    mode: &'a str,
+}
+
+#[derive(Serialize)]
 struct OnArgs {
     on: bool,
 }
@@ -128,6 +133,11 @@ impl<R: Runtime> Browser<R> {
     /// Android: keeps the screen on while a reader is open.
     pub fn keep_screen_on(&self, on: bool) -> Result<(), String> {
         self.call::<serde_json::Value>("keepScreenOn", OnArgs { on }).map(|_| ())
+    }
+
+    /// Android: locks the screen to "portrait" or "landscape"; "free" unlocks it.
+    pub fn set_orientation(&self, mode: &str) -> Result<(), String> {
+        self.call::<serde_json::Value>("orientation", OrientationArgs { mode }).map(|_| ())
     }
 
     /// Android: while on, the volume keys reach the page as `kizuna-volume-key` events

@@ -56,6 +56,8 @@ export const defaults = {
   mangaFit: "width" as "width" | "height" | "original",
   mangaPageGap: false,
   mangaMaxWidth: 900,
+  /** Android: the manga reader's orientation lock. */
+  mangaOrientation: "free" as "free" | "portrait" | "landscape",
   /** Android: volume keys turn pages in both readers (down = next, like Mihon). */
   volumeKeys: false,
   volumeKeysInverted: false,

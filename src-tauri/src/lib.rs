@@ -189,6 +189,7 @@ pub fn run() {
             commands::status_bar_set_hidden,
             commands::keep_screen_on,
             commands::volume_keys,
+            commands::screen_orientation,
             commands::appearance_set,
             commands::share_link,
             commands::log_breadcrumb,
