@@ -25,12 +25,14 @@
     loaded = true;
   }
 
-  async function updateLibrary() {
+  async function updateLibrary(category?: number) {
+    menuOpen = false;
     updating = true;
     try {
-      const r = await api.libraryUpdate();
+      const r = await api.libraryUpdate(category);
       await load();
-      toast(r.newChapters ? `${r.newChapters} new chapter${r.newChapters === 1 ? "" : "s"}${r.downloads ? `, ${r.downloads} downloading` : ""}` : "No new chapters");
+      if (r.checked === 0) toast("Nothing to update");
+      else toast(r.newChapters ? `${r.newChapters} new chapter${r.newChapters === 1 ? "" : "s"}${r.downloads ? `, ${r.downloads} downloading` : ""}` : "No new chapters");
       if (r.errors.length) toast(`${r.errors.length} failed: ${r.errors[0]}`, undefined, 8000);
     } catch (e) {
       toast(errorText(e));
@@ -111,6 +113,15 @@
     return sortLibrary(list, v.librarySort, v.librarySortDesc, v.librarySeed);
   });
 
+  // The ⋮ menu: update just the open category, or open a random title from what's shown.
+  let menuOpen = $state(false);
+  const tabName = $derived(tabs.find((t) => t.id === tab)?.name ?? "");
+  function openRandom() {
+    menuOpen = false;
+    if (!shown.length) return toast("Nothing to pick from");
+    goto(`/novel/${shown[Math.floor(Math.random() * shown.length)].id}`);
+  }
+
   // The grid is virtualized by rows: work out how many columns fit (what CSS auto-fill would
   // pick from --cover-min) and hand VirtualList one row of covers at a time.
   let gridEl = $state<HTMLDivElement>();
@@ -159,8 +170,19 @@
     {/if}
     <input class="text-field search" placeholder="Search library" bind:value={query} />
     <button class="icon-btn" class:active={showSort} title="Sort & filter" onclick={() => (showSort = !showSort)}><Icon name="filter_list" /></button>
-    <button class="icon-btn" title="Update library" disabled={updating} onclick={updateLibrary}><Icon name="refresh" class={updating ? "spin" : ""} /></button>
+    <button class="icon-btn" title="Update library" disabled={updating} onclick={() => updateLibrary()}><Icon name="refresh" class={updating ? "spin" : ""} /></button>
+    <button class="icon-btn" class:active={menuOpen} title="More" onclick={() => (menuOpen = !menuOpen)}><Icon name="more_vert" /></button>
   </header>
+  {#if menuOpen}
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <div class="menu-scrim" onclick={() => (menuOpen = false)}></div>
+    <div class="menu" role="menu">
+      {#if categories.length}
+        <button role="menuitem" disabled={updating} onclick={() => updateLibrary(tab)}><Icon name="refresh" size={20} />Update “{tabName}”</button>
+      {/if}
+      <button role="menuitem" onclick={openRandom}><Icon name="shuffle" size={20} />Open a random entry</button>
+    </div>
+  {/if}
 
   {#if tabs.length > 1}
     <div class="tabs">
@@ -258,6 +280,34 @@
   }
   .tabs button.on { color: var(--primary); border-bottom-color: var(--primary); }
   .count { opacity: 0.7; font-size: 12px; }
+  .menu-scrim { position: fixed; inset: 0; z-index: 30; }
+  .menu {
+    position: absolute;
+    top: calc(56px + var(--safe-top, 0px));
+    right: 12px;
+    z-index: 31;
+    min-width: 220px;
+    padding: 8px 0;
+    border-radius: var(--radius-s);
+    background: var(--surface-container);
+    box-shadow: 0 4px 16px rgb(0 0 0 / 0.25);
+  }
+  .menu button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    height: 48px;
+    padding: 0 16px;
+    border: none;
+    background: none;
+    color: var(--on-surface);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .menu button:hover { background: color-mix(in srgb, var(--on-surface) 8%, transparent); }
+  .menu button:disabled { opacity: 0.38; }
   .sortbar {
     display: flex;
     flex-direction: column;

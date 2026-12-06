@@ -175,7 +175,8 @@ export const api = {
   chaptersSetBookmark: (ids: number[], bookmark: boolean) => invoke<void>("chapters_set_bookmark", { ids, bookmark }),
 
   libraryList: () => invoke<LibraryItem[]>("library_list"),
-  libraryUpdate: () => invoke<LibraryUpdateResult>("library_update"),
+  /** Whole library, or one category (-1 = titles without a category). */
+  libraryUpdate: (category?: number) => invoke<LibraryUpdateResult>("library_update", { category: category ?? null }),
   /** Android: background update every `hours` (0 = off). */
   scheduleLibraryUpdates: (hours: number) => invoke<void>("library_schedule_updates", { hours }),
   categoriesList: () => invoke<Category[]>("categories_list"),

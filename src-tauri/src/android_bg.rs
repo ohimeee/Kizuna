@@ -115,7 +115,7 @@ pub extern "system" fn Java_app_kizuna_beta_LibraryUpdateJob_00024Updater_native
                 let _ = env.exception_clear();
             }
         };
-        let mut res = crate::commands::update_library(&state, |done, total, title| report(0, done, total, title))?;
+        let mut res = crate::commands::update_library(&state, None, |done, total, title| report(0, done, total, title))?;
         eprintln!("background update: {} checked, {} new, {} errors in {} ms", res.checked, res.new_chapters, res.errors.len(), t.elapsed().as_millis());
         // "Download new chapters": right here, since the app's download queue may not be running.
         let items = crate::commands::auto_download_items(&state, &res)?;

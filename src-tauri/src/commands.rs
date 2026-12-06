@@ -457,11 +457,19 @@ pub fn auto_download_items(s: &AppState, res: &LibraryUpdateResult) -> anyhow::R
     Ok(items)
 }
 
-/// Checks every library title for new chapters. `progress(done, total, title)` is called before
-/// each title. Shared by the in-app update and Android's background update.
-pub fn update_library(s: &AppState, mut progress: impl FnMut(usize, usize, &str)) -> anyhow::Result<LibraryUpdateResult> {
+/// Checks every library title (or one category's: -1 = titles without a category) for new
+/// chapters. `progress(done, total, title)` is called before each title. Shared by the in-app
+/// update and Android's background update.
+pub fn update_library(
+    s: &AppState,
+    category: Option<i64>,
+    mut progress: impl FnMut(usize, usize, &str),
+) -> anyhow::Result<LibraryUpdateResult> {
     let mut res = LibraryUpdateResult { new_chapters: 0, checked: 0, errors: vec![], updated: vec![], downloads: 0, started: db::now_ms() };
-    let library = s.db.library()?;
+    let mut library = s.db.library()?;
+    if let Some(c) = category {
+        library.retain(|i| if c == -1 { i.category_ids.is_empty() } else { i.category_ids.contains(&c) });
+    }
     let total = library.len();
     for (i, item) in library.into_iter().enumerate() {
         let n = item.novel;
@@ -505,9 +513,13 @@ pub fn library_schedule_updates(hours: u32) -> CmdResult<()> {
 }
 
 #[tauri::command]
-pub async fn library_update(state: Shared<'_>, app: tauri::AppHandle) -> CmdResult<LibraryUpdateResult> {
+pub async fn library_update(
+    state: Shared<'_>,
+    app: tauri::AppHandle,
+    category: Option<i64>,
+) -> CmdResult<LibraryUpdateResult> {
     blocking(&state, move |s| {
-        let mut res = update_library(s, |_, _, _| {})?;
+        let mut res = update_library(s, category, |_, _, _| {})?;
         let items = auto_download_items(s, &res)?;
         res.downloads = items.len();
         if !items.is_empty() {
