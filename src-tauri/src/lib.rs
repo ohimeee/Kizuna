@@ -191,6 +191,8 @@ pub fn run() {
             commands::share_link,
             commands::log_breadcrumb,
             commands::backup_import,
+            commands::backup_create,
+            commands::backup_file_name,
             commands::downloads_location,
             commands::downloads_set_location,
             commands::downloads_open_folder,

@@ -1,5 +1,16 @@
 // Typed wrappers around the Rust commands in src-tauri/src/commands.rs.
 import { invoke } from "@tauri-apps/api/core";
+import { isAndroid } from "./platform";
+
+/** Bytes as base64, via FileReader (fast for multi-MB files, unlike a char-by-char loop). */
+function toBase64(bytes: Uint8Array): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).slice(String(r.result).indexOf(",") + 1));
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(new Blob([bytes as BlobPart]));
+  });
+}
 
 export interface FilterOption { label: string; value: string }
 export interface FilterDef { id: string; name: string; options: FilterOption[] }
@@ -102,6 +113,16 @@ export interface UpdateItem { chapter: Chapter; novelTitle: string; novelCover: 
 export const readerHref = (kind: string | undefined, chapterId: number) =>
   kind === "manga" ? `/manga-reader/${chapterId}` : `/reader/${chapterId}`;
 export interface LibraryUpdateResult { newChapters: number; checked: number; errors: string[]; downloads: number }
+export interface BackupCreateResult {
+  entries: number;
+  chapters: number;
+  categories: number;
+  /** Entries left out (sources without a numeric id). */
+  skipped: number;
+  /** False when the user backed out of the phone's "Save to…" picker. */
+  saved: boolean;
+}
+
 export interface BackupImportResult {
   novels: number;
   manga: number;
@@ -116,7 +137,12 @@ export interface BackupImportResult {
 export const api = {
   sourcesInstalled: () => invoke<InstalledSource[]>("sources_installed"),
   /** The backup file's bytes go as the raw request body. */
-  backupImport: (bytes: Uint8Array) => invoke<BackupImportResult>("backup_import", bytes),
+  // Android's IPC can't carry a raw binary body (it arrived as JSON and the import refused it),
+  // so the file goes as base64 there.
+  backupImport: async (bytes: Uint8Array) =>
+    invoke<BackupImportResult>("backup_import", isAndroid ? { base64: await toBase64(bytes) } : bytes),
+  backupCreate: (path?: string) => invoke<BackupCreateResult>("backup_create", { path: path ?? null }),
+  backupFileName: () => invoke<string>("backup_file_name"),
   sourcesIndex: (url?: string) => invoke<IndexEntry[]>("sources_index", { url }),
   sourceInstall: (entry: IndexEntry) => invoke<SourceInfo>("source_install", { entry }),
   sourceUninstall: (sourceId: string) => invoke<void>("source_uninstall", { sourceId }),

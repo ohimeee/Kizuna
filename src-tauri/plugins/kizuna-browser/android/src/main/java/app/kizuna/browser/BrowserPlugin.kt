@@ -9,6 +9,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import androidx.activity.result.ActivityResult
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -22,6 +23,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
@@ -36,6 +38,7 @@ import org.json.JSONTokener
 @InvokeArg class StatusBarArgs { var hidden: Boolean = false }
 @InvokeArg class ShareArgs { lateinit var url: String; var title: String? = null }
 @InvokeArg class AppearanceArgs { var style: String = "system" }
+@InvokeArg class SaveFileArgs { lateinit var path: String; lateinit var name: String; var mime: String = "application/octet-stream" }
 
 /**
  * Android side of Kizuna's browser fetching (`src/browser.rs`): a real WebView page, kept out of
@@ -191,6 +194,41 @@ class BrowserPlugin(private val activity: Activity) : Plugin(activity) {
       activity.startActivity(Intent.createChooser(send, args.title))
       invoke.resolve()
     }
+  }
+
+  /**
+   * "Save to…": the system file picker (Files, Drive, Downloads…) for a new document named
+   * [SaveFileArgs.name]; the file at [SaveFileArgs.path] (written by Rust in the app's cache) is
+   * copied there. Resolves `{ saved: false }` when the user backs out.
+   */
+  @Command fun saveFile(invoke: Invoke) {
+    val args = invoke.parseArgs(SaveFileArgs::class.java)
+    val pick = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+      addCategory(Intent.CATEGORY_OPENABLE)
+      type = args.mime
+      putExtra(Intent.EXTRA_TITLE, args.name)
+    }
+    startActivityForResult(invoke, pick, "saveFileResult")
+  }
+
+  @ActivityCallback
+  private fun saveFileResult(invoke: Invoke, result: ActivityResult) {
+    val uri = result.data?.data
+    if (result.resultCode != Activity.RESULT_OK || uri == null) {
+      invoke.resolve(JSObject().put("saved", false))
+      return
+    }
+    val args = invoke.parseArgs(SaveFileArgs::class.java)
+    Thread {
+      try {
+        activity.contentResolver.openOutputStream(uri, "wt")!!.use { out ->
+          java.io.File(args.path).inputStream().use { it.copyTo(out) }
+        }
+        invoke.resolve(JSObject().put("saved", true))
+      } catch (e: Exception) {
+        invoke.reject("Couldn't save the file: ${e.message}")
+      }
+    }.start()
   }
 
   /** Status bar / navigation bar icon colour for the app's Light/Dark choice ("system" follows the phone). */

@@ -61,6 +61,19 @@ struct PathArgs<'a> {
 }
 
 #[derive(Serialize)]
+struct SaveFileArgs<'a> {
+    path: &'a str,
+    name: &'a str,
+    mime: &'a str,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct SaveFileResult {
+    saved: bool,
+}
+
+#[derive(Serialize)]
 struct ShareArgs<'a> {
     url: &'a str,
     title: Option<&'a str>,
@@ -116,6 +129,13 @@ impl<R: Runtime> Browser<R> {
     /// Opens the system share sheet for a link.
     pub fn share(&self, url: &str, title: Option<&str>) -> Result<(), String> {
         self.call::<serde_json::Value>("share", ShareArgs { url, title }).map(|_| ())
+    }
+
+    /// Android: the system "Save to…" picker; copies the file at `path` to the document the user
+    /// creates. Ok(false) when they back out. Blocks until the picker closes, so call it off the
+    /// main thread.
+    pub fn save_file(&self, path: &str, name: &str, mime: &str) -> Result<bool, String> {
+        self.call::<SaveFileResult>("saveFile", SaveFileArgs { path, name, mime }).map(|r| r.saved)
     }
 
     /// Native UI appearance: "light", "dark" or "system" (status bar text, sheets, pickers).

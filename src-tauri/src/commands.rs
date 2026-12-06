@@ -930,13 +930,18 @@ pub struct BackupImportResult {
     repos: Vec<String>,
 }
 
-/// Imports a Kizuna Android / Mihon backup. The request body is the file's raw bytes.
+/// Imports a Kizuna Android / Mihon backup. The request body is the file's raw bytes, or on
+/// Android (whose IPC can't carry a raw body) `{ "base64": "..." }`.
 #[tauri::command]
 pub async fn backup_import(state: Shared<'_>, request: tauri::ipc::Request<'_>) -> CmdResult<BackupImportResult> {
-    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
-        return Err("expected the backup file's bytes".into());
+    let bytes = match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) => bytes.clone(),
+        tauri::ipc::InvokeBody::Json(v) => {
+            use base64::Engine;
+            let text = v.get("base64").and_then(|b| b.as_str()).ok_or("expected the backup file's bytes")?;
+            base64::engine::general_purpose::STANDARD.decode(text).map_err(|e| format!("the backup file is damaged ({e})"))?
+        }
     };
-    let bytes = bytes.clone();
     blocking(&state, move |s| {
         let backup = crate::backup::parse(&bytes)?;
         let installed_novel: std::collections::HashSet<String> =
@@ -964,6 +969,80 @@ pub async fn backup_import(state: Shared<'_>, request: tauri::ipc::Request<'_>) 
         Ok(BackupImportResult { summary, repos })
     })
     .await
+}
+
+// ---- backup export -------------------------------------------------------------------------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupCreateResult {
+    #[serde(flatten)]
+    summary: crate::backup::ExportSummary,
+    /// False when the user backed out of the phone's "Save to…" picker.
+    saved: bool,
+}
+
+/// Backup file name, Mihon style: `kizuna_2026-12-06_14-30.tachibk` (local time).
+#[tauri::command]
+pub fn backup_file_name() -> String {
+    format!("kizuna_{}.tachibk", chrono::Local::now().format("%Y-%m-%d_%H-%M"))
+}
+
+/// Writes a backup of the library (restorable here and in the old Android app). Desktop: to
+/// `path`, chosen in a save dialog. Android: into the app's cache, then the system "Save to…"
+/// picker copies it where the user wants it (`path` is ignored).
+#[tauri::command]
+pub async fn backup_create(app: tauri::AppHandle, state: Shared<'_>, path: Option<String>) -> CmdResult<BackupCreateResult> {
+    let (bytes, summary) = blocking(&state, |s| {
+        let mut names: std::collections::HashMap<String, String> =
+            s.plugins.list().into_iter().filter_map(|(_, info)| info.ok().map(|i| (i.id, i.name))).collect();
+        let settings = s.db.settings()?;
+        if let Some(cache) = settings.get(MANGA_SOURCE_CACHE).and_then(|v| v.as_object()) {
+            for (id, v) in cache {
+                if let Some(name) = v.get("name").and_then(|n| n.as_str()) {
+                    names.entry(id.clone()).or_insert_with(|| name.to_string());
+                }
+            }
+        }
+        let repos: Vec<String> = settings
+            .get("mangaRepos")
+            .and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|r| r.as_str().map(str::to_string)).collect())
+            .unwrap_or_default();
+        crate::backup::export(&s.db, &names, &repos)
+    })
+    .await?;
+
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        let _ = path;
+        let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let tmp = dir.join("backup.tachibk");
+        std::fs::write(&tmp, &bytes).map_err(|e| e.to_string())?;
+        let name = backup_file_name();
+        let tmp_path = tmp.to_string_lossy().into_owned();
+        let handle = app.clone();
+        // The picker blocks until it closes: off the async runtime.
+        let saved = tauri::async_runtime::spawn_blocking(move || {
+            let browser = handle
+                .try_state::<tauri_plugin_kizuna_browser::Browser<tauri::Wry>>()
+                .ok_or_else(|| "saving files isn't available".to_string())?;
+            browser.save_file(&tmp_path, &name, "application/octet-stream")
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+        let _ = std::fs::remove_file(&tmp);
+        Ok(BackupCreateResult { summary, saved })
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        let path = path.ok_or_else(|| "no file chosen".to_string())?;
+        std::fs::write(&path, &bytes).map_err(|e| format!("Couldn't write the backup: {e}"))?;
+        Ok(BackupCreateResult { summary, saved: true })
+    }
 }
 
 // ---- download location -----------------------------------------------------------------------

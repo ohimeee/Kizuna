@@ -7,6 +7,7 @@
   import { settings } from "$lib/settings.svelte";
   import { downloads } from "$lib/downloads.svelte";
   import { backupImport } from "$lib/backupImport.svelte";
+  import { backupCreate } from "$lib/backupCreate.svelte";
   import { downloadLocation } from "$lib/downloadLocation.svelte";
   import { onboarding } from "$lib/onboarding.svelte";
   import { updater } from "$lib/updater.svelte";
@@ -267,6 +268,9 @@
         </a>
         <button class="row link btn-row" disabled={backupImport.importing} onclick={() => backupImport.pick()}>
           <Icon name="settings_backup_restore" /><span>{backupImport.importing ? "Importing…" : "Import backup from the phone app"}</span>
+        </button>
+        <button class="row link btn-row" disabled={backupCreate.creating} onclick={() => backupCreate.run()}>
+          <Icon name="upload" /><span>{backupCreate.creating ? "Creating backup…" : "Create backup"}</span>
         </button>
         <!-- iOS keeps downloads inside the app's own storage: no folder picker or Explorer -->
         {#if !isMobile}
