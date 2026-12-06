@@ -8,7 +8,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { downloads } from "$lib/downloads.svelte";
   import { backupImport } from "$lib/backupImport.svelte";
-  import { backupCreate } from "$lib/backupCreate.svelte";
+  import { backupCreate, libraryExport } from "$lib/backupCreate.svelte";
   import { downloadLocation } from "$lib/downloadLocation.svelte";
   import { onboarding } from "$lib/onboarding.svelte";
   import { updater } from "$lib/updater.svelte";
@@ -311,6 +311,10 @@
         </button>
         <button class="row link btn-row" disabled={backupCreate.creating} onclick={() => backupCreate.run()}>
           <Icon name="upload" /><span>{backupCreate.creating ? "Creating backup…" : "Create backup"}</span>
+        </button>
+        <button class="row link btn-row" disabled={libraryExport.exporting} onclick={() => libraryExport.run()}>
+          <Icon name="list" />
+          <span class="two-line"><span>{libraryExport.exporting ? "Exporting…" : "Export library list"}</span><span class="body-small muted">A CSV of your titles, authors, sources and categories</span></span>
         </button>
         {#if isAndroid}
           <button class="row link btn-row" disabled={clearingCookies} onclick={clearCookies}>

@@ -153,6 +153,9 @@ export const api = {
     invoke<BackupImportResult>("backup_import", isAndroid ? { base64: await toBase64(bytes) } : bytes),
   backupCreate: (path?: string) => invoke<BackupCreateResult>("backup_create", { path: path ?? null }),
   backupFileName: () => invoke<string>("backup_file_name"),
+  /** CSV of the library (title, author, source, categories…); false when the save was cancelled. */
+  libraryExport: (path?: string) => invoke<boolean>("library_export", { path: path ?? null }),
+  libraryExportFileName: () => invoke<string>("library_export_file_name"),
   sourcesIndex: (url?: string) => invoke<IndexEntry[]>("sources_index", { url }),
   sourceInstall: (entry: IndexEntry) => invoke<SourceInfo>("source_install", { entry }),
   sourceUninstall: (sourceId: string) => invoke<void>("source_uninstall", { sourceId }),

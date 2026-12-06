@@ -5,6 +5,7 @@ pub mod browser;
 pub mod commands;
 pub mod db;
 pub mod downloads;
+pub mod library_csv;
 pub mod manga;
 pub mod plugins;
 mod smoke;
@@ -199,6 +200,8 @@ pub fn run() {
             commands::log_breadcrumb,
             commands::backup_import,
             commands::backup_create,
+            commands::library_export,
+            commands::library_export_file_name,
             commands::app_arch,
             commands::android_update_download,
             commands::android_update_install,

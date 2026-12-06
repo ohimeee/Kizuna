@@ -1124,17 +1124,10 @@ pub fn backup_file_name() -> String {
 #[tauri::command]
 pub async fn backup_create(app: tauri::AppHandle, state: Shared<'_>, path: Option<String>) -> CmdResult<BackupCreateResult> {
     let (bytes, summary) = blocking(&state, |s| {
-        let mut names: std::collections::HashMap<String, String> =
-            s.plugins.list().into_iter().filter_map(|(_, info)| info.ok().map(|i| (i.id, i.name))).collect();
-        let settings = s.db.settings()?;
-        if let Some(cache) = settings.get(MANGA_SOURCE_CACHE).and_then(|v| v.as_object()) {
-            for (id, v) in cache {
-                if let Some(name) = v.get("name").and_then(|n| n.as_str()) {
-                    names.entry(id.clone()).or_insert_with(|| name.to_string());
-                }
-            }
-        }
-        let repos: Vec<String> = settings
+        let names = source_names(s)?;
+        let repos: Vec<String> = s
+            .db
+            .settings()?
             .get("mangaRepos")
             .and_then(|v| v.as_array())
             .map(|a| a.iter().filter_map(|r| r.as_str().map(str::to_string)).collect())
@@ -1142,37 +1135,75 @@ pub async fn backup_create(app: tauri::AppHandle, state: Shared<'_>, path: Optio
         crate::backup::export(&s.db, &names, &repos)
     })
     .await?;
+    let saved = save_bytes(&app, bytes, &backup_file_name(), "application/octet-stream", path).await?;
+    Ok(BackupCreateResult { summary, saved })
+}
 
+/// Source id -> name, for installed novel plugins and every manga source seen.
+fn source_names(s: &AppState) -> anyhow::Result<std::collections::HashMap<String, String>> {
+    let mut names: std::collections::HashMap<String, String> =
+        s.plugins.list().into_iter().filter_map(|(_, info)| info.ok().map(|i| (i.id, i.name))).collect();
+    if let Some(cache) = s.db.settings()?.get(MANGA_SOURCE_CACHE).and_then(|v| v.as_object()) {
+        for (id, v) in cache {
+            if let Some(name) = v.get("name").and_then(|n| n.as_str()) {
+                names.entry(id.clone()).or_insert_with(|| name.to_string());
+            }
+        }
+    }
+    Ok(names)
+}
+
+/// Saves a file the user asked for. Android: the system "Save to…" picker (false if they back
+/// out). Desktop: `path`, picked by the page's save dialog.
+async fn save_bytes(app: &tauri::AppHandle, bytes: Vec<u8>, name: &str, mime: &str, path: Option<String>) -> CmdResult<bool> {
     #[cfg(target_os = "android")]
     {
         use tauri::Manager;
         let _ = path;
         let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?;
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let tmp = dir.join("backup.tachibk");
+        let tmp = dir.join("export.tmp");
         std::fs::write(&tmp, &bytes).map_err(|e| e.to_string())?;
-        let name = backup_file_name();
         let tmp_path = tmp.to_string_lossy().into_owned();
-        let handle = app.clone();
+        let (handle, name, mime) = (app.clone(), name.to_string(), mime.to_string());
         // The picker blocks until it closes: off the async runtime.
         let saved = tauri::async_runtime::spawn_blocking(move || {
             let browser = handle
                 .try_state::<tauri_plugin_kizuna_browser::Browser<tauri::Wry>>()
                 .ok_or_else(|| "saving files isn't available".to_string())?;
-            browser.save_file(&tmp_path, &name, "application/octet-stream")
+            browser.save_file(&tmp_path, &name, &mime)
         })
         .await
         .map_err(|e| e.to_string())??;
         let _ = std::fs::remove_file(&tmp);
-        Ok(BackupCreateResult { summary, saved })
+        Ok(saved)
     }
     #[cfg(not(target_os = "android"))]
     {
-        let _ = app;
+        let _ = (app, name, mime);
         let path = path.ok_or_else(|| "no file chosen".to_string())?;
-        std::fs::write(&path, &bytes).map_err(|e| format!("Couldn't write the backup: {e}"))?;
-        Ok(BackupCreateResult { summary, saved: true })
+        std::fs::write(&path, &bytes).map_err(|e| format!("Couldn't write the file: {e}"))?;
+        Ok(true)
     }
+}
+
+/// The library as a CSV file name with today's date.
+#[tauri::command]
+pub fn library_export_file_name() -> String {
+    chrono::Local::now().format("kizuna_library_%Y-%m-%d.csv").to_string()
+}
+
+/// Library list export (Mihon's): one CSV row per library title. Returns false when the user
+/// backed out of the picker.
+#[tauri::command]
+pub async fn library_export(app: tauri::AppHandle, state: Shared<'_>, path: Option<String>) -> CmdResult<bool> {
+    let csv = blocking(&state, |s| {
+        let names = source_names(s)?;
+        let cats: std::collections::HashMap<i64, String> = s.db.categories()?.into_iter().map(|c| (c.id, c.name)).collect();
+        Ok(crate::library_csv::build(&s.db.library()?, &names, &cats))
+    })
+    .await?;
+    save_bytes(&app, csv.into_bytes(), &library_export_file_name(), "text/csv", path).await
 }
 
 // ---- Android in-app updates ----------------------------------------------------------------

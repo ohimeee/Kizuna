@@ -34,4 +34,29 @@ class BackupCreateStore {
   }
 }
 
+/** Library list as a CSV (a spreadsheet of titles), for keeping track outside Kizuna. */
+class LibraryExportStore {
+  exporting = $state(false);
+
+  async run() {
+    if (this.exporting) return;
+    this.exporting = true;
+    try {
+      let path: string | undefined;
+      if (!isAndroid) {
+        const chosen = await save({ defaultPath: await api.libraryExportFileName(), filters: [{ name: "CSV", extensions: ["csv"] }] });
+        if (!chosen) return;
+        path = chosen;
+      }
+      if (await api.libraryExport(path)) toast("Library list saved");
+    } catch (err) {
+      toast(`Couldn't export the library: ${errorText(err)}`);
+    } finally {
+      this.exporting = false;
+    }
+  }
+}
+
+export const libraryExport = new LibraryExportStore();
+
 export const backupCreate = new BackupCreateStore();
