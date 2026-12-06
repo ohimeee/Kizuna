@@ -3,4 +3,7 @@
   <!-- In-app updates: hand a downloaded APK to the system installer (installApk). The APK is
        shared through the app's own FileProvider (<package>.fileprovider, which covers the cache). -->
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+  <!-- Background library updates: ask to be left out of battery optimisation (allowBackground),
+       as Mihon does; some phones otherwise kill the update job. -->
+  <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 </manifest>

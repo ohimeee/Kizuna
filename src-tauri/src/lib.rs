@@ -191,6 +191,8 @@ pub fn run() {
             commands::keep_screen_on,
             commands::volume_keys,
             commands::screen_orientation,
+            commands::battery_optimized,
+            commands::battery_allow,
             commands::appearance_set,
             commands::share_link,
             commands::log_breadcrumb,

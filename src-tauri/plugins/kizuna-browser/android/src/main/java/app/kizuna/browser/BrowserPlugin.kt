@@ -5,6 +5,9 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
 import android.graphics.Color
 import android.view.Gravity
 import android.view.KeyEvent
@@ -92,6 +95,28 @@ class BrowserPlugin(private val activity: Activity) : Plugin(activity) {
     activity.runOnUiThread {
       if (args.on) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
       else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+      invoke.resolve()
+    }
+  }
+
+  /** Whether battery optimisation still applies to the app (it can stop background updates). */
+  @Command fun batteryOptimized(invoke: Invoke) {
+    val pm = activity.getSystemService(PowerManager::class.java)
+    val out = JSObject()
+    out.put("optimized", !pm.isIgnoringBatteryOptimizations(activity.packageName))
+    invoke.resolve(out)
+  }
+
+  /** Opens the system dialog that leaves the app out of battery optimisation. */
+  @SuppressLint("BatteryLife")
+  @Command fun allowBackground(invoke: Invoke) {
+    activity.runOnUiThread {
+      try {
+        activity.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${activity.packageName}")))
+      } catch (e: Exception) {
+        // Some phones lack that dialog: the full list instead.
+        activity.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+      }
       invoke.resolve()
     }
   }

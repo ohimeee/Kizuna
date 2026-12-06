@@ -5,6 +5,7 @@
   import Icon from "$lib/components/Icon.svelte";
   import ThemePicker from "$lib/components/ThemePicker.svelte";
   import { settings } from "$lib/settings.svelte";
+  import { invoke } from "@tauri-apps/api/core";
   import { downloads } from "$lib/downloads.svelte";
   import { backupImport } from "$lib/backupImport.svelte";
   import { backupCreate } from "$lib/backupCreate.svelte";
@@ -62,6 +63,19 @@
     settings.set("libraryUpdateHours", hours);
     await api.scheduleLibraryUpdates(hours).catch((e) => toast(`Couldn't change automatic updates: ${e}`));
   }
+
+  // Android: battery optimisation can stop background updates; offer to turn it off for us.
+  let batteryOptimized = $state(false);
+  async function checkBattery() {
+    if (isAndroid) batteryOptimized = await invoke<boolean>("battery_optimized").catch(() => false);
+  }
+  onMount(() => {
+    checkBattery();
+    // Coming back from the system dialog: see what was picked.
+    const onVisible = () => document.visibilityState === "visible" && checkBattery();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  });
 
   let feedbackOpen = $state(false);
   let feedbackKind = $state<"bug" | "idea">("bug");
@@ -242,6 +256,12 @@
             {#each UPDATE_INTERVALS as [h, label] (h)}<option value={String(h)}>{label}</option>{/each}
           </select>
         </label>
+        {#if batteryOptimized && (settings.values.libraryUpdateHours > 0 || settings.values.autoDownloadNew)}
+          <button class="row link btn-row" onclick={() => invoke("battery_allow")}>
+            <Icon name="battery_alert" />
+            <span class="two-line"><span>Allow background updates</span><span class="body-small muted">Battery optimisation can stop updates while the app is closed. Tap to turn it off for Kizuna.</span></span>
+          </button>
+        {/if}
         {/if}
         <label class="row link toggle">
           <Icon name="download" />

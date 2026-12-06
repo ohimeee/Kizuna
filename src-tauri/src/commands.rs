@@ -657,6 +657,34 @@ pub async fn keep_screen_on(app: tauri::AppHandle, on: bool) {
     let _ = (app, on);
 }
 
+/// Android: whether battery optimisation still applies (it can stop background updates).
+/// Always false elsewhere.
+#[tauri::command]
+pub async fn battery_optimized(app: tauri::AppHandle) -> bool {
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        if let Some(b) = app.try_state::<tauri_plugin_kizuna_browser::Browser<tauri::Wry>>() {
+            return b.battery_optimized().unwrap_or(false);
+        }
+    }
+    let _ = app;
+    false
+}
+
+/// Android: opens the system dialog that exempts the app from battery optimisation.
+#[tauri::command]
+pub async fn battery_allow(app: tauri::AppHandle) {
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        if let Some(b) = app.try_state::<tauri_plugin_kizuna_browser::Browser<tauri::Wry>>() {
+            let _ = b.allow_background();
+        }
+    }
+    let _ = app;
+}
+
 /// Android: the manga reader's orientation lock ("free", "portrait" or "landscape").
 #[tauri::command]
 pub async fn screen_orientation(app: tauri::AppHandle, mode: String) {

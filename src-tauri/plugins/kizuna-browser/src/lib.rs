@@ -135,6 +135,20 @@ impl<R: Runtime> Browser<R> {
         self.call::<serde_json::Value>("keepScreenOn", OnArgs { on }).map(|_| ())
     }
 
+    /// Android: true while battery optimisation applies to the app.
+    pub fn battery_optimized(&self) -> Result<bool, String> {
+        #[derive(Deserialize)]
+        struct R {
+            optimized: bool,
+        }
+        self.call::<R>("batteryOptimized", ()).map(|r| r.optimized)
+    }
+
+    /// Android: the system dialog that exempts the app from battery optimisation.
+    pub fn allow_background(&self) -> Result<(), String> {
+        self.call::<serde_json::Value>("allowBackground", ()).map(|_| ())
+    }
+
     /// Android: locks the screen to "portrait" or "landscape"; "free" unlocks it.
     pub fn set_orientation(&self, mode: &str) -> Result<(), String> {
         self.call::<serde_json::Value>("orientation", OrientationArgs { mode }).map(|_| ())
