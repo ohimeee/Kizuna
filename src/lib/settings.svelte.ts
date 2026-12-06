@@ -46,6 +46,8 @@ export const defaults = {
   autoDownloadNew: false,
   /** Only titles in these categories (empty = all). */
   autoDownloadCategories: [] as number[],
+  /** Delete a chapter's download once it's read (readers: when you leave it); bookmarks stay. */
+  deleteAfterRead: false,
 
   // Manga
   mangaRepos: [] as string[],

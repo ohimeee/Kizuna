@@ -15,7 +15,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount, tick, untrack } from "svelte";
   import { isAndroid, isMobile } from "$lib/platform";
-  import { keepScreenOn, setOrientation, volumeKeys } from "$lib/reader/device";
+  import { deleteWhenLeft, keepScreenOn, setOrientation, volumeKeys } from "$lib/reader/device";
   import * as haptics from "$lib/haptics";
   import { webUrl } from "$lib/webUrl";
   import { clamp, clampPan, DOUBLE_TAP_SCALE, MAX_SCALE, MIN_SCALE, scrollAfterZoom, swipeCommits, zoomAt } from "$lib/reader/zoom";
@@ -608,6 +608,8 @@
     clearTimeout(tapTimer);
   });
   onMount(keepScreenOn);
+  // Runs its cleanup for the chapter being left: on a chapter change and when the reader closes.
+  $effect(() => deleteWhenLeft(chapterId, s.deleteAfterRead));
   // One call per change (no unlock in between, which could race the next lock); unlock on leave.
   $effect(() => setOrientation(s.mangaOrientation));
   onMount(() => () => setOrientation("free"));

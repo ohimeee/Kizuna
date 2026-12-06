@@ -3,6 +3,7 @@
 // the Kotlin plugin does both; elsewhere the page asks for a wake lock itself.
 import { invoke } from "@tauri-apps/api/core";
 import { isAndroid } from "$lib/platform";
+import { api } from "$lib/api";
 
 type WakeLock = { release: () => Promise<void> };
 
@@ -48,4 +49,22 @@ export type Orientation = "free" | "portrait" | "landscape";
 /** Android: locks the screen to portrait or landscape; "free" unlocks it. */
 export function setOrientation(mode: Orientation): void {
   if (isAndroid) invoke("screen_orientation", { mode }).catch(() => {});
+}
+
+/** Window event (detail: chapter ids) after "Delete after reading" removed downloads. */
+export const DOWNLOADS_DELETED = "kizuna-downloads-deleted";
+
+/**
+ * "Delete after reading": when the reader leaves a chapter (another chapter or the reader
+ * closes), its download goes if it was read. A moment's wait lets the last progress save land.
+ */
+export function deleteWhenLeft(chapterId: number, enabled: boolean): () => void {
+  return () => {
+    if (!enabled) return;
+    setTimeout(async () => {
+      const gone = await api.downloadsDeleteRead([chapterId]).catch(() => 0);
+      // The details page behind the reader already loaded; tell it the download went.
+      if (gone) window.dispatchEvent(new CustomEvent(DOWNLOADS_DELETED, { detail: [chapterId] }));
+    }, 1000);
+  };
 }

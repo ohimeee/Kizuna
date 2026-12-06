@@ -159,6 +159,7 @@ pub fn run() {
             commands::chapter_content,
             commands::chapter_save_progress,
             commands::chapters_set_read,
+            commands::downloads_delete_read,
             commands::chapters_set_bookmark,
             commands::library_list,
             commands::library_update,

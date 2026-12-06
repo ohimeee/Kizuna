@@ -199,6 +199,8 @@ export const api = {
   downloadsState: () => invoke<DownloadState>("downloads_state"),
   downloadsDelete: (novelId: number, chapterIds: number[]) => invoke<void>("downloads_delete", { novelId, chapterIds }),
   downloadsDeleteNovel: (novelId: number) => invoke<void>("downloads_delete_novel", { novelId }),
+  /** "Delete after reading": drops the downloads of those chapters that are read and not bookmarked. */
+  downloadsDeleteRead: (ids: number[]) => invoke<number>("downloads_delete_read", { ids }),
   downloadsSize: () => invoke<number>("downloads_size"),
 
   /** iOS reader immersive mode; no-op elsewhere. */

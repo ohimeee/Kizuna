@@ -247,6 +247,7 @@
           <Icon name="download" />
           <span class="two-line"><span>Download new chapters</span><span class="body-small muted">When an update finds new chapters, download them{isAndroid ? ", also while the app is closed" : ""}</span></span>
           <input type="checkbox" checked={settings.values.autoDownloadNew} onchange={(e) => settings.set("autoDownloadNew", (e.target as HTMLInputElement).checked)} />
+          <span class="switch"></span>
         </label>
         {#if settings.values.autoDownloadNew && categories.length}
           <div class="auto-cats">
@@ -261,6 +262,12 @@
             </div>
           </div>
         {/if}
+        <label class="row link toggle">
+          <Icon name="delete" />
+          <span class="two-line"><span>Delete after reading</span><span class="body-small muted">Removes a chapter's download once it's read and you leave it; bookmarked chapters stay</span></span>
+          <input type="checkbox" checked={settings.values.deleteAfterRead} onchange={(e) => settings.set("deleteAfterRead", (e.target as HTMLInputElement).checked)} />
+          <span class="switch"></span>
+        </label>
         <a class="row link" href="/more/categories"><Icon name="label" /><span>Edit categories</span></a>
         <a class="row link" href="/more/downloads">
           <Icon name="download" /><span>Download queue</span>

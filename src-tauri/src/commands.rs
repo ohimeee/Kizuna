@@ -297,7 +297,38 @@ pub async fn chapter_save_progress(
 
 #[tauri::command]
 pub async fn chapters_set_read(state: Shared<'_>, ids: Vec<i64>, read: bool) -> CmdResult<()> {
-    blocking(&state, move |s| s.db.set_read(&ids, read)).await
+    blocking(&state, move |s| {
+        s.db.set_read(&ids, read)?;
+        if read {
+            delete_read_downloads(s, &ids)?;
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// Setting `deleteAfterRead` (Mihon's "Delete after marked as read"): removes the downloads of
+/// those chapters that are read and not bookmarked. Returns how many were deleted.
+fn delete_read_downloads(s: &AppState, ids: &[i64]) -> anyhow::Result<usize> {
+    if s.db.settings()?.get("deleteAfterRead").and_then(|v| v.as_bool()) != Some(true) {
+        return Ok(0);
+    }
+    let mut gone = Vec::new();
+    for &id in ids {
+        let Ok(c) = s.db.chapter(id) else { continue };
+        if c.read && !c.bookmark && s.db.download_path(id)?.is_some() {
+            gone.push(id);
+        }
+    }
+    s.downloads.delete(&s.db, &gone)?;
+    Ok(gone.len())
+}
+
+/// Readers call this when leaving a chapter (not when it's marked read, so pages still on
+/// screen keep their files).
+#[tauri::command]
+pub async fn downloads_delete_read(state: Shared<'_>, ids: Vec<i64>) -> CmdResult<usize> {
+    blocking(&state, move |s| delete_read_downloads(s, &ids)).await
 }
 
 #[tauri::command]

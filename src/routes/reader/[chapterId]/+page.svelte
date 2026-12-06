@@ -10,7 +10,7 @@
   import Icon from "$lib/components/Icon.svelte";
   import ChapterListPanel from "$lib/reader/ChapterListPanel.svelte";
   import ReaderSettingsPanel from "$lib/reader/ReaderSettingsPanel.svelte";
-  import { keepScreenOn, volumeKeys } from "$lib/reader/device";
+  import { deleteWhenLeft, keepScreenOn, volumeKeys } from "$lib/reader/device";
   import { progressPercent, splitNovelParagraphs, withChapterTitle } from "$lib/reader/paragraphs";
   import { paragraphHtml, paragraphText } from "$lib/reader/richtext";
   import { READER_THEMES, settings } from "$lib/settings.svelte";
@@ -317,6 +317,8 @@
 
   // ---- keep screen on, volume keys ----------------------------------------------------------
   onMount(keepScreenOn);
+  // Runs its cleanup for the chapter being left: on a chapter change and when the reader closes.
+  $effect(() => deleteWhenLeft(chapterId, s.deleteAfterRead));
   // Android: a volume key scrolls a screen, like Page Down / Page Up.
   $effect(() => {
     if (!s.volumeKeys) return;

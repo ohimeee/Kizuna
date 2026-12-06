@@ -16,6 +16,8 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { untrack } from "svelte";
   import { downloads } from "$lib/downloads.svelte";
+  import { settings } from "$lib/settings.svelte";
+  import { DOWNLOADS_DELETED } from "$lib/reader/device";
   import { isIOS, isMobile } from "$lib/platform";
   import { webUrl } from "$lib/webUrl";
 
@@ -185,8 +187,26 @@
     await api.chaptersSetRead(ids, read);
     const idSet = new Set(ids);
     for (const c of view.chapters) if (idSet.has(c.id)) { c.read = read; c.progress = read ? 100 : 0; if (!read) c.lastParagraph = 0; }
+    // "Delete after reading": Rust just removed these downloads (bookmarked ones stay).
+    if (read && settings.values.deleteAfterRead) {
+      const next = new Set(downloaded);
+      for (const c of view.chapters) if (idSet.has(c.id) && !c.bookmark) next.delete(c.id);
+      downloaded = next;
+    }
     selected = new Set();
   }
+
+  // A reader we came back from deleted a finished chapter's download a moment after we loaded.
+  $effect(() => {
+    const onDeleted = (e: Event) => {
+      const ids = (e as CustomEvent<number[]>).detail;
+      const next = new Set(downloaded);
+      for (const id of ids) next.delete(id);
+      downloaded = next;
+    };
+    window.addEventListener(DOWNLOADS_DELETED, onDeleted);
+    return () => window.removeEventListener(DOWNLOADS_DELETED, onDeleted);
+  });
 
   async function setBookmark(ids: number[], bookmark: boolean) {
     if (!view) return;
