@@ -145,6 +145,11 @@ pub struct LibraryItem {
     pub category_ids: Vec<i64>,
     /// Chapters with a saved download.
     pub downloaded: i64,
+    /// Newest chapter's upload date and newest fetch date (ms; 0 = none), for sorting.
+    pub latest_upload: i64,
+    pub latest_fetch: i64,
+    /// Bookmarked chapters.
+    pub bookmarked: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -552,7 +557,10 @@ impl Db {
                COALESCE((SELECT MAX(h.last_read) FROM history h JOIN chapters c ON c.id = h.chapter_id
                          WHERE c.novel_id = n.id), 0),
                COALESCE((SELECT json_group_array(category_id) FROM novel_categories nc WHERE nc.novel_id = n.id), '[]'),
-               (SELECT COUNT(*) FROM chapters c WHERE c.novel_id = n.id AND c.download_path IS NOT NULL)
+               (SELECT COUNT(*) FROM chapters c WHERE c.novel_id = n.id AND c.download_path IS NOT NULL),
+               COALESCE((SELECT MAX(c.date_upload) FROM chapters c WHERE c.novel_id = n.id), 0),
+               COALESCE((SELECT MAX(c.date_fetch) FROM chapters c WHERE c.novel_id = n.id), 0),
+               (SELECT COUNT(*) FROM chapters c WHERE c.novel_id = n.id AND c.bookmark = 1)
              FROM novels n WHERE n.favorite = 1"
         ))?;
         let rows = stmt.query_map([], |r| {
@@ -564,6 +572,9 @@ impl Db {
                 last_read: r.get(16)?,
                 category_ids: serde_json::from_str(&cats).unwrap_or_default(),
                 downloaded: r.get(18)?,
+                latest_upload: r.get(19)?,
+                latest_fetch: r.get(20)?,
+                bookmarked: r.get(21)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

@@ -6,6 +6,7 @@
   import Icon from "$lib/components/Icon.svelte";
   import { toast } from "$lib/components/Toasts.svelte";
   import { settings, type LibrarySort } from "$lib/settings.svelte";
+  import { filterLibrary, sortLibrary } from "$lib/librarySort";
   import { coverSrc } from "$lib/manga";
 
   let items = $state<LibraryItem[]>([]);
@@ -40,14 +41,34 @@
   const sorts: { id: LibrarySort; label: string }[] = [
     { id: "title", label: "Alphabetically" },
     { id: "lastRead", label: "Last read" },
+    { id: "latestChapter", label: "Latest chapter" },
+    { id: "chapterFetch", label: "Chapter fetch date" },
+    { id: "lastUpdate", label: "Last update check" },
     { id: "unread", label: "Unread count" },
     { id: "totalChapters", label: "Total chapters" },
     { id: "dateAdded", label: "Date added" },
+    { id: "random", label: "Random" },
   ];
 
   function pickSort(id: LibrarySort) {
-    if (settings.values.librarySort === id) settings.set("librarySortDesc", !settings.values.librarySortDesc);
+    const v = settings.values;
+    // Random has no direction: picking it again shuffles anew.
+    if (v.librarySort === id && id === "random") settings.set("librarySeed", (v.librarySeed % 1_000_000) + 1);
+    else if (v.librarySort === id) settings.set("librarySortDesc", !v.librarySortDesc);
     else settings.set("librarySort", id);
+  }
+
+  type FilterKey = "libraryUnreadOnly" | "libraryStartedOnly" | "libraryBookmarkedOnly" | "libraryCompletedOnly";
+  const filters: { key: FilterKey; label: string }[] = [
+    { key: "libraryUnreadOnly", label: "Unread" },
+    { key: "libraryStartedOnly", label: "Started" },
+    { key: "libraryBookmarkedOnly", label: "Bookmarked" },
+    { key: "libraryCompletedOnly", label: "Completed" },
+  ];
+
+  const anyFilter = $derived(filters.some((f) => settings.values[f.key]));
+  function clearFilters() {
+    for (const f of filters) settings.set(f.key, false);
   }
 
   // Tabs: "Default" (no category) first when used, then each category, like Mihon.
@@ -67,18 +88,15 @@
     );
     if (q) list = list.filter((i) => i.title.toLowerCase().includes(q) || i.author?.toLowerCase().includes(q));
     if (settings.values.libraryKind !== "all") list = list.filter((i) => i.kind === settings.values.libraryKind);
-    if (settings.values.libraryUnreadOnly) list = list.filter((i) => i.unread > 0);
-    if (settings.values.libraryDownloadedOnly) list = list.filter((i) => i.downloaded > 0);
-    const key = settings.values.librarySort;
-    const cmp: Record<LibrarySort, (a: LibraryItem, b: LibraryItem) => number> = {
-      title: (a, b) => a.title.localeCompare(b.title),
-      lastRead: (a, b) => b.lastRead - a.lastRead,
-      unread: (a, b) => b.unread - a.unread,
-      totalChapters: (a, b) => b.total - a.total,
-      dateAdded: (a, b) => b.dateAdded - a.dateAdded,
-    };
-    const sorted = [...list].sort(cmp[key]);
-    return settings.values.librarySortDesc ? sorted.reverse() : sorted;
+    const v = settings.values;
+    list = filterLibrary(list, {
+      unread: v.libraryUnreadOnly,
+      downloaded: v.libraryDownloadedOnly,
+      started: v.libraryStartedOnly,
+      bookmarked: v.libraryBookmarkedOnly,
+      completed: v.libraryCompletedOnly,
+    });
+    return sortLibrary(list, v.librarySort, v.librarySortDesc, v.librarySeed);
   });
 
   // The grid is virtualized by rows: work out how many columns fit (what CSS auto-fill would
@@ -142,16 +160,26 @@
 
   {#if showSort}
     <div class="sortbar">
-      {#each sorts as so}
-        <button class="chip" class:selected={settings.values.librarySort === so.id} onclick={() => pickSort(so.id)}>
-          {#if settings.values.librarySort === so.id}<Icon name={settings.values.librarySortDesc ? "arrow_downward" : "arrow_upward"} size={16} />{/if}
-          {so.label}
-        </button>
-      {/each}
-      <span class="sep"></span>
-      <button class="chip" class:selected={settings.values.libraryUnreadOnly} onclick={() => settings.set("libraryUnreadOnly", !settings.values.libraryUnreadOnly)}>Unread only</button>
-      <button class="chip" class:selected={settings.values.showUnreadBadge} onclick={() => settings.set("showUnreadBadge", !settings.values.showUnreadBadge)}>Unread badge</button>
-      <button class="chip" class:selected={settings.values.showDownloadBadge} onclick={() => settings.set("showDownloadBadge", !settings.values.showDownloadBadge)}>Downloaded badge</button>
+      <div class="grp">
+        <span class="grp-label label-medium">Sort</span>
+        {#each sorts as so}
+          <button class="chip" class:selected={settings.values.librarySort === so.id} onclick={() => pickSort(so.id)}>
+            {#if settings.values.librarySort === so.id}<Icon name={so.id === "random" ? "shuffle" : settings.values.librarySortDesc ? "arrow_downward" : "arrow_upward"} size={16} />{/if}
+            {so.label}
+          </button>
+        {/each}
+      </div>
+      <div class="grp">
+        <span class="grp-label label-medium">Filter</span>
+        {#each filters as f}
+          <button class="chip" class:selected={settings.values[f.key]} onclick={() => settings.set(f.key, !settings.values[f.key])}>{f.label}</button>
+        {/each}
+      </div>
+      <div class="grp">
+        <span class="grp-label label-medium">Show</span>
+        <button class="chip" class:selected={settings.values.showUnreadBadge} onclick={() => settings.set("showUnreadBadge", !settings.values.showUnreadBadge)}>Unread badge</button>
+        <button class="chip" class:selected={settings.values.showDownloadBadge} onclick={() => settings.set("showDownloadBadge", !settings.values.showDownloadBadge)}>Downloaded badge</button>
+      </div>
     </div>
   {/if}
 
@@ -163,7 +191,15 @@
         <a class="btn tonal" href="/browse"><Icon name="explore" size={18} />Browse sources</a>
       </div>
     {:else if loaded && shown.length === 0}
-      <div class="empty"><div class="face">(・_・;)</div><div>Nothing here</div></div>
+      <div class="empty">
+        <div class="face">(・_・;)</div>
+        {#if anyFilter}
+          <div>No titles match the filters</div>
+          <button class="btn tonal" onclick={clearFilters}><Icon name="filter_list" size={18} />Clear filters</button>
+        {:else}
+          <div>Nothing here</div>
+        {/if}
+      </div>
     {:else}
       <div class="grid" bind:this={gridEl}>
         <VirtualList items={rows} estimate={260} overscan={5}>
@@ -211,12 +247,13 @@
   .count { opacity: 0.7; font-size: 12px; }
   .sortbar {
     display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 12px 24px;
+    flex-direction: column;
+    gap: 10px;
+    padding: 8px 24px 12px;
     flex: none;
   }
-  .sep { width: 1px; background: var(--outline-variant); margin: 0 4px; }
+  .grp { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .grp-label { width: 100%; color: var(--on-surface-variant); }
   .grid {
     padding: 8px 20px 20px;
   }

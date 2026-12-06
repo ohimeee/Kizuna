@@ -6,7 +6,9 @@ export type ReaderTheme = "follow" | "light" | "sepia" | "mint" | "gray" | "blac
 export type TextAlign = "left" | "center" | "justify" | "right";
 export type ReaderFont = "original" | "serif" | "sans" | "mono" | "lora" | "nunito";
 export type ThemeMode = "system" | "light" | "dark";
-export type LibrarySort = "title" | "lastRead" | "unread" | "dateAdded" | "totalChapters";
+export type LibrarySort =
+  | "title" | "lastRead" | "unread" | "dateAdded" | "totalChapters"
+  | "latestChapter" | "chapterFetch" | "lastUpdate" | "random";
 
 export const defaults = {
   // App
@@ -17,6 +19,12 @@ export const defaults = {
   librarySort: "title" as LibrarySort,
   librarySortDesc: false,
   libraryUnreadOnly: false,
+  /** Library filters (Mihon's started / bookmarked / completed), each "only these" when on. */
+  libraryStartedOnly: false,
+  libraryBookmarkedOnly: false,
+  libraryCompletedOnly: false,
+  /** The "Random" sort's order; picking Random again draws a new one. */
+  librarySeed: 1,
   /** More → Downloaded only (Android): the library shows only titles with downloaded chapters. */
   libraryDownloadedOnly: false,
   showUnreadBadge: true,

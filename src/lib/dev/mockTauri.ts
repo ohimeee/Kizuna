@@ -44,6 +44,9 @@ const library: LibraryItem[] = titles.map((title, i) => ({
   lastRead: now - i * 3_600_000,
   categoryIds: [],
   downloaded: i % 3 === 0 ? 10 : 0,
+  latestUpload: Date.now() - i * 3_600_000,
+  latestFetch: Date.now() - i * 1_800_000,
+  bookmarked: i % 4 === 0 ? 1 : 0,
 }));
 
 // Preview scripts can preset settings (e.g. the manga reading mode) with window.__mockSettings.
