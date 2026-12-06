@@ -14,8 +14,27 @@ val tauriProperties = Properties().apply {
     }
 }
 
+// Kizuna Beta's release key: a keystore outside the repo, described by a properties file
+// (storeFile, storePassword, keyAlias, keyPassword) at ~/.android-keys/kizuna-beta.properties or
+// $KIZUNA_BETA_KEY_PROPS. Without it, release builds fall back to the debug key. Every published
+// APK must use the same key, or Android refuses to install it as an update.
+val betaKey = Properties().apply {
+    val f = File(System.getenv("KIZUNA_BETA_KEY_PROPS") ?: "${System.getProperty("user.home")}/.android-keys/kizuna-beta.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+
 android {
     compileSdk = 37
+    signingConfigs {
+        if (betaKey.getProperty("storeFile") != null) {
+            create("betaRelease") {
+                storeFile = file(betaKey.getProperty("storeFile"))
+                storePassword = betaKey.getProperty("storePassword")
+                keyAlias = betaKey.getProperty("keyAlias")
+                keyPassword = betaKey.getProperty("keyPassword")
+            }
+        }
+    }
     namespace = "app.kizuna.beta"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
@@ -39,6 +58,7 @@ android {
             }
         }
         getByName("release") {
+            signingConfig = signingConfigs.findByName("betaRelease") ?: signingConfigs.getByName("debug")
             optimization {
                enable = true
             }

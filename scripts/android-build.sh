@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Builds the Android APK on this Windows PC (Git Bash).
-#   scripts/android-build.sh [debug|release] [x86_64|aarch64] [--install]
-# debug = unoptimised Rust (fast to build, slow to run); release = optimised Rust core.
-# The APK is always signed with the debug key for now (no release key yet).
+#   scripts/android-build.sh [debug|release|ship] [x86_64|aarch64] [--install]
+# debug = unoptimised Rust (fast to build, slow to run); release = optimised Rust core. Both make
+# Gradle's debug variant: debuggable (adb run-as works) and signed with the debug key.
+# ship = what gets published: optimised Rust, Gradle's release variant (not debuggable, R8),
+# signed with the beta release key (~/.android-keys/kizuna-beta.properties, see build.gradle.kts).
+# A ship APK can't be installed over a debug one (different keys): uninstall first.
 #
 # Works around `tauri android build` stopping at its symlink step (Windows needs Developer Mode
 # for symlinks): the Rust library is copied into jniLibs and Gradle is run directly.
@@ -28,6 +31,8 @@ case "$ARCH" in
 esac
 
 cd "$ROOT"
+VARIANT=Debug
+if [ "$PROFILE" = ship ]; then PROFILE=release; VARIANT=Release; fi
 FLAG=""; [ "$PROFILE" = debug ] && FLAG="--debug"
 # Builds the frontend and the Rust library, then fails at the symlink; that's expected.
 npx tauri android build $FLAG --apk --target "$ARCH" || true
@@ -38,8 +43,9 @@ cd src-tauri/gen/android
 mkdir -p "app/src/main/jniLibs/$ABI"
 rm -f "app/src/main/jniLibs/$ABI/libkizuna_desktop_lib.so"
 cp "$ROOT/$LIB" "app/src/main/jniLibs/$ABI/"
-./gradlew.bat "assemble${FLAVOR}Debug" -x "rustBuild${FLAVOR}Debug"
-APK="app/build/outputs/apk/$(echo "$ARCH" | sed 's/aarch64/arm64/')/debug/app-$(echo "$ARCH" | sed 's/aarch64/arm64/')-debug.apk"
+./gradlew.bat "assemble${FLAVOR}${VARIANT}" -x "rustBuild${FLAVOR}${VARIANT}"
+V=$(echo "$VARIANT" | tr 'A-Z' 'a-z')
+APK="app/build/outputs/apk/$(echo "$ARCH" | sed 's/aarch64/arm64/')/$V/app-$(echo "$ARCH" | sed 's/aarch64/arm64/')-$V.apk"
 echo "APK: $ROOT/src-tauri/gen/android/$APK"
 if [ "$INSTALL" = --install ]; then
   /c/Android/Sdk/platform-tools/adb.exe install -r "$APK"

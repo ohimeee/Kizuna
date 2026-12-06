@@ -13,7 +13,7 @@
   import { updater } from "$lib/updater.svelte";
   import { toast } from "$lib/components/Toasts.svelte";
   import { mangaEngine } from "$lib/mangaEngine.svelte";
-  import { isAndroid, isMobile } from "$lib/platform";
+  import { isAndroid, isMobile, isIOS } from "$lib/platform";
   import Dialog from "$lib/components/Dialog.svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { renderReleaseNotes } from "$lib/releaseNotes";
@@ -342,11 +342,11 @@
       {#if shows("about")}
       <section>
         <h2 class="label-large">About</h2>
-        <div class="row"><span>{isMobile ? "Kizuna for iOS" : "Kizuna Desktop"}</span><span class="muted">{version}</span></div>
+        <div class="row"><span>{isAndroid ? "Kizuna Beta for Android" : isMobile ? "Kizuna for iOS" : "Kizuna Desktop"}</span><span class="muted">{version}</span></div>
         <button class="row link btn-row" onclick={showWhatsNew}>
           <Icon name="article" /><span>What's new in {version}</span>
         </button>
-        {#if !isMobile}
+        {#if !isIOS}
         <button class="row link btn-row" disabled={updater.checking} onclick={checkUpdates}>
           <Icon name="update" /><span>{updater.checking ? "Checking…" : "Check for updates"}</span>
         </button>

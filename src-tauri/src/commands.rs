@@ -1045,6 +1045,90 @@ pub async fn backup_create(app: tauri::AppHandle, state: Shared<'_>, path: Optio
     }
 }
 
+// ---- Android in-app updates ----------------------------------------------------------------
+
+/// Only APKs attached to Kizuna-Android's GitHub releases are downloaded. (Android also refuses an
+/// update signed with another key, so nothing else could install over the app anyway.)
+const ANDROID_RELEASES: &str = "https://github.com/ohimeee/Kizuna-Android/releases/download/";
+
+/// The CPU architecture this build runs on ("aarch64", "x86_64"), to pick the matching APK.
+#[tauri::command]
+pub fn app_arch() -> &'static str {
+    std::env::consts::ARCH
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateProgress {
+    done: u64,
+    total: u64,
+}
+
+/// Downloads a release APK into the app cache's `updates/` folder, emitting
+/// `android-update-progress`. Returns the file's path for `android_update_install`.
+#[tauri::command]
+pub async fn android_update_download(app: tauri::AppHandle, url: String) -> CmdResult<String> {
+    use std::io::{Read, Write};
+    use tauri::{Emitter, Manager};
+    if !url.starts_with(ANDROID_RELEASES) || !url.ends_with(".apk") {
+        return Err("not a Kizuna release APK".into());
+    }
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("updates");
+    tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<String> {
+        std::fs::create_dir_all(&dir)?;
+        let out = dir.join("kizuna-update.apk");
+        let client = reqwest::blocking::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(30))
+            .timeout(None)
+            .build()?;
+        let mut response = client.get(&url).send().map_err(|e| anyhow::anyhow!("couldn't reach GitHub: {e}"))?;
+        anyhow::ensure!(response.status().is_success(), "HTTP {} downloading the update", response.status().as_u16());
+        let total = response.content_length().unwrap_or(0);
+        let mut file = std::fs::File::create(&out)?;
+        let mut buf = vec![0u8; 256 * 1024];
+        let (mut done, mut last) = (0u64, 0u64);
+        let _ = app.emit("android-update-progress", UpdateProgress { done, total });
+        loop {
+            let n = response.read(&mut buf).map_err(|e| anyhow::anyhow!("the download was interrupted: {e}"))?;
+            if n == 0 {
+                break;
+            }
+            file.write_all(&buf[..n])?;
+            done += n as u64;
+            if done - last >= 512 * 1024 {
+                let _ = app.emit("android-update-progress", UpdateProgress { done, total });
+                last = done;
+            }
+        }
+        file.flush()?;
+        anyhow::ensure!(total == 0 || done == total, "the download was cut short; try again");
+        let _ = app.emit("android-update-progress", UpdateProgress { done, total: total.max(done) });
+        Ok(out.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| format!("{e:#}"))
+}
+
+/// Opens the system installer for a downloaded update. "started", or "permission" when Android
+/// first needs "Install unknown apps" allowed for Kizuna (its settings page opens instead).
+#[tauri::command]
+pub async fn android_update_install(app: tauri::AppHandle, path: String) -> CmdResult<String> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        let b = app
+            .try_state::<tauri_plugin_kizuna_browser::Browser<tauri::Wry>>()
+            .ok_or_else(|| "installing updates isn't available".to_string())?;
+        b.install_apk(&path)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, path);
+        Err("APK updates are Android-only".into())
+    }
+}
+
 // ---- download location -----------------------------------------------------------------------
 
 /// Settings key holding the download folder the user picked ("" or absent = default).

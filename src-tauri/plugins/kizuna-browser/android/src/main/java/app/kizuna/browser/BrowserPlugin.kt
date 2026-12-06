@@ -38,6 +38,7 @@ import org.json.JSONTokener
 @InvokeArg class StatusBarArgs { var hidden: Boolean = false }
 @InvokeArg class ShareArgs { lateinit var url: String; var title: String? = null }
 @InvokeArg class AppearanceArgs { var style: String = "system" }
+@InvokeArg class PathArgs { lateinit var path: String }
 @InvokeArg class SaveFileArgs { lateinit var path: String; lateinit var name: String; var mime: String = "application/octet-stream" }
 
 /**
@@ -229,6 +230,36 @@ class BrowserPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.reject("Couldn't save the file: ${e.message}")
       }
     }.start()
+  }
+
+  /**
+   * In-app update: opens the system installer for the APK at [PathArgs.path] (in the app's cache,
+   * `updates/`). Android first needs "Install unknown apps" allowed for Kizuna; without it this
+   * opens that setting instead and resolves `{ status: "permission" }`, so the user can come back
+   * and tap Install again. Otherwise `{ status: "started" }`.
+   */
+  @Command fun installApk(invoke: Invoke) {
+    val args = invoke.parseArgs(PathArgs::class.java)
+    activity.runOnUiThread {
+      try {
+        if (!activity.packageManager.canRequestPackageInstalls()) {
+          activity.startActivity(
+            Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:${activity.packageName}"))
+          )
+          invoke.resolve(JSObject().put("status", "permission"))
+          return@runOnUiThread
+        }
+        val uri = androidx.core.content.FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", java.io.File(args.path))
+        val install = Intent(Intent.ACTION_VIEW).apply {
+          setDataAndType(uri, "application/vnd.android.package-archive")
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        activity.startActivity(install)
+        invoke.resolve(JSObject().put("status", "started"))
+      } catch (e: Exception) {
+        invoke.reject("Couldn't open the installer: ${e.message}")
+      }
+    }
   }
 
   /** Status bar / navigation bar icon colour for the app's Light/Dark choice ("system" follows the phone). */

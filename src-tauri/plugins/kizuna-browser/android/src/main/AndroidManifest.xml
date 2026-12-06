@@ -1,2 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- In-app updates: hand a downloaded APK to the system installer (installApk). The APK is
+       shared through the app's own FileProvider (<package>.fileprovider, which covers the cache). -->
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+</manifest>

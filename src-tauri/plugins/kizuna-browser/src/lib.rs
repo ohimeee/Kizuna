@@ -138,6 +138,14 @@ impl<R: Runtime> Browser<R> {
         self.call::<SaveFileResult>("saveFile", SaveFileArgs { path, name, mime }).map(|r| r.saved)
     }
 
+    /// Android: hands the APK at `path` (in the cache's `updates/`) to the system installer.
+    /// Returns "started", or "permission" when Android first needs "Install unknown apps" allowed
+    /// (its settings page is opened instead).
+    pub fn install_apk(&self, path: &str) -> Result<String, String> {
+        self.call::<serde_json::Value>("installApk", PathArgs { path })
+            .map(|v| v.get("status").and_then(|s| s.as_str()).unwrap_or("started").to_string())
+    }
+
     /// Native UI appearance: "light", "dark" or "system" (status bar text, sheets, pickers).
     pub fn set_appearance(&self, style: &str) -> Result<(), String> {
         self.call::<serde_json::Value>("appearance", AppearanceArgs { style }).map(|_| ())
