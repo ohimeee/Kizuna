@@ -193,6 +193,7 @@ pub fn run() {
             commands::screen_orientation,
             commands::battery_optimized,
             commands::battery_allow,
+            commands::cookies_clear,
             commands::appearance_set,
             commands::share_link,
             commands::log_breadcrumb,

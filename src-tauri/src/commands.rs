@@ -669,6 +669,22 @@ pub async fn keep_screen_on(app: tauri::AppHandle, on: bool) {
     let _ = (app, on);
 }
 
+/// More → Clear cookies: the plugins' own cookie jar and, on Android, the WebView's cookies
+/// (shared with Mihon extensions). Helps when a site keeps failing after a login or check.
+#[tauri::command]
+pub async fn cookies_clear(app: tauri::AppHandle) -> CmdResult<()> {
+    crate::plugins::http::HTTP.clear_cookies();
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        if let Some(b) = app.try_state::<tauri_plugin_kizuna_browser::Browser<tauri::Wry>>() {
+            b.clear_cookies()?;
+        }
+    }
+    let _ = app;
+    Ok(())
+}
+
 /// Android: whether battery optimisation still applies (it can stop background updates).
 /// Always false elsewhere.
 #[tauri::command]

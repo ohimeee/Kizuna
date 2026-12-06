@@ -135,6 +135,11 @@ impl<R: Runtime> Browser<R> {
         self.call::<serde_json::Value>("keepScreenOn", OnArgs { on }).map(|_| ())
     }
 
+    /// Android: clears the WebView's cookies (shared with Mihon extensions).
+    pub fn clear_cookies(&self) -> Result<(), String> {
+        self.call::<serde_json::Value>("clearCookies", ()).map(|_| ())
+    }
+
     /// Android: true while battery optimisation applies to the app.
     pub fn battery_optimized(&self) -> Result<bool, String> {
         #[derive(Deserialize)]

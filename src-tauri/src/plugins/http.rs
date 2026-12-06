@@ -42,6 +42,11 @@ impl HttpClient {
         Self { client, jar }
     }
 
+    /// Forgets every cookie the plugins' client holds (More → Clear cookies).
+    pub fn clear_cookies(&self) {
+        self.jar.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+
     pub fn get(&self, url: &str, headers_json: &str) -> Result<String> {
         let headers = parse_headers(headers_json)?;
         self.send("GET", url, None, headers)

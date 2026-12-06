@@ -99,6 +99,17 @@ class BrowserPlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
+  /** Clears the WebView's cookies, which Mihon extensions and the hidden browser page share. */
+  @Command fun clearCookies(invoke: Invoke) {
+    activity.runOnUiThread {
+      val cm = CookieManager.getInstance()
+      cm.removeAllCookies {
+        cm.flush()
+        invoke.resolve()
+      }
+    }
+  }
+
   /** Whether battery optimisation still applies to the app (it can stop background updates). */
   @Command fun batteryOptimized(invoke: Invoke) {
     val pm = activity.getSystemService(PowerManager::class.java)

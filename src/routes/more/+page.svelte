@@ -77,6 +77,19 @@
     return () => document.removeEventListener("visibilitychange", onVisible);
   });
 
+  let clearingCookies = $state(false);
+  async function clearCookies() {
+    clearingCookies = true;
+    try {
+      await invoke("cookies_clear");
+      toast("Cookies cleared");
+    } catch (e) {
+      toast(`Couldn't clear cookies: ${e}`);
+    } finally {
+      clearingCookies = false;
+    }
+  }
+
   let feedbackOpen = $state(false);
   let feedbackKind = $state<"bug" | "idea">("bug");
   let env = $state("");
@@ -299,6 +312,12 @@
         <button class="row link btn-row" disabled={backupCreate.creating} onclick={() => backupCreate.run()}>
           <Icon name="upload" /><span>{backupCreate.creating ? "Creating backup…" : "Create backup"}</span>
         </button>
+        {#if isAndroid}
+          <button class="row link btn-row" disabled={clearingCookies} onclick={clearCookies}>
+            <Icon name="cookie" />
+            <span class="two-line"><span>Clear cookies</span><span class="body-small muted">Signs you out of sites; can help when a source keeps failing after a check</span></span>
+          </button>
+        {/if}
         <!-- iOS keeps downloads inside the app's own storage: no folder picker or Explorer -->
         {#if !isMobile}
         <div class="row location">
