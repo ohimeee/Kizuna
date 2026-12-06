@@ -564,6 +564,15 @@ pub async fn downloads_enqueue(state: Shared<'_>, app: tauri::AppHandle, chapter
 }
 
 #[tauri::command]
+pub async fn downloads_reorder(state: Shared<'_>, chapter_ids: Vec<i64>) -> CmdResult<()> {
+    blocking(&state, move |s| {
+        s.downloads.reorder(&chapter_ids);
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn downloads_cancel(state: Shared<'_>, app: tauri::AppHandle, chapter_ids: Vec<i64>) -> CmdResult<()> {
     blocking(&state, move |s| {
         s.downloads.cancel(&chapter_ids, &app);

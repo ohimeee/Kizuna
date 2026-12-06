@@ -307,6 +307,14 @@ impl Downloads {
         });
     }
 
+    /// Puts the queue in the order of `chapter_ids` (the UI's reordered list). Chapters it doesn't
+    /// name (queued meanwhile) keep their order after the named ones.
+    pub fn reorder(&self, chapter_ids: &[i64]) {
+        let mut inner = self.inner.lock().unwrap();
+        let rank = |id: i64| chapter_ids.iter().position(|&c| c == id).unwrap_or(usize::MAX);
+        inner.queue.make_contiguous().sort_by_key(|q| rank(q.chapter_id));
+    }
+
     pub fn clear(&self, app: &AppHandle) {
         let ids: Vec<i64> = self.inner.lock().unwrap().queue.iter().map(|q| q.chapter_id).collect();
         self.cancel(&ids, app);
@@ -475,6 +483,16 @@ fn save_manga_chapter(state: &AppState, novel: &Novel, chapter: &Chapter, progre
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reorder_follows_the_given_ids_and_keeps_the_rest_after() {
+        let d = Downloads::new(std::env::temp_dir().join("kizuna-dl-reorder-test")).unwrap();
+        let item = |id: i64| QueueItem { chapter_id: id, novel_id: 1, chapter_name: String::new(), novel_title: String::new() };
+        d.inner.lock().unwrap().queue.extend([1, 2, 3, 4].map(item));
+        d.reorder(&[3, 1]);
+        let ids: Vec<i64> = d.snapshot().1.iter().map(|q| q.chapter_id).collect();
+        assert_eq!(ids, [3, 1, 2, 4]);
+    }
 
     #[test]
     fn progress_events_use_camel_case_fields() {

@@ -200,6 +200,7 @@ export const api = {
 
   downloadsEnqueue: (chapterIds: number[]) => invoke<void>("downloads_enqueue", { chapterIds }),
   downloadsCancel: (chapterIds: number[]) => invoke<void>("downloads_cancel", { chapterIds }),
+  downloadsReorder: (chapterIds: number[]) => invoke<void>("downloads_reorder", { chapterIds }),
   downloadsClear: () => invoke<void>("downloads_clear"),
   downloadsSetPaused: (paused: boolean) => invoke<void>("downloads_set_paused", { paused }),
   downloadsState: () => invoke<DownloadState>("downloads_state"),
