@@ -672,7 +672,9 @@
   const chromeVisible = $derived((showControls || !!error) && !showChapterList);
   /** Grayscale / invert as one CSS filter on the page images (none when both are off). */
   const pageFilter = $derived([s.mangaGrayscale && "grayscale(1)", s.mangaInvert && "invert(1)"].filter(Boolean).join(" ") || "none");
-  const fitClass = $derived(`fit-${s.mangaFit}`);
+  /** The fit in effect: the strip has no screen/stretch fit (they mean width there). */
+  const fit = $derived(paged || (s.mangaFit !== "screen" && s.mangaFit !== "stretch") ? s.mangaFit : "width");
+  const fitClass = $derived(`fit-${fit}`);
 </script>
 
 <svelte:window onkeydown={onKey} />
@@ -714,8 +716,8 @@
       <div
         class="strip"
         bind:this={stripEl}
-        style:width={wz > 1 && s.mangaFit === "width" ? `${wz * 100}%` : null}
-        style:max-width={wz > 1 ? "none" : `${s.mangaFit === "width" ? s.mangaMaxWidth * zoom : 99999}px`} style:gap={s.mangaPageGap ? "12px" : "0"}>
+        style:width={wz > 1 && fit === "width" ? `${wz * 100}%` : null}
+        style:max-width={wz > 1 ? "none" : `${fit === "width" ? s.mangaMaxWidth * zoom : 99999}px`} style:gap={s.mangaPageGap ? "12px" : "0"}>
         {#each pages as p, i (i)}
           <div class="slot" data-p={i}>
             <img
@@ -724,7 +726,7 @@
               alt="Page {i + 1}"
               loading={Math.abs(i - current) <= PRELOAD_AHEAD ? "eager" : "lazy"}
               draggable="false"
-              style:zoom={s.mangaFit === "width" ? 1 : zoom * wz}
+              style:zoom={fit === "width" ? 1 : zoom * wz}
               onerror={() => (failed[i] ?? 0) < 2 && retry(i)}
             />
           </div>
@@ -798,11 +800,11 @@
       </div>
       <div class="label-large">Fit</div>
       <div class="seg">
-        {#each [["width", "Width"], ["height", "Height"], ["original", "Original"]] as [f, label]}
-          <button class:on={s.mangaFit === f} onclick={() => settings.set("mangaFit", f as typeof s.mangaFit)}>{label}</button>
+        {#each paged ? [["screen", "Screen"], ["width", "Width"], ["height", "Height"], ["original", "Original"], ["stretch", "Stretch"]] : [["width", "Width"], ["height", "Height"], ["original", "Original"]] as [f, label]}
+          <button class:on={fit === f} onclick={() => settings.set("mangaFit", f as typeof s.mangaFit)}>{label}</button>
         {/each}
       </div>
-      {#if !paged && s.mangaFit === "width"}
+      {#if !paged && fit === "width"}
         <div class="row-s"><span>Strip width</span>
           <span class="stepper">
             <button class="icon-btn" onclick={() => settings.set("mangaMaxWidth", Math.max(400, s.mangaMaxWidth - 100))}>−</button>
@@ -907,6 +909,9 @@
   .paged.fit-width .page { width: 100vw; max-height: none; height: auto; }
   .paged.fit-height .page { height: 100vh; height: 100cqh; width: auto; }
   .paged.fit-original .page { max-width: none; }
+  /* Screen: the whole page, scaled up or down; Stretch: fills the screen, ignoring the shape. */
+  .paged.fit-screen .page, .paged.fit-stretch .page { width: 100vw; height: 100vh; height: 100cqh; max-width: none; object-fit: contain; background: none; }
+  .paged.fit-stretch .page { object-fit: fill; }
   .end { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 48px 0 64px; }
   .center { display: grid; place-items: center; align-content: center; gap: 12px; height: 100%; text-align: center; padding: 32px; }
   .err .face { font-size: 40px; }

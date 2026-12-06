@@ -65,7 +65,8 @@ export const defaults = {
   mangaModeBySeries: {} as Record<string, MangaMode>,
   /** Scanlators hidden from a title's chapter list, by novel id. */
   excludedScanlators: {} as Record<string, string[]>,
-  mangaFit: "width" as "width" | "height" | "original",
+  /** "screen" and "stretch" are paged-only; the webtoon strip shows them as "width". */
+  mangaFit: "width" as "width" | "height" | "original" | "screen" | "stretch",
   mangaPageGap: false,
   /** Tap zones (Mihon's navigation layouts), per reading style; the defaults are the old fixed ones. */
   mangaTapPaged: "rightLeft" as TapLayout,
