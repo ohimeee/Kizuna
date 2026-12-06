@@ -11,8 +11,10 @@
   let source = $state<CachedSource | null>(null);
 
   type Tab = "popular" | "latest" | "search";
-  let tab = $state<Tab>(page.url.searchParams.get("tab") === "latest" ? "latest" : "popular");
-  let query = $state("");
+  // ?q= (from global search's "more" link) opens straight into a search.
+  const startQuery = page.url.searchParams.get("q") ?? "";
+  let query = $state(startQuery);
+  let tab = $state<Tab>(startQuery ? "search" : page.url.searchParams.get("tab") === "latest" ? "latest" : "popular");
   let items = $state<BrowseItem[]>([]);
   let pageNo = $state(0);
   let hasNext = $state(true);
@@ -63,7 +65,7 @@
   $effect(() => {
     const id = sourceId;
     const t = tab;
-    if (id && t !== "search") untrack(reset);
+    if (id && (t !== "search" || untrack(() => query.trim()))) untrack(reset);
   });
 
   function submitSearch(e: Event) {

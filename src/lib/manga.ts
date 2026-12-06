@@ -63,6 +63,18 @@ export const mangaApi = {
   pages: (chapterId: number) => invoke<MangaPageRef[]>("manga_pages", { chapterId }),
 };
 
+/**
+ * Which installed manga sources the chosen languages show (default English). An extension such
+ * as MangaDex has a source per language; an "all languages" source shows when "all" is chosen, or
+ * when its extension has no source in a chosen language (sites that only come as one source).
+ */
+export function mangaSourceFilter(cached: Record<string, CachedSource>, languages: string[] | null): (s: CachedSource) => boolean {
+  const langs = new Set(languages ?? ["en"]);
+  const langOk = (lang: string) => langs.has(lang.toLowerCase());
+  const pkgsWithLang = new Set(Object.values(cached).filter((s) => langOk(s.lang)).map((s) => s.pkgName));
+  return (s) => langOk(s.lang) || (s.lang.toLowerCase() === "all" && !pkgsWithLang.has(s.pkgName));
+}
+
 /** The kimg route: on Windows and Android, custom schemes are reached as http://<scheme>.localhost/. */
 const KIMG = /Windows|Android/.test(navigator.userAgent) ? "http://kimg.localhost/i" : "kimg://localhost/i";
 

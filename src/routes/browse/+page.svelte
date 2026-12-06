@@ -122,6 +122,9 @@
     <h1>Browse</h1>
     {#if !isMobile}{@render kindSwitch()}{/if}
     <input class="text-field search" placeholder="Search sources" bind:value={filter} />
+    <button class="icon-btn" title="Search all sources" onclick={() => goto(`/browse/search?kind=${kind}${filter.trim() ? `&q=${encodeURIComponent(filter.trim())}` : ""}`)}>
+      <Icon name="travel_explore" />
+    </button>
   </header>
 
   {#if kind === "manga" && hasMihon}

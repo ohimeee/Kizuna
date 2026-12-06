@@ -6,7 +6,7 @@
   import Icon from "$lib/components/Icon.svelte";
   import SourceIcon from "$lib/components/SourceIcon.svelte";
   import { toast } from "$lib/components/Toasts.svelte";
-  import { mangaApi, newerVersion, type CachedSource, type InstalledExtension, type MangaEngineStatus, type RepoExtension } from "$lib/manga";
+  import { mangaApi, mangaSourceFilter, newerVersion, type CachedSource, type InstalledExtension, type MangaEngineStatus, type RepoExtension } from "$lib/manga";
   import { settings } from "$lib/settings.svelte";
   import { isSameRepo, repoCandidates } from "$lib/repoLink";
   import { openUrl } from "@tauri-apps/plugin-opener";
@@ -132,13 +132,10 @@
 
   const q = $derived(filter.trim().toLowerCase());
 
-  // Languages: an extension such as MangaDex has a source per language, so only the chosen ones
-  // are listed (default English). An "all languages" source shows when "all" is chosen, or when
-  // its extension has no source in a chosen language (sites that only come as one source).
+  // Languages: only sources in the chosen ones are listed (see mangaSourceFilter).
   const langs = $derived(new Set(settings.values.mangaLanguages ?? ["en"]));
   const langOk = (lang: string) => langs.has(lang.toLowerCase());
-  const pkgsWithLang = $derived(new Set(Object.values(cached).filter((s) => langOk(s.lang)).map((s) => s.pkgName)));
-  const sourceShown = (s: CachedSource) => langOk(s.lang) || (s.lang.toLowerCase() === "all" && !pkgsWithLang.has(s.pkgName));
+  const sourceShown = $derived(mangaSourceFilter(cached, settings.values.mangaLanguages));
   let showLangs = $state(false);
   const presentLangs = $derived(
     [...new Set([...Object.values(cached).map((s) => s.lang.toLowerCase()), ...(available ?? []).map((e) => e.lang.toLowerCase())])].sort(

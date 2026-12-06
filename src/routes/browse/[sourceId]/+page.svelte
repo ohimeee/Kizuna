@@ -12,8 +12,10 @@
   const source = $derived(sources.byId(sourceId));
 
   type Tab = "popular" | "latest" | "search";
-  let tab = $state<Tab>((page.url.searchParams.get("tab") as Tab) || "popular");
-  let query = $state("");
+  // ?q= (from global search's "more" link) opens straight into a search.
+  const startQuery = page.url.searchParams.get("q") ?? "";
+  let query = $state(startQuery);
+  let tab = $state<Tab>(startQuery ? "search" : (page.url.searchParams.get("tab") as Tab) || "popular");
   let filterValues = $state<Record<string, string>>({});
   let showFilters = $state(false);
 
@@ -79,7 +81,7 @@
   $effect(() => {
     const id = sourceId;
     const t = tab;
-    if (id && t !== "search") untrack(reset);
+    if (id && (t !== "search" || untrack(() => query.trim()))) untrack(reset);
   });
 
   function submitSearch(e: Event) {
