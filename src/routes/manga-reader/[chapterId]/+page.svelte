@@ -16,6 +16,7 @@
   import { onMount, tick, untrack } from "svelte";
   import { isAndroid, isMobile } from "$lib/platform";
   import { deleteWhenLeft, keepScreenOn, setOrientation, volumeKeys } from "$lib/reader/device";
+  import { TAP_LAYOUTS, tapRects, tapRegion, type TapInvert, type TapLayout, type TapRegion } from "$lib/reader/tapZones";
   import * as haptics from "$lib/haptics";
   import { webUrl } from "$lib/webUrl";
   import { clamp, clampPan, DOUBLE_TAP_SCALE, MAX_SCALE, MIN_SCALE, scrollAfterZoom, swipeCommits, zoomAt } from "$lib/reader/zoom";
@@ -271,15 +272,50 @@
   function onPageClick(e: MouseEvent) {
     if ((e.target as HTMLElement).closest("button, a, input")) return;
     if (Date.now() - lastTouchAt < 800) return; // touch taps are handled in onTouchEnd
-    tapAt(e.clientX);
+    tapAt(e.clientX, e.clientY);
   }
-  function tapAt(clientX: number) {
-    if (!paged || zoom > 1.01) return void (showControls = !showControls);
-    const x = clientX / window.innerWidth;
-    if (x < 0.33) step(rtl ? 1 : -1);
-    else if (x > 0.67) step(rtl ? -1 : 1);
-    else showControls = !showControls;
+  /** Which way a tap zone moves: +1 later in the chapter, -1 earlier (sides follow R→L). */
+  function regionStep(r: TapRegion): number {
+    if (r === "next") return 1;
+    if (r === "prev") return -1;
+    return (r === "right") !== (paged && rtl) ? 1 : -1;
   }
+  function tapAt(clientX: number, clientY: number) {
+    // With the menu open any tap just closes it (as in Mihon), so a zone can't hide behind it.
+    if (showControls || (paged && zoom > 1.01)) return void (showControls = !showControls);
+    const r = tapRegion(tapLayout, s.mangaTapInvert, clientX / window.innerWidth, clientY / window.innerHeight);
+    if (r === "menu") return void (showControls = !showControls);
+    if (paged) step(regionStep(r));
+    else scroller?.scrollBy({ top: regionStep(r) * scroller.clientHeight * 0.75, behavior: "smooth" });
+  }
+
+  const tapLayout = $derived<TapLayout>(paged ? s.mangaTapPaged : s.mangaTapWebtoon);
+  /** Shows where the zones are for a moment after the layout or inversion changes. */
+  let zonesShown = $state(false);
+  let zonesTimer: ReturnType<typeof setTimeout> | undefined;
+  let zonesPending = false;
+  function flashZones() {
+    // Changed from the settings sheet, which covers the page: show them once it closes.
+    if (showSettings || showControls) return void (zonesPending = true);
+    zonesShown = true;
+    clearTimeout(zonesTimer);
+    zonesTimer = setTimeout(() => (zonesShown = false), 2500);
+  }
+  function setTapLayout(v: TapLayout) {
+    settings.set(paged ? "mangaTapPaged" : "mangaTapWebtoon", v);
+    flashZones();
+  }
+  function setTapInvert(v: TapInvert) {
+    settings.set("mangaTapInvert", v);
+    flashZones();
+  }
+  $effect(() => {
+    if (!showSettings && !showControls && zonesPending) {
+      zonesPending = false;
+      untrack(flashZones);
+    }
+  });
+  const zoneLabel = (r: TapRegion) => (regionStep(r) > 0 ? "Next" : "Previous");
 
   // ---- touch: pinch, double tap, swipe ----------------------------------------------------
   function resetTouchZoom() {
@@ -513,7 +549,7 @@
       return doubleTap(x, y);
     }
     lastTap = { t: now, x, y };
-    tapTimer = setTimeout(() => tapAt(x), 260);
+    tapTimer = setTimeout(() => tapAt(x, y), 260);
   }
 
   function doubleTap(x: number, y: number) {
@@ -640,6 +676,13 @@
 <svelte:window onkeydown={onKey} />
 
 <div class="reader">
+  {#if zonesShown}
+    <div class="zones" aria-hidden="true">
+      {#each tapRects(tapLayout, s.mangaTapInvert).filter((r) => r[4] !== "menu") as [x0, y0, x1, y1, r]}
+        <div class="zone {regionStep(r) > 0 ? 'next' : 'prev'}" style:left="{x0 * 100}%" style:top="{y0 * 100}%" style:width="{(x1 - x0) * 100}%" style:height="{(y1 - y0) * 100}%">{zoneLabel(r)}</div>
+      {/each}
+    </div>
+  {/if}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="stage {fitClass}" class:paged class:touch={isTouch} bind:this={scroller} onscroll={onScroll} onwheel={onWheel} onclick={onPageClick}>
     {#if loading}
@@ -767,6 +810,18 @@
         <label class="row-s"><span>Gap between pages</span><input type="checkbox" checked={s.mangaPageGap} onchange={(e) => settings.set("mangaPageGap", (e.target as HTMLInputElement).checked)} /></label>
       {/if}
       <div class="row-s"><span>Zoom</span><span class="stepper"><button class="icon-btn" onclick={() => (zoom = Math.max(0.3, +(zoom - 0.1).toFixed(2)))}>−</button><span>{Math.round(zoom * 100)}%</span><button class="icon-btn" onclick={() => (zoom = Math.min(3, +(zoom + 0.1).toFixed(2)))}>+</button></span></div>
+      <div class="row-s"><span>Tap zones</span>
+        <select class="pick" value={tapLayout} onchange={(e) => setTapLayout((e.target as HTMLSelectElement).value as TapLayout)}>
+          {#each TAP_LAYOUTS as [v, label]}<option value={v}>{label}</option>{/each}
+        </select>
+      </div>
+      {#if tapLayout !== "off"}
+        <div class="row-s"><span>Invert tap zones</span>
+          <select class="pick" value={s.mangaTapInvert} onchange={(e) => setTapInvert((e.target as HTMLSelectElement).value as TapInvert)}>
+            {#each [["none", "None"], ["horizontal", "Left ↔ right"], ["vertical", "Top ↔ bottom"], ["both", "Both"]] as [v, label]}<option value={v}>{label}</option>{/each}
+          </select>
+        </div>
+      {/if}
       {#if isAndroid}
         <div class="label-large">Orientation</div>
         <div class="seg">
@@ -860,6 +915,12 @@
   .seg button { flex: 1; height: 34px; border: none; background: none; color: var(--on-surface-variant); font-size: 13px; }
   .seg button + button { border-left: 1px solid var(--outline); }
   .seg button.on { background: var(--secondary-container); color: var(--on-secondary-container); }
+  .pick { height: 34px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--outline); background: var(--surface); color: var(--on-surface); font: inherit; font-size: 14px; }
+  .zones { position: absolute; inset: 0; z-index: 35; pointer-events: none; animation: zones-in 150ms ease-out; }
+  .zone { position: absolute; display: grid; place-items: center; font-size: 15px; font-weight: 600; color: #fff; text-shadow: 0 1px 3px rgb(0 0 0 / 0.6); }
+  .zone.next { background: rgb(76 175 80 / 0.4); }
+  .zone.prev { background: rgb(33 150 243 / 0.4); }
+  @keyframes zones-in { from { opacity: 0; } }
   .row-s { display: flex; align-items: center; justify-content: space-between; min-height: 40px; }
   .stepper { display: flex; align-items: center; gap: 4px; }
   .stepper .icon-btn { color: var(--on-surface); font-size: 18px; }

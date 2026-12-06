@@ -1,6 +1,7 @@
 // App + reader settings, persisted in the SQLite settings table. Defaults mirror the Android
 // app's preferences (NovelReaderPreferences.kt) so the reader feels the same out of the box.
 import { api } from "./api";
+import type { TapInvert, TapLayout } from "./reader/tapZones";
 
 export type ReaderTheme = "follow" | "light" | "sepia" | "mint" | "gray" | "black";
 export type TextAlign = "left" | "center" | "justify" | "right";
@@ -64,6 +65,10 @@ export const defaults = {
   excludedScanlators: {} as Record<string, string[]>,
   mangaFit: "width" as "width" | "height" | "original",
   mangaPageGap: false,
+  /** Tap zones (Mihon's navigation layouts), per reading style; the defaults are the old fixed ones. */
+  mangaTapPaged: "rightLeft" as TapLayout,
+  mangaTapWebtoon: "off" as TapLayout,
+  mangaTapInvert: "none" as TapInvert,
   mangaMaxWidth: 900,
   /** Android: the manga reader's orientation lock. */
   mangaOrientation: "free" as "free" | "portrait" | "landscape",
