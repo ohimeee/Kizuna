@@ -57,7 +57,7 @@
     <button class="icon-btn" title={downloads.paused ? "Resume" : "Pause"} disabled={!downloads.count} onclick={togglePause}>
       <Icon name={downloads.paused ? "play_arrow" : "schedule"} />
     </button>
-    <button class="icon-btn" title="Reorder" disabled={downloads.queue.length < 2} onclick={() => (sortOpen = true)}><Icon name="sort" /></button>
+    {#if downloads.queue.length > 1}<button class="icon-btn" title="Reorder" onclick={() => (sortOpen = true)}><Icon name="sort" /></button>{/if}
     <button class="icon-btn" title="Cancel all" disabled={!downloads.queue.length} onclick={() => api.downloadsClear()}><Icon name="delete" /></button>
   </header>
   <div class="scroll">
@@ -85,7 +85,8 @@
           </li>
         {/each}
       </ul>
-      {#if downloads.paused}<p class="body-small muted note">Paused</p>{/if}
+      {#if downloads.paused}<p class="body-small muted note">Paused</p>
+      {:else if downloads.waitingWifi}<p class="body-small muted note">Waiting for Wi-Fi (Download only on Wi-Fi is on)</p>{/if}
     {/if}
   </div>
 </div>

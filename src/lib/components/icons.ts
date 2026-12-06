@@ -210,8 +210,10 @@ import i206 from "@material-symbols/svg-400/rounded/warning.svg?raw";
 import i207 from "@material-symbols/svg-400/rounded/warning-fill.svg?raw";
 import i208 from "@material-symbols/svg-400/rounded/width_normal.svg?raw";
 import i209 from "@material-symbols/svg-400/rounded/width_normal-fill.svg?raw";
-import i210 from "@material-symbols/svg-400/rounded/zoom_in.svg?raw";
-import i211 from "@material-symbols/svg-400/rounded/zoom_in-fill.svg?raw";
+import i210 from "@material-symbols/svg-400/rounded/wifi.svg?raw";
+import i211 from "@material-symbols/svg-400/rounded/wifi-fill.svg?raw";
+import i212 from "@material-symbols/svg-400/rounded/zoom_in.svg?raw";
+import i213 from "@material-symbols/svg-400/rounded/zoom_in-fill.svg?raw";
 
 export const ICONS: Record<string, string> = {
   "add": i0,
@@ -424,6 +426,8 @@ export const ICONS: Record<string, string> = {
   "warning-fill": i207,
   "width_normal": i208,
   "width_normal-fill": i209,
-  "zoom_in": i210,
-  "zoom_in-fill": i211,
+  "wifi": i210,
+  "wifi-fill": i211,
+  "zoom_in": i212,
+  "zoom_in-fill": i213,
 };

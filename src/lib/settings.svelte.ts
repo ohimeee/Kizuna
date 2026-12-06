@@ -51,6 +51,8 @@ export const defaults = {
   autoDownloadCategories: [] as number[],
   /** Delete a chapter's download once it's read (readers: when you leave it); bookmarks stay. */
   deleteAfterRead: false,
+  /** Android: downloads wait while the phone is on mobile data. */
+  downloadOnlyWifi: false,
 
   // Manga
   mangaRepos: [] as string[],

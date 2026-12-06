@@ -60,6 +60,8 @@ struct Inner {
     queue: VecDeque<QueueItem>,
     active: Option<QueueItem>,
     paused: bool,
+    /// "Download only on Wi-Fi" is on and the phone is on mobile data: the queue waits.
+    waiting_wifi: bool,
 }
 
 pub struct Downloads {
@@ -325,9 +327,9 @@ impl Downloads {
         self.wake.notify_all();
     }
 
-    pub fn snapshot(&self) -> (Option<QueueItem>, Vec<QueueItem>, bool) {
+    pub fn snapshot(&self) -> (Option<QueueItem>, Vec<QueueItem>, bool, bool) {
         let inner = self.inner.lock().unwrap();
-        (inner.active.clone(), inner.queue.iter().cloned().collect(), inner.paused)
+        (inner.active.clone(), inner.queue.iter().cloned().collect(), inner.paused, inner.waiting_wifi)
     }
 
     /// Starts the worker thread. Call once, after the state is managed by Tauri.
@@ -337,13 +339,31 @@ impl Downloads {
             .spawn(move || {
                 let state = app.state::<Arc<AppState>>().inner().clone();
                 let dl = &state.downloads;
+                let set_waiting = |inner: &mut Inner, on: bool| {
+                    if inner.waiting_wifi != on {
+                        inner.waiting_wifi = on;
+                        let _ = app.emit("download-waiting", on);
+                    }
+                };
                 loop {
-                    let item = {
+                    {
                         let mut inner = dl.inner.lock().unwrap();
                         while inner.paused || inner.queue.is_empty() {
+                            set_waiting(&mut inner, false);
                             inner = dl.wake.wait(inner).unwrap();
                         }
-                        let item = inner.queue.pop_front().unwrap();
+                    }
+                    // Mobile data with "Download only on Wi-Fi": look again every few seconds.
+                    if !network_allowed(&state) {
+                        let mut inner = dl.inner.lock().unwrap();
+                        set_waiting(&mut inner, true);
+                        let _ = dl.wake.wait_timeout(inner, WIFI_RECHECK).unwrap();
+                        continue;
+                    }
+                    let item = {
+                        let mut inner = dl.inner.lock().unwrap();
+                        set_waiting(&mut inner, false);
+                        let Some(item) = inner.queue.pop_front() else { continue };
                         inner.active = Some(item.clone());
                         item
                     };
@@ -364,6 +384,20 @@ impl Downloads {
             })
             .expect("spawning download worker");
     }
+}
+
+const WIFI_RECHECK: Duration = Duration::from_secs(5);
+
+/// False when "Download only on Wi-Fi" is on and the phone isn't on Wi-Fi (Android only).
+pub(crate) fn network_allowed(state: &AppState) -> bool {
+    let wifi_only = state.db.settings().ok().and_then(|s| s.get("downloadOnlyWifi").and_then(|v| v.as_bool())) == Some(true);
+    if !wifi_only {
+        return true;
+    }
+    #[cfg(target_os = "android")]
+    return crate::android_bg::network_unmetered();
+    #[cfg(not(target_os = "android"))]
+    true
 }
 
 fn copy_all(from: &Path, to: &Path) -> Result<()> {

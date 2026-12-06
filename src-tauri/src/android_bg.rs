@@ -82,6 +82,20 @@ pub fn schedule_updates(hours: u32) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Whether the phone is on an unmetered network (Wi-Fi); true when that can't be told.
+pub fn network_unmetered() -> bool {
+    let Some((vm, class)) = JVM.get().zip(SCHEDULER.get()) else { return true };
+    let Ok(mut env) = vm.attach_current_thread_permanently() else { return true };
+    let r = (|| -> jni::errors::Result<bool> {
+        let class = JClass::from(env.new_local_ref(class.as_obj())?);
+        env.call_static_method(&class, "isUnmetered", "()Z", &[])?.z()
+    })();
+    r.unwrap_or_else(|_| {
+        let _ = env.exception_clear();
+        true
+    })
+}
+
 // ---- background library update ----------------------------------------------------------
 
 /// LibraryUpdateJob.Updater.nativeUpdate: checks the library for new chapters with the same code as the
@@ -118,7 +132,11 @@ pub extern "system" fn Java_app_kizuna_beta_LibraryUpdateJob_00024Updater_native
         let mut res = crate::commands::update_library(&state, None, |done, total, title| report(0, done, total, title))?;
         eprintln!("background update: {} checked, {} new, {} errors in {} ms", res.checked, res.new_chapters, res.errors.len(), t.elapsed().as_millis());
         // "Download new chapters": right here, since the app's download queue may not be running.
-        let items = crate::commands::auto_download_items(&state, &res)?;
+        let mut items = crate::commands::auto_download_items(&state, &res)?;
+        if !items.is_empty() && !crate::downloads::network_allowed(&state) {
+            eprintln!("background update: not on Wi-Fi, skipping {} downloads", items.len());
+            items.clear();
+        }
         for (i, item) in items.iter().enumerate() {
             report(1, i, items.len(), &format!("{} · {}", item.chapter_name, item.novel_title));
             match crate::downloads::fetch_and_save(&state, item, &|_, _| {}) {

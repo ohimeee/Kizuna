@@ -17,6 +17,8 @@ class DownloadsStore {
   active = $state<QueueItem | null>(null);
   queue = $state<QueueItem[]>([]);
   paused = $state(false);
+  /** "Download only on Wi-Fi" is holding the queue (the phone is on mobile data). */
+  waitingWifi = $state(false);
   /** Bumps when a chapter finishes, with its novel id, so open screens can mark it. */
   lastDone = $state<{ chapterId: number; novelId: number } | null>(null);
   private started = false;
@@ -26,6 +28,7 @@ class DownloadsStore {
     this.started = true;
     await this.refresh();
     await listen<DownloadProgress>("download-progress", (e) => this.apply(e.payload));
+    await listen<boolean>("download-waiting", (e) => (this.waitingWifi = e.payload));
     if (isMobile) document.addEventListener("visibilitychange", () => this.onVisibility());
   }
 
@@ -68,6 +71,7 @@ class DownloadsStore {
     this.active = s.active;
     this.queue = s.queue;
     this.paused = s.paused;
+    this.waitingWifi = !!s.waitingWifi;
     const status: Record<number, ChapterDl> = {};
     for (const q of s.queue) status[q.chapterId] = "queued";
     if (s.active) status[s.active.chapterId] = "downloading";

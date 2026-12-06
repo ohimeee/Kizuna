@@ -538,6 +538,7 @@ pub struct DownloadState {
     active: Option<QueueItem>,
     queue: Vec<QueueItem>,
     paused: bool,
+    waiting_wifi: bool,
 }
 
 #[tauri::command]
@@ -602,8 +603,8 @@ pub async fn downloads_set_paused(state: Shared<'_>, paused: bool) -> CmdResult<
 #[tauri::command]
 pub async fn downloads_state(state: Shared<'_>) -> CmdResult<DownloadState> {
     blocking(&state, |s| {
-        let (active, queue, paused) = s.downloads.snapshot();
-        Ok(DownloadState { active, queue, paused })
+        let (active, queue, paused, waiting_wifi) = s.downloads.snapshot();
+        Ok(DownloadState { active, queue, paused, waiting_wifi })
     })
     .await
 }

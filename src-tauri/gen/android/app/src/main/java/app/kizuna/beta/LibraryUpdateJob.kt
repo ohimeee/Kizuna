@@ -14,6 +14,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -162,6 +164,15 @@ class LibraryUpdateJob : JobService() {
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
 
         /** Called from Rust (library_schedule_updates): every `hours`, or off with 0. */
+        /** Rust (downloads, "Download only on Wi-Fi"): true on an unmetered network such as Wi-Fi. */
+        @JvmStatic
+        fun isUnmetered(): Boolean {
+            val ctx = appContext ?: return true
+            val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return true
+            val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+            return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        }
+
         @JvmStatic
         fun schedulePeriodic(hours: Int) {
             val ctx = appContext ?: return

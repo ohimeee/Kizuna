@@ -301,6 +301,14 @@
           <input type="checkbox" checked={settings.values.deleteAfterRead} onchange={(e) => settings.set("deleteAfterRead", (e.target as HTMLInputElement).checked)} />
           <span class="switch"></span>
         </label>
+        {#if isAndroid}
+          <label class="row link toggle">
+            <Icon name="wifi" />
+            <span class="two-line"><span>Download only on Wi-Fi</span><span class="body-small muted">Downloads wait while you're on mobile data</span></span>
+            <input type="checkbox" checked={settings.values.downloadOnlyWifi} onchange={(e) => settings.set("downloadOnlyWifi", (e.target as HTMLInputElement).checked)} />
+            <span class="switch"></span>
+          </label>
+        {/if}
         <a class="row link" href="/more/categories"><Icon name="label" /><span>Edit categories</span></a>
         <a class="row link" href="/more/downloads">
           <Icon name="download" /><span>Download queue</span>
