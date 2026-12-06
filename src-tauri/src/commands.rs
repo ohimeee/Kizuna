@@ -564,6 +564,12 @@ pub async fn downloads_enqueue(state: Shared<'_>, app: tauri::AppHandle, chapter
     .await
 }
 
+/// More -> Data and storage -> Reindex downloads: (forgotten, found).
+#[tauri::command]
+pub async fn downloads_reindex(state: Shared<'_>) -> CmdResult<(usize, usize)> {
+    blocking(&state, |s| Ok(s.downloads.reindex(&s.db)?)).await
+}
+
 #[tauri::command]
 pub async fn downloads_reorder(state: Shared<'_>, chapter_ids: Vec<i64>) -> CmdResult<()> {
     blocking(&state, move |s| {

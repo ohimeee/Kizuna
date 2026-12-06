@@ -90,6 +90,20 @@
     }
   }
 
+  let reindexing = $state(false);
+  async function reindexDownloads() {
+    reindexing = true;
+    try {
+      const [forgotten, found] = await api.downloadsReindex();
+      const parts = [found && `found ${found} on disk`, forgotten && `removed ${forgotten} missing`].filter(Boolean);
+      toast(parts.length ? `Downloads reindexed: ${parts.join(", ")}` : "Downloads are already up to date");
+    } catch (e) {
+      toast(`Couldn't reindex: ${e}`);
+    } finally {
+      reindexing = false;
+    }
+  }
+
   let feedbackOpen = $state(false);
   let feedbackKind = $state<"bug" | "idea">("bug");
   let env = $state("");
@@ -314,6 +328,10 @@
           <Icon name="download" /><span>Download queue</span>
           {#if downloads.count}<span class="badge">{downloads.count}</span>{/if}
         </a>
+        <button class="row link btn-row" disabled={reindexing} onclick={reindexDownloads}>
+          <Icon name="manage_search" />
+          <span class="two-line"><span>{reindexing ? "Reindexing…" : "Reindex downloads"}</span><span class="body-small muted">Matches the download marks to the files in the downloads folder</span></span>
+        </button>
         <button class="row link btn-row" disabled={backupImport.importing} onclick={() => backupImport.pick()}>
           <Icon name="settings_backup_restore" /><span>{backupImport.importing ? "Importing…" : "Import backup from the phone app"}</span>
         </button>

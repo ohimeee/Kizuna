@@ -180,6 +180,7 @@ pub fn run() {
             commands::downloads_enqueue,
             commands::downloads_cancel,
             commands::downloads_reorder,
+            commands::downloads_reindex,
             commands::downloads_clear,
             commands::downloads_set_paused,
             commands::downloads_state,

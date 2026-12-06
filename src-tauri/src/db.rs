@@ -410,6 +410,22 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// (chapter id, path) of every chapter marked downloaded.
+    pub fn all_download_paths(&self) -> Result<Vec<(i64, String)>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare("SELECT id, download_path FROM chapters WHERE download_path IS NOT NULL")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// (id, title, favorite) of every title, for matching download folders to titles.
+    pub fn novel_titles(&self) -> Result<Vec<(i64, String, bool)>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare("SELECT id, title, favorite FROM novels")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// The folder a novel's downloads already use, if any.
     pub fn novel_download_folder(&self, novel_id: i64) -> Result<Option<String>> {
         Ok(self.download_paths(novel_id)?.into_iter().find_map(|(_, p)| p.split_once('/').map(|(f, _)| f.to_string())))

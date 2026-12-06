@@ -235,6 +235,55 @@ impl Downloads {
         Ok(if taken(&first)? { with_ext(&format!("{base} ({})", chapter.id)) } else { first })
     }
 
+    /// Brings the download marks in line with the folder (Mihon's "Reindex downloads"): forgets
+    /// chapters whose files are gone, and finds chapter files the database lost (after a restore,
+    /// say) by the names downloads are saved under. Returns (forgotten, found).
+    pub fn reindex(&self, db: &Db) -> Result<(usize, usize)> {
+        let root = self.dir();
+        let mut forgotten = 0;
+        for (id, rel) in db.all_download_paths()? {
+            if !self.abs(&rel).is_some_and(|p| p.exists()) {
+                db.set_download_path(id, None)?;
+                forgotten += 1;
+            }
+        }
+        // Title folders: "<title>" or "<title> (<novel id>)" (when two titles share a name).
+        let mut by_name: std::collections::HashMap<String, Vec<(i64, bool)>> = std::collections::HashMap::new();
+        for (id, title, fav) in db.novel_titles()? {
+            by_name.entry(safe_name(&title, &format!("Novel {id}"))).or_default().push((id, fav));
+        }
+        let mut found = 0;
+        for dir in std::fs::read_dir(&root)?.flatten().filter(|e| e.path().is_dir()) {
+            let folder = dir.file_name().to_string_lossy().into_owned();
+            let suffix_id = folder.rsplit_once(" (").and_then(|(_, r)| r.strip_suffix(')')).and_then(|n| n.parse::<i64>().ok());
+            let novel_id = match (db.download_folder_owner(&folder)?, suffix_id) {
+                (Some(owner), _) => Some(owner),
+                (None, Some(id)) if db.novel(id).is_ok() => Some(id),
+                _ => by_name.get(&folder).and_then(|ids| {
+                    // A title in the library wins over a browsed one of the same name.
+                    ids.iter().find(|(_, fav)| *fav).or(ids.first()).map(|(id, _)| *id)
+                }),
+            };
+            let Some(novel_id) = novel_id else { continue };
+            for c in db.chapters(novel_id)? {
+                if self.is_downloaded(db, c.id) {
+                    continue;
+                }
+                let names = [safe_name(&c.name, &format!("Chapter {}", c.id)), format!("{} ({})", safe_name(&c.name, &format!("Chapter {}", c.id)), c.id)];
+                let hit = names.iter().flat_map(|n| [format!("{folder}/{n}"), format!("{folder}/{n}.txt")]).find(|rel| {
+                    let p = root.join(rel);
+                    let full = if p.is_dir() { std::fs::read_dir(&p).map(|mut it| it.next().is_some()).unwrap_or(false) } else { p.is_file() };
+                    full && db.download_path_owner(rel).ok().flatten().is_none()
+                });
+                if let Some(rel) = hit {
+                    db.set_download_path(c.id, Some(&rel))?;
+                    found += 1;
+                }
+            }
+        }
+        Ok((forgotten, found))
+    }
+
     /// Moves downloads saved in the old `<novel id>/<chapter id>` layout to readable names.
     /// Runs at startup; anything it can't place is left where it is.
     pub fn migrate_numeric(&self, db: &Db) {
@@ -517,6 +566,36 @@ fn save_manga_chapter(state: &AppState, novel: &Novel, chapter: &Chapter, progre
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reindex_forgets_missing_and_finds_unmarked_files() {
+        let root = std::env::temp_dir().join(format!("kizuna-dl-reindex-{}-{}", std::process::id(), crate::db::now_ms()));
+        let d = Downloads::new(root.join("downloads")).unwrap();
+        let db = Db::open(&root.join("t.db")).unwrap();
+        let a = db.upsert_listed("1", "/a", "Ice: Lord", None, "manga").unwrap();
+        let n = db.upsert_listed("2", "/n", "Some Novel", None, "novel").unwrap();
+        let ch = |url: &str, name: &str| crate::plugins::ChapterItem { name: name.into(), url: url.into(), chapter_number: 1.0, date_upload: 0, locked: false, memo: None, scanlator: None };
+        db.sync_chapters(a, &[ch("x", "Chapter 1"), ch("y", "Chapter 2")]).unwrap();
+        db.sync_chapters(n, &[ch("p", "Prologue")]).unwrap();
+        let ca = db.chapters(a).unwrap();
+        let cn = db.chapters(n).unwrap();
+        // Marked but gone; on disk but unmarked (a manga page folder and a novel text file).
+        db.set_download_path(ca[0].id, Some("Ice_ Lord/Chapter 1")).unwrap();
+        std::fs::create_dir_all(d.dir().join("Ice_ Lord/Chapter 2")).unwrap();
+        std::fs::write(d.dir().join("Ice_ Lord/Chapter 2/000.png"), b"x").unwrap();
+        std::fs::create_dir_all(d.dir().join("Some Novel")).unwrap();
+        std::fs::write(d.dir().join("Some Novel/Prologue.txt"), b"text").unwrap();
+        std::fs::create_dir_all(d.dir().join("Ice_ Lord/Chapter 1")).unwrap(); // empty: not a download
+        db.set_download_path(ca[0].id, Some("Ice_ Lord/Gone")).unwrap();
+
+        assert_eq!(d.reindex(&db).unwrap(), (1, 2));
+        assert!(!d.is_downloaded(&db, ca[0].id));
+        assert_eq!(db.download_path(ca[1].id).unwrap().as_deref(), Some("Ice_ Lord/Chapter 2"));
+        assert_eq!(db.download_path(cn[0].id).unwrap().as_deref(), Some("Some Novel/Prologue.txt"));
+        assert_eq!(d.reindex(&db).unwrap(), (0, 0), "a second run changes nothing");
+        drop(db);
+        let _ = std::fs::remove_dir_all(root);
+    }
 
     #[test]
     fn reorder_follows_the_given_ids_and_keeps_the_rest_after() {

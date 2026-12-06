@@ -201,6 +201,8 @@ export const api = {
   downloadsEnqueue: (chapterIds: number[]) => invoke<void>("downloads_enqueue", { chapterIds }),
   downloadsCancel: (chapterIds: number[]) => invoke<void>("downloads_cancel", { chapterIds }),
   downloadsReorder: (chapterIds: number[]) => invoke<void>("downloads_reorder", { chapterIds }),
+  /** [forgotten, found]: marks of missing files dropped, files on disk matched to chapters. */
+  downloadsReindex: () => invoke<[number, number]>("downloads_reindex"),
   downloadsClear: () => invoke<void>("downloads_clear"),
   downloadsSetPaused: (paused: boolean) => invoke<void>("downloads_set_paused", { paused }),
   downloadsState: () => invoke<DownloadState>("downloads_state"),
