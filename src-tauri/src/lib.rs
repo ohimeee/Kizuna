@@ -187,6 +187,8 @@ pub fn run() {
             commands::settings_set,
             commands::now_ms,
             commands::status_bar_set_hidden,
+            commands::keep_screen_on,
+            commands::volume_keys,
             commands::appearance_set,
             commands::share_link,
             commands::log_breadcrumb,

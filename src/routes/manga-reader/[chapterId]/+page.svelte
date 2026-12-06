@@ -14,7 +14,8 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount, tick, untrack } from "svelte";
-  import { isMobile } from "$lib/platform";
+  import { isAndroid, isMobile } from "$lib/platform";
+  import { keepScreenOn, volumeKeys } from "$lib/reader/device";
   import * as haptics from "$lib/haptics";
   import { webUrl } from "$lib/webUrl";
   import { clamp, clampPan, DOUBLE_TAP_SCALE, MAX_SCALE, MIN_SCALE, scrollAfterZoom, swipeCommits, zoomAt } from "$lib/reader/zoom";
@@ -606,6 +607,15 @@
     if (isMobile) api.statusBarSetHidden(false).catch(() => {});
     clearTimeout(tapTimer);
   });
+  onMount(keepScreenOn);
+  // Android: volume keys turn the page (paged) or scroll most of a screen (webtoon), like Mihon.
+  $effect(() => {
+    if (!s.volumeKeys) return;
+    return volumeKeys((d) => {
+      if (paged) step(d);
+      else scroller?.scrollBy({ top: d * scroller.clientHeight * 0.75, behavior: "smooth" });
+    }, s.volumeKeysInverted);
+  });
   onMount(() => () => {
     saveNow();
     if (settings.values.fullscreen) getCurrentWindow().setFullscreen(false).catch(() => {});
@@ -738,6 +748,12 @@
         <label class="row-s"><span>Gap between pages</span><input type="checkbox" checked={s.mangaPageGap} onchange={(e) => settings.set("mangaPageGap", (e.target as HTMLInputElement).checked)} /></label>
       {/if}
       <div class="row-s"><span>Zoom</span><span class="stepper"><button class="icon-btn" onclick={() => (zoom = Math.max(0.3, +(zoom - 0.1).toFixed(2)))}>−</button><span>{Math.round(zoom * 100)}%</span><button class="icon-btn" onclick={() => (zoom = Math.min(3, +(zoom + 0.1).toFixed(2)))}>+</button></span></div>
+      {#if isAndroid}
+        <label class="row-s"><span>Volume keys turn pages</span><input type="checkbox" checked={s.volumeKeys} onchange={(e) => settings.set("volumeKeys", (e.target as HTMLInputElement).checked)} /></label>
+        {#if s.volumeKeys}
+          <label class="row-s"><span>Invert volume keys</span><input type="checkbox" checked={s.volumeKeysInverted} onchange={(e) => settings.set("volumeKeysInverted", (e.target as HTMLInputElement).checked)} /></label>
+        {/if}
+      {/if}
       <div class="keys desktop-only">
         <div class="label-medium keys-title">Keyboard shortcuts</div>
         <dl class="body-small">

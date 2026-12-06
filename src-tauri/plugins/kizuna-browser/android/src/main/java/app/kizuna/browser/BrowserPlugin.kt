@@ -6,8 +6,11 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
+import android.view.WindowManager
 import android.webkit.CookieManager
 import androidx.activity.result.ActivityResult
 import android.webkit.WebChromeClient
@@ -39,6 +42,7 @@ import org.json.JSONTokener
 @InvokeArg class ShareArgs { lateinit var url: String; var title: String? = null }
 @InvokeArg class AppearanceArgs { var style: String = "system" }
 @InvokeArg class PathArgs { lateinit var path: String }
+@InvokeArg class OnArgs { var on: Boolean = false }
 @InvokeArg class SaveFileArgs { lateinit var path: String; lateinit var name: String; var mime: String = "application/octet-stream" }
 
 /**
@@ -53,6 +57,48 @@ class BrowserPlugin(private val activity: Activity) : Plugin(activity) {
   private var sheet: LinearLayout? = null
   private var open = false
   private var closedByUser = false
+
+  private var appView: WebView? = null
+  /** True while a reader wants the volume keys (they turn pages instead of changing the volume). */
+  @Volatile private var volumeKeysOn = false
+
+  override fun load(webView: WebView) {
+    super.load(webView)
+    appView = webView
+    // Key events never reach the page for the volume keys, so catch them on the window and pass
+    // them to the page as a DOM event; everything else goes on as before.
+    val win = activity.window
+    val orig = win.callback
+    win.callback = object : Window.Callback by orig {
+      override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        val up = e.keyCode == KeyEvent.KEYCODE_VOLUME_UP
+        if (volumeKeysOn && (up || e.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
+          if (e.action == KeyEvent.ACTION_DOWN) {
+            val key = if (up) "up" else "down"
+            appView?.evaluateJavascript("window.dispatchEvent(new CustomEvent('kizuna-volume-key',{detail:'$key'}))", null)
+          }
+          return true
+        }
+        return orig.dispatchKeyEvent(e)
+      }
+    }
+  }
+
+  /** Readers: keep the screen on while open (the WebView has no Screen Wake Lock API). */
+  @Command fun keepScreenOn(invoke: Invoke) {
+    val args = invoke.parseArgs(OnArgs::class.java)
+    activity.runOnUiThread {
+      if (args.on) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+      else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+      invoke.resolve()
+    }
+  }
+
+  /** Readers: volume keys turn pages while on (sent to the page as `kizuna-volume-key`). */
+  @Command fun volumeKeys(invoke: Invoke) {
+    volumeKeysOn = invoke.parseArgs(OnArgs::class.java).on
+    invoke.resolve()
+  }
 
   private val back = object : OnBackPressedCallback(false) {
     override fun handleOnBackPressed() = userClosed()

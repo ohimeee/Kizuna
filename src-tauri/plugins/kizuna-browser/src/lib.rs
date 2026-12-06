@@ -46,6 +46,11 @@ pub struct Status {
 }
 
 #[derive(Serialize)]
+struct OnArgs {
+    on: bool,
+}
+
+#[derive(Serialize)]
 struct StatusBarArgs {
     hidden: bool,
 }
@@ -118,6 +123,17 @@ impl<R: Runtime> Browser<R> {
     /// Hides or shows the system status bar (the reader's immersive mode).
     pub fn set_status_bar_hidden(&self, hidden: bool) -> Result<(), String> {
         self.call::<serde_json::Value>("statusBar", StatusBarArgs { hidden }).map(|_| ())
+    }
+
+    /// Android: keeps the screen on while a reader is open.
+    pub fn keep_screen_on(&self, on: bool) -> Result<(), String> {
+        self.call::<serde_json::Value>("keepScreenOn", OnArgs { on }).map(|_| ())
+    }
+
+    /// Android: while on, the volume keys reach the page as `kizuna-volume-key` events
+    /// (detail "up"/"down") instead of changing the volume.
+    pub fn volume_keys(&self, on: bool) -> Result<(), String> {
+        self.call::<serde_json::Value>("volumeKeys", OnArgs { on }).map(|_| ())
     }
 
     /// Keeps a folder out of iCloud/device backups (created if missing). Don't call this on the

@@ -10,6 +10,7 @@
   import Icon from "$lib/components/Icon.svelte";
   import ChapterListPanel from "$lib/reader/ChapterListPanel.svelte";
   import ReaderSettingsPanel from "$lib/reader/ReaderSettingsPanel.svelte";
+  import { keepScreenOn, volumeKeys } from "$lib/reader/device";
   import { progressPercent, splitNovelParagraphs, withChapterTitle } from "$lib/reader/paragraphs";
   import { paragraphHtml, paragraphText } from "$lib/reader/richtext";
   import { READER_THEMES, settings } from "$lib/settings.svelte";
@@ -314,12 +315,12 @@
     };
   });
 
-  // ---- keep screen on ---------------------------------------------------------------------
-  onMount(() => {
-    let lock: { release: () => Promise<void> } | null = null;
-    const nav = navigator as Navigator & { wakeLock?: { request: (t: "screen") => Promise<{ release: () => Promise<void> }> } };
-    nav.wakeLock?.request("screen").then((l) => (lock = l)).catch(() => {});
-    return () => { lock?.release(); };
+  // ---- keep screen on, volume keys ----------------------------------------------------------
+  onMount(keepScreenOn);
+  // Android: a volume key scrolls a screen, like Page Down / Page Up.
+  $effect(() => {
+    if (!s.volumeKeys) return;
+    return volumeKeys((d) => scroller?.scrollBy({ top: d * scroller.clientHeight * 0.9, behavior: "smooth" }), s.volumeKeysInverted);
   });
 
   // ---- phone status bar -------------------------------------------------------------------

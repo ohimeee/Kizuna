@@ -3,6 +3,7 @@
   // no TTS by request). A side drawer on desktop instead of a bottom sheet.
   import Icon from "$lib/components/Icon.svelte";
   import { READER_LIMITS, READER_THEMES, settings, type ReaderFont, type ReaderTheme, type TextAlign } from "$lib/settings.svelte";
+  import { isAndroid } from "$lib/platform";
 
   let { onClose }: { onClose: () => void } = $props();
   let tab = $state<"reader" | "general">("reader");
@@ -34,15 +35,18 @@
     settings.set(key, Math.min(max, Math.max(min, next)));
   }
 
-  type BoolKey = "fullscreen" | "showBatteryAndTime" | "showVerticalSeekbar" | "removeExtraSpacing" | "bionicReading" | "autoScroll";
-  const toggles: { key: BoolKey; label: string; sub?: string }[] = [
+  type BoolKey = "fullscreen" | "showBatteryAndTime" | "showVerticalSeekbar" | "removeExtraSpacing" | "bionicReading" | "autoScroll" | "volumeKeys" | "volumeKeysInverted";
+  const allToggles: { key: BoolKey; label: string; sub?: string; android?: boolean }[] = [
     { key: "fullscreen", label: "Fullscreen", sub: "F11 also toggles it" },
     { key: "showBatteryAndTime", label: "Battery & time", sub: "Battery, progress and clock strip at the bottom" },
     { key: "showVerticalSeekbar", label: "Vertical seekbar" },
     { key: "removeExtraSpacing", label: "Remove extra spacing" },
     { key: "bionicReading", label: "Bionic reading" },
     { key: "autoScroll", label: "Auto-scroll", sub: "Space pauses and resumes" },
+    { key: "volumeKeys", label: "Volume keys scroll", sub: "Volume down goes down a screen", android: true },
+    { key: "volumeKeysInverted", label: "Invert volume keys", android: true },
   ];
+  const toggles = $derived(allToggles.filter((t) => (!t.android || isAndroid) && (t.key !== "volumeKeysInverted" || v.volumeKeys)));
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->

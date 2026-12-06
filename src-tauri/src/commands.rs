@@ -611,6 +611,35 @@ pub async fn status_bar_set_hidden(app: tauri::AppHandle, hidden: bool) {
     let _ = (app, hidden);
 }
 
+/// Android: keeps the screen on (readers). Elsewhere the page uses the Screen Wake Lock API,
+/// which Android's WebView lacks.
+#[tauri::command]
+pub async fn keep_screen_on(app: tauri::AppHandle, on: bool) {
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        if let Some(b) = app.try_state::<tauri_plugin_kizuna_browser::Browser<tauri::Wry>>() {
+            let _ = b.keep_screen_on(on);
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = (app, on);
+}
+
+/// Android: while on, the volume keys turn pages (`kizuna-volume-key` window events).
+#[tauri::command]
+pub async fn volume_keys(app: tauri::AppHandle, on: bool) {
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        if let Some(b) = app.try_state::<tauri_plugin_kizuna_browser::Browser<tauri::Wry>>() {
+            let _ = b.volume_keys(on);
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = (app, on);
+}
+
 /// Phones: the system share sheet for a link. Errors on desktop.
 #[tauri::command]
 pub async fn share_link(app: tauri::AppHandle, url: String, title: Option<String>) -> CmdResult<()> {

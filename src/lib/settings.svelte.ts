@@ -41,6 +41,9 @@ export const defaults = {
   mangaFit: "width" as "width" | "height" | "original",
   mangaPageGap: false,
   mangaMaxWidth: 900,
+  /** Android: volume keys turn pages in both readers (down = next, like Mihon). */
+  volumeKeys: false,
+  volumeKeysInverted: false,
 
   // Reader (NovelReaderPreferences)
   fontSize: 16,
