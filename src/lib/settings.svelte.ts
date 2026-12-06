@@ -6,6 +6,8 @@ export type ReaderTheme = "follow" | "light" | "sepia" | "mint" | "gray" | "blac
 export type TextAlign = "left" | "center" | "justify" | "right";
 export type ReaderFont = "original" | "serif" | "sans" | "mono" | "lora" | "nunito";
 export type ThemeMode = "system" | "light" | "dark";
+export type MangaMode = "webtoon" | "paged-ltr" | "paged-rtl";
+
 export type LibrarySort =
   | "title" | "lastRead" | "unread" | "dateAdded" | "totalChapters"
   | "latestChapter" | "chapterFetch" | "lastUpdate" | "random";
@@ -54,7 +56,10 @@ export const defaults = {
   mangaShowNsfw: false,
   /** Languages of sources and extensions to show; null = Mihon's default (all, English, device). */
   mangaLanguages: null as string[] | null,
-  mangaReaderMode: "webtoon" as "webtoon" | "paged-ltr" | "paged-rtl",
+  /** The default reading mode; a series picked in the reader keeps its own (mangaModeBySeries). */
+  mangaReaderMode: "webtoon" as MangaMode,
+  /** Per-series reading mode by novel id (Mihon's per-series viewer). */
+  mangaModeBySeries: {} as Record<string, MangaMode>,
   mangaFit: "width" as "width" | "height" | "original",
   mangaPageGap: false,
   mangaMaxWidth: 900,

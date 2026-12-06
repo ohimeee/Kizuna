@@ -10,7 +10,7 @@
   import ChapterListPanel from "$lib/reader/ChapterListPanel.svelte";
   import { mangaApi, mangaPageImage, type MangaPageRef } from "$lib/manga";
   import { progressPercent } from "$lib/reader/paragraphs";
-  import { settings } from "$lib/settings.svelte";
+  import { settings, type MangaMode } from "$lib/settings.svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount, tick, untrack } from "svelte";
@@ -24,10 +24,16 @@
 
   const chapterId = $derived(Number(page.params.chapterId));
   const s = $derived(settings.values);
-  const paged = $derived(s.mangaReaderMode !== "webtoon");
-  const rtl = $derived(s.mangaReaderMode === "paged-rtl");
-
   let chapter = $state<Chapter | null>(null);
+  // This series' own mode if one was picked in the reader, else the default.
+  const mode = $derived<MangaMode>((chapter && s.mangaModeBySeries[chapter.novelId]) || s.mangaReaderMode);
+  const paged = $derived(mode !== "webtoon");
+  const rtl = $derived(mode === "paged-rtl");
+  function setMode(m: MangaMode) {
+    if (!chapter) return;
+    settings.set("mangaModeBySeries", { ...s.mangaModeBySeries, [chapter.novelId]: m });
+  }
+
   let chapters = $state<Chapter[]>([]);
   let title = $state("");
   let sourceId = $state("");
@@ -733,8 +739,16 @@
       <div class="label-large">Reading mode</div>
       <div class="seg">
         {#each [["webtoon", "Webtoon"], ["paged-ltr", "Paged (L→R)"], ["paged-rtl", "Paged (R→L)"]] as [m, label]}
-          <button class:on={s.mangaReaderMode === m} onclick={() => settings.set("mangaReaderMode", m as typeof s.mangaReaderMode)}>{label}</button>
+          <button class:on={mode === m} onclick={() => setMode(m as MangaMode)}>{label}</button>
         {/each}
+      </div>
+      <div class="mode-note body-small muted">
+        For this series.
+        {#if mode !== s.mangaReaderMode}
+          <button class="link-btn" onclick={() => settings.set("mangaReaderMode", mode)}>Use for all series</button>
+        {:else}
+          Also the default for others.
+        {/if}
       </div>
       <div class="label-large">Fit</div>
       <div class="seg">
@@ -840,6 +854,8 @@
   .sheet-scrim { position: absolute; inset: 0; z-index: 40; }
   .sheet { position: absolute; top: calc(72px + var(--safe-top)); right: 12px; z-index: 41; width: 340px; display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: var(--radius-l); background: var(--surface-container-high); color: var(--on-surface); box-shadow: 0 8px 24px rgb(0 0 0 / 0.4); max-height: calc(100% - 84px - var(--safe-top) - var(--safe-bottom)); overflow-y: auto; overscroll-behavior: contain; }
   .sheet > * { flex: none; }
+  .mode-note { margin-top: -4px; }
+  .link-btn { border: none; background: none; padding: 0; color: var(--primary); font: inherit; cursor: pointer; text-decoration: underline; }
   .seg { display: flex; border: 1px solid var(--outline); border-radius: 18px; overflow: hidden; }
   .seg button { flex: 1; height: 34px; border: none; background: none; color: var(--on-surface-variant); font-size: 13px; }
   .seg button + button { border-left: 1px solid var(--outline); }
