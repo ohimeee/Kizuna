@@ -4,7 +4,7 @@
   // a line at the bottom. A new search drops the old one's late answers.
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
-  import { onMount, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { api, errorText, type BrowseItem } from "$lib/api";
   import CoverCard from "$lib/components/CoverCard.svelte";
   import Icon from "$lib/components/Icon.svelte";
@@ -29,6 +29,11 @@
   onMount(async () => {
     if (!sources.loaded) await sources.refresh();
     if (hasMihon) cached = await mangaApi.sourcesCached().catch(() => ({}));
+    // Opened without a kind (text shared from another app): search manga when that's all there is.
+    if (!page.url.searchParams.get("kind") && targets().length === 0) {
+      kind = "manga";
+      await tick(); // let the kind effect pass first (nothing searched yet), then search once
+    }
     if (query.trim()) run();
     else input?.focus();
   });
@@ -84,6 +89,17 @@
     input?.blur(); // closes the phone keyboard
     run();
   }
+
+  // A new ?q= from outside (more text shared while this page is open) starts that search.
+  $effect(() => {
+    const q = page.url.searchParams.get("q") ?? "";
+    untrack(() => {
+      if (q && searched && q !== searched) {
+        query = q;
+        run();
+      }
+    });
+  });
 
   // Switching Novels/Manga searches the other kind with the same words.
   $effect(() => {

@@ -46,8 +46,15 @@ class MainActivity : TauriActivity() {
   // else once it is (waitForPage).
   private var pendingRoute: String? = null
 
-  private fun routeOf(intent: Intent?): String? =
-    intent?.getStringExtra(LibraryUpdateJob.EXTRA_ROUTE)?.takeIf { it.matches(Regex("^/[a-z/-]*$")) }
+  private fun routeOf(intent: Intent?): String? {
+    // Text shared to Kizuna from another app searches every source for it (Mihon does the same).
+    // URL-encoded, so it can't break out of the JS string openPendingRoute puts it in.
+    if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+      val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.take(200)?.takeIf { it.isNotEmpty() } ?: return null
+      return "/browse/search?q=" + java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20")
+    }
+    return intent?.getStringExtra(LibraryUpdateJob.EXTRA_ROUTE)?.takeIf { it.matches(Regex("^/[a-z/-]*$")) }
+  }
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
