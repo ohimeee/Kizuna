@@ -32,7 +32,18 @@
     downloaded = 0,
     inLibrary = false,
     dimmed = false,
-  }: { href: string; title: string; cover: string | null; unread?: number; downloaded?: number; inLibrary?: boolean; dimmed?: boolean } = $props();
+    onContinue,
+  }: {
+    href: string;
+    title: string;
+    cover: string | null;
+    unread?: number;
+    downloaded?: number;
+    inLibrary?: boolean;
+    dimmed?: boolean;
+    /** Shows Mihon's continue-reading button in the corner; the card itself still opens details. */
+    onContinue?: () => void;
+  } = $props();
 
   let failed = $state(false);
   let retried = $state(false);
@@ -71,7 +82,17 @@
       {#if downloaded > 0}<span class="badge tertiary" title="{downloaded} downloaded">{downloaded}</span>{/if}
     </div>
     <div class="shade"></div>
-    <div class="title title-small">{title}</div>
+    <div class="title title-small" class:with-continue={onContinue}>{title}</div>
+    {#if onContinue}
+      <button
+        class="continue"
+        title="Continue reading"
+        onclick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          onContinue();
+        }}><Icon name="play_arrow" size={20} fill /></button>
+    {/if}
   </div>
 </a>
 
@@ -107,6 +128,21 @@
     color: var(--on-surface-variant);
     opacity: 0.6;
   }
+  .continue {
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    width: 32px;
+    height: 32px;
+    display: grid;
+    place-items: center;
+    border: none;
+    border-radius: 50%;
+    background: var(--primary-container);
+    color: var(--on-primary-container);
+    cursor: pointer;
+  }
+  .title.with-continue { padding-right: 42px; }
   .badges {
     position: absolute;
     top: 6px;

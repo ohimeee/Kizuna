@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, errorText, type Category, type LibraryItem } from "$lib/api";
+  import { goto } from "$app/navigation";
+  import { api, errorText, readerHref, type Category, type LibraryItem } from "$lib/api";
   import CoverCard from "$lib/components/CoverCard.svelte";
   import VirtualList from "$lib/components/VirtualList.svelte";
   import Icon from "$lib/components/Icon.svelte";
@@ -65,6 +66,17 @@
     { key: "libraryBookmarkedOnly", label: "Bookmarked" },
     { key: "libraryCompletedOnly", label: "Completed" },
   ];
+
+  /** The continue button: the first unread chapter in reading order, as on the details page. */
+  async function continueReading(n: LibraryItem) {
+    try {
+      const view = await api.novelGet(n.id);
+      const c = view.chapters.find((ch) => !ch.read);
+      goto(c ? readerHref(n.kind, c.id) : `/novel/${n.id}`);
+    } catch (e) {
+      toast(errorText(e));
+    }
+  }
 
   const anyFilter = $derived(filters.some((f) => settings.values[f.key]));
   function clearFilters() {
@@ -179,6 +191,7 @@
         <span class="grp-label label-medium">Show</span>
         <button class="chip" class:selected={settings.values.showUnreadBadge} onclick={() => settings.set("showUnreadBadge", !settings.values.showUnreadBadge)}>Unread badge</button>
         <button class="chip" class:selected={settings.values.showDownloadBadge} onclick={() => settings.set("showDownloadBadge", !settings.values.showDownloadBadge)}>Downloaded badge</button>
+        <button class="chip" class:selected={settings.values.showContinueButton} onclick={() => settings.set("showContinueButton", !settings.values.showContinueButton)}>Continue button</button>
       </div>
     </div>
   {/if}
@@ -206,7 +219,7 @@
           {#snippet row(r: LibraryItem[])}
             <div class="grid-row" style="grid-template-columns: repeat({cols}, minmax(0, 1fr))">
               {#each r as n}
-                <CoverCard href="/novel/{n.id}" title={n.title} cover={coverSrc(n.kind, n.sourceId, n.cover)} unread={settings.values.showUnreadBadge ? n.unread : 0} downloaded={settings.values.showDownloadBadge ? n.downloaded : 0} />
+                <CoverCard href="/novel/{n.id}" title={n.title} cover={coverSrc(n.kind, n.sourceId, n.cover)} unread={settings.values.showUnreadBadge ? n.unread : 0} downloaded={settings.values.showDownloadBadge ? n.downloaded : 0} onContinue={settings.values.showContinueButton && n.unread > 0 ? () => continueReading(n) : undefined} />
               {/each}
             </div>
           {/snippet}

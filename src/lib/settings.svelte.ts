@@ -30,6 +30,8 @@ export const defaults = {
   showUnreadBadge: true,
   /** Mint badge with the number of downloaded chapters. */
   showDownloadBadge: true,
+  /** A play button on library covers that opens the next unread chapter (Mihon's, off by default). */
+  showContinueButton: false,
   /** The first-run onboarding was finished or skipped. */
   onboarded: false,
   libraryKind: "all" as "all" | "novel" | "manga",
