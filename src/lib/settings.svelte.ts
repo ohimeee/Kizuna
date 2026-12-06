@@ -25,6 +25,11 @@ export const defaults = {
   libraryCompletedOnly: false,
   /** The "Random" sort's order; picking Random again draws a new one. */
   librarySeed: 1,
+  /** Updates tab filters, each "only these" when on. */
+  updatesUnreadOnly: false,
+  updatesDownloadedOnly: false,
+  updatesStartedOnly: false,
+  updatesBookmarkedOnly: false,
   /** More → Downloaded only (Android): the library shows only titles with downloaded chapters. */
   libraryDownloadedOnly: false,
   showUnreadBadge: true,

@@ -117,7 +117,7 @@ export interface LibraryItem extends Novel {
 }
 export interface Category { id: number; name: string; sort: number }
 export interface HistoryItem { chapter: Chapter; novelTitle: string; novelCover: string | null; lastRead: number; kind: string; sourceId: string }
-export interface UpdateItem { chapter: Chapter; novelTitle: string; novelCover: string | null; kind: string; sourceId: string }
+export interface UpdateItem { chapter: Chapter; novelTitle: string; novelCover: string | null; kind: string; sourceId: string; downloaded: boolean }
 
 /** Reader route for a chapter of either kind. */
 export const readerHref = (kind: string | undefined, chapterId: number) =>

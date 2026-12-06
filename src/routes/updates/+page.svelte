@@ -6,6 +6,7 @@
   import { coverSrc } from "$lib/manga";
   import { toast } from "$lib/components/Toasts.svelte";
   import { groupByDay } from "$lib/format";
+  import { settings } from "$lib/settings.svelte";
 
   let items = $state<UpdateItem[]>([]);
   let loaded = $state(false);
@@ -36,15 +37,40 @@
     u.chapter.read = !u.chapter.read;
   }
 
-  const groups = $derived(groupByDay(items, (i) => i.chapter.dateFetch));
+  type FilterKey = "updatesUnreadOnly" | "updatesDownloadedOnly" | "updatesStartedOnly" | "updatesBookmarkedOnly";
+  const filters: { key: FilterKey; label: string; keep: (u: UpdateItem) => boolean }[] = [
+    { key: "updatesUnreadOnly", label: "Unread", keep: (u) => !u.chapter.read },
+    { key: "updatesDownloadedOnly", label: "Downloaded", keep: (u) => u.downloaded },
+    { key: "updatesStartedOnly", label: "Started", keep: (u) => u.chapter.read || u.chapter.progress > 0 || u.chapter.lastParagraph > 0 },
+    { key: "updatesBookmarkedOnly", label: "Bookmarked", keep: (u) => u.chapter.bookmark },
+  ];
+  let showFilters = $state(false);
+  const active = $derived(filters.filter((f) => settings.values[f.key]));
+  const shown = $derived(active.length ? items.filter((u) => active.every((f) => f.keep(u))) : items);
+  const groups = $derived(groupByDay(shown, (i) => i.chapter.dateFetch));
 </script>
 
 <div class="screen">
   <header class="top-bar">
     <h1>Updates</h1>
+    <button class="icon-btn" class:active={showFilters || active.length > 0} title="Filter" onclick={() => (showFilters = !showFilters)}><Icon name="filter_list" /></button>
     <button class="icon-btn" title="Update library" disabled={updating} onclick={update}><Icon name="refresh" class={updating ? "spin" : ""} /></button>
   </header>
+  {#if showFilters}
+    <div class="filters">
+      {#each filters as f}
+        <button class="chip" class:selected={settings.values[f.key]} onclick={() => settings.set(f.key, !settings.values[f.key])}>{f.label}</button>
+      {/each}
+    </div>
+  {/if}
   <div class="scroll">
+    {#if loaded && items.length > 0 && shown.length === 0}
+      <div class="empty">
+        <div class="face">(・_・;)</div>
+        <div>No updates match the filters</div>
+        <button class="btn tonal" onclick={() => active.forEach((f) => settings.set(f.key, false))}><Icon name="filter_list" size={18} />Clear filters</button>
+      </div>
+    {/if}
     {#if loaded && items.length === 0}
       <div class="empty">
         <div class="face">(・o・;)</div>
@@ -76,6 +102,7 @@
 </div>
 
 <style>
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 24px 12px; flex: none; }
   .day { margin: 16px 24px 4px; color: var(--on-surface-variant); }
   ul { list-style: none; margin: 0; padding: 0 12px; }
   li { display: flex; align-items: center; border-radius: var(--radius-m); padding-right: 8px; }

@@ -213,6 +213,8 @@ pub struct UpdateItem {
     pub novel_cover: Option<String>,
     pub kind: String,
     pub source_id: String,
+    /// The chapter has a saved download.
+    pub downloaded: bool,
 }
 
 const NOVEL_COLS: &str = "n.id, n.source_id, n.url, n.title, n.cover, n.author, n.description, n.genres, \
@@ -759,12 +761,20 @@ impl Db {
     pub fn updates(&self, limit: i64) -> Result<Vec<UpdateItem>> {
         let conn = self.conn();
         let mut stmt = conn.prepare_cached(&format!(
-            "SELECT {CHAPTER_COLS}, n.title, n.cover, n.kind, n.source_id FROM chapters c JOIN novels n ON n.id = c.novel_id
+            "SELECT {CHAPTER_COLS}, n.title, n.cover, n.kind, n.source_id, c.download_path IS NOT NULL
+             FROM chapters c JOIN novels n ON n.id = c.novel_id
              WHERE n.favorite = 1 AND c.date_fetch > 0
              ORDER BY c.date_fetch DESC, c.source_order DESC LIMIT ?1"
         ))?;
         let rows = stmt.query_map([limit], |r| {
-            Ok(UpdateItem { chapter: chapter_from(r, 0)?, novel_title: r.get(13)?, novel_cover: r.get(14)?, kind: r.get(15)?, source_id: r.get(16)? })
+            Ok(UpdateItem {
+                chapter: chapter_from(r, 0)?,
+                novel_title: r.get(13)?,
+                novel_cover: r.get(14)?,
+                kind: r.get(15)?,
+                source_id: r.get(16)?,
+                downloaded: r.get(17)?,
+            })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
