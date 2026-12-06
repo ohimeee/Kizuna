@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { api, errorText, type Category, type LibraryItem } from "$lib/api";
   import CoverCard from "$lib/components/CoverCard.svelte";
+  import VirtualList from "$lib/components/VirtualList.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import { toast } from "$lib/components/Toasts.svelte";
   import { settings, type LibrarySort } from "$lib/settings.svelte";
@@ -80,6 +81,38 @@
     return settings.values.librarySortDesc ? sorted.reverse() : sorted;
   });
 
+  // The grid is virtualized by rows: work out how many columns fit (what CSS auto-fill would
+  // pick from --cover-min) and hand VirtualList one row of covers at a time.
+  let gridEl = $state<HTMLDivElement>();
+  let cols = $state(3);
+  $effect(() => {
+    const el = gridEl;
+    if (!el) return;
+    let raf = 0;
+    // Next frame: a new column count changes the grid's height, which inside the callback
+    // raised "ResizeObserver loop completed with undelivered notifications".
+    const ro = new ResizeObserver(() => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const cs = getComputedStyle(el);
+        const width = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+        const min = parseFloat(cs.getPropertyValue("--cover-min")) || 150;
+        const gap = 4;
+        cols = Math.max(1, Math.floor((width + gap) / (min + gap)));
+      });
+    });
+    ro.observe(el);
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
+  });
+  const rows = $derived.by(() => {
+    const out: LibraryItem[][] = [];
+    for (let i = 0; i < shown.length; i += cols) out.push(shown.slice(i, i + cols));
+    return out;
+  });
+
   const countFor = (id: number) =>
     items.filter((i) => (id === -1 ? (categories.length ? i.categoryIds.length === 0 : true) : i.categoryIds.includes(id))).length;
 </script>
@@ -132,10 +165,16 @@
     {:else if loaded && shown.length === 0}
       <div class="empty"><div class="face">(・_・;)</div><div>Nothing here</div></div>
     {:else}
-      <div class="grid">
-        {#each shown as n (n.id)}
-          <CoverCard href="/novel/{n.id}" title={n.title} cover={coverSrc(n.kind, n.sourceId, n.cover)} unread={settings.values.showUnreadBadge ? n.unread : 0} downloaded={settings.values.showDownloadBadge ? n.downloaded : 0} />
-        {/each}
+      <div class="grid" bind:this={gridEl}>
+        <VirtualList items={rows} estimate={260} overscan={5}>
+          {#snippet row(r: LibraryItem[])}
+            <div class="grid-row" style="grid-template-columns: repeat({cols}, minmax(0, 1fr))">
+              {#each r as n}
+                <CoverCard href="/novel/{n.id}" title={n.title} cover={coverSrc(n.kind, n.sourceId, n.cover)} unread={settings.values.showUnreadBadge ? n.unread : 0} downloaded={settings.values.showDownloadBadge ? n.downloaded : 0} />
+              {/each}
+            </div>
+          {/snippet}
+        </VirtualList>
       </div>
     {/if}
   </div>
@@ -179,9 +218,12 @@
   }
   .sep { width: 1px; background: var(--outline-variant); margin: 0 4px; }
   .grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(var(--cover-min, 150px), 1fr));
-    gap: 4px;
     padding: 8px 20px 20px;
+  }
+  /* Row gap as padding, so it counts in the row height VirtualList measures. */
+  .grid-row {
+    display: grid;
+    gap: 4px;
+    padding-bottom: 4px;
   }
 </style>

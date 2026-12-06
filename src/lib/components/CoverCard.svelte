@@ -36,6 +36,15 @@
 
   let failed = $state(false);
   let retried = $state(false);
+  // Virtualized grids reuse a card for another title: start over when the cover changes.
+  let lastCover: string | null = null;
+  $effect.pre(() => {
+    if (cover !== lastCover) {
+      lastCover = cover;
+      failed = false;
+      retried = false;
+    }
+  });
   // One retry after a short wait (a page of covers arrives at once and one may time out), then
   // the placeholder.
   const src = $derived(cover && retried ? cover + (cover.includes("?") ? "&" : "?") + "retry=1" : cover);

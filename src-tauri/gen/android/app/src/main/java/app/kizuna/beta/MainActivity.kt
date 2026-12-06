@@ -79,7 +79,7 @@ class MainActivity : TauriActivity() {
       val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
       val d = resources.displayMetrics.density
       safeAreaJs = "(s=>{s.setProperty('--safe-top','${b.top / d}px');s.setProperty('--safe-bottom','${b.bottom / d}px');" +
-        "s.setProperty('--safe-left','${b.left / d}px');s.setProperty('--safe-right','${b.right / d}px')})(document.documentElement.style)"
+        "s.setProperty('--safe-left','${b.left / d}px');s.setProperty('--safe-right','${b.right / d}px')})(document.documentElement?.style ?? {setProperty(){}})"
       applySafeArea()
       insets
     }
@@ -88,6 +88,8 @@ class MainActivity : TauriActivity() {
 
   // app.css reads --safe-* (WebView before 140 gets env(safe-area-inset-*) wrong), so set them from
   // the real insets: whenever they change, and again once the page is up (see waitForPage).
+  // Insets can change (a rotation) before the document exists; the JS then does nothing instead
+  // of throwing into the error log.
   private var webView: WebView? = null
   private var safeAreaJs: String? = null
 

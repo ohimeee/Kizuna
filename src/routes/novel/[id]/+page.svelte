@@ -9,6 +9,7 @@
   import { coverSrc } from "$lib/manga";
   import Dialog from "$lib/components/Dialog.svelte";
   import DownloadCircle from "$lib/components/DownloadCircle.svelte";
+  import VirtualList from "$lib/components/VirtualList.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import { toast } from "$lib/components/Toasts.svelte";
   import { formatDate } from "$lib/format";
@@ -182,14 +183,16 @@
   async function setRead(ids: number[], read: boolean) {
     if (!view) return;
     await api.chaptersSetRead(ids, read);
-    for (const c of view.chapters) if (ids.includes(c.id)) { c.read = read; c.progress = read ? 100 : 0; if (!read) c.lastParagraph = 0; }
+    const idSet = new Set(ids);
+    for (const c of view.chapters) if (idSet.has(c.id)) { c.read = read; c.progress = read ? 100 : 0; if (!read) c.lastParagraph = 0; }
     selected = new Set();
   }
 
   async function setBookmark(ids: number[], bookmark: boolean) {
     if (!view) return;
     await api.chaptersSetBookmark(ids, bookmark);
-    for (const c of view.chapters) if (ids.includes(c.id)) c.bookmark = bookmark;
+    const idSet = new Set(ids);
+    for (const c of view.chapters) if (idSet.has(c.id)) c.bookmark = bookmark;
     selected = new Set();
   }
 
@@ -323,11 +326,11 @@
           {:else if shown.length === 0}
             <div class="empty"><div>{view.chapters.length === 0 && refreshError ? refreshError : "No chapters"}</div></div>
           {/if}
-          <ul>
-            {#each shown as c (c.id)}
+          <VirtualList items={shown} estimate={68} overscan={15} class="ch-list">
+            {#snippet row(c: Chapter)}
               {@const dl = downloads.status[c.id]}
-              <li class:read={c.read} class:sel={selected.has(c.id)}>
-                <a class="row" href={readerHref(view.novel.kind, c.id)} onclick={(e) => onRowClick(e, c)} use:longpress={() => startSelection(c)}>
+              <div class="ch" class:read={c.read} class:sel={selected.has(c.id)}>
+                <a class="row" href={readerHref(n.kind, c.id)} onclick={(e) => onRowClick(e, c)} use:longpress={() => startSelection(c)}>
                   <div class="text">
                     <div class="body-medium name">
                       {#if c.bookmark}<Icon name="bookmark" fill size={16} class="bm" />{/if}
@@ -340,11 +343,13 @@
                     </div>
                   </div>
                 </a>
-                <div class="row-actions">
+                <!-- Hover-only buttons: touch screens never see them, so phones skip them (they were
+                     a third of each row's cost in the virtualized list). -->
+                {#if !isMobile}<div class="row-actions">
                   <button class="icon-btn" title={c.bookmark ? "Remove bookmark" : "Bookmark"} onclick={() => setBookmark([c.id], !c.bookmark)}><Icon name="bookmark" fill={c.bookmark} size={20} /></button>
                   <button class="icon-btn" title={c.read ? "Mark as unread" : "Mark as read"} onclick={() => setRead([c.id], !c.read)}><Icon name={c.read ? "remove_done" : "done_all"} size={20} /></button>
                   <button class="icon-btn" title="Mark previous as read" onclick={() => markPreviousRead(c)}><Icon name="vertical_align_top" size={20} /></button>
-                </div>
+                </div>{/if}
                 {#if downloaded.has(c.id)}
                   <DownloadCircle state="done" title="Downloaded (click to delete)" onclick={() => deleteDownloads([c.id])} />
                 {:else if dl === "downloading"}
@@ -356,9 +361,9 @@
                 {:else}
                   <DownloadCircle state="none" title="Download" onclick={() => download([c.id])} />
                 {/if}
-              </li>
-            {/each}
-          </ul>
+              </div>
+            {/snippet}
+          </VirtualList>
         </div>
         <div class="hint body-small desktop-only">
           {#if selected.size}
@@ -492,16 +497,18 @@
     text-overflow: ellipsis;
     justify-content: flex-start;
   }
-  ul { list-style: none; margin: 0; padding: 0 8px 8px; }
-  li {
+  /* Rows are virtualized (VirtualList), so every row must be the same height: the date line
+     keeps its height even when empty. */
+  .chapters :global(.ch-list) { margin: 0 8px 8px; }
+  .ch {
     position: relative;
     display: flex;
     align-items: center;
     border-radius: var(--radius-m);
   }
-  li:hover { background: color-mix(in srgb, var(--on-surface) 6%, transparent); }
-  li.sel { background: var(--secondary-container); }
-  li.read .text { opacity: 0.45; }
+  .ch:hover { background: color-mix(in srgb, var(--on-surface) 6%, transparent); }
+  .ch.sel { background: var(--secondary-container); }
+  .ch.read .text { opacity: 0.45; }
   .row {
     flex: 1;
     min-width: 0;
@@ -511,6 +518,7 @@
     padding: 12px 12px;
   }
   .row:focus-visible { outline-offset: -2px; } /* inside the rounded row, not a box around it */
+  .text .muted { min-height: 1lh; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .name {
     overflow: hidden;
     white-space: nowrap;
@@ -522,7 +530,7 @@
     display: none;
     padding-right: 4px;
   }
-  li:hover .row-actions { display: flex; }
+  .ch:hover .row-actions { display: flex; }
   .hint {
     display: flex;
     flex-wrap: wrap;
