@@ -37,6 +37,15 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
+            <!-- Extension repo sites' "Add to Mihon / Tachiyomi" links -->
+            <intent-filter android:label="Add repo to Kizuna">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="tachiyomi" android:host="add-repo" />
+                <data android:scheme="mihon" android:host="add-repo" />
+                <data android:scheme="kizuna" android:host="add-repo" />
+            </intent-filter>
         </activity>
 
         <service

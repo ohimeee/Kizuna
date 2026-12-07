@@ -13,6 +13,8 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import type { Snippet } from "svelte";
   import { isAndroid } from "$lib/platform";
+  import { page } from "$app/state";
+  import { untrack } from "svelte";
 
   // `switcher`: phones put the Novels/Manga switch at the end of the tab row.
   let { filter = "", switcher }: { filter?: string; switcher?: Snippet } = $props();
@@ -26,6 +28,22 @@
   let loading = $state(false);
   let busy = $state<Record<string, boolean>>({});
   let newRepo = $state("");
+
+  // An "Add repo" deep link (Android, MainActivity): open Extensions with the link filled in and
+  // the guide's trust warning showing; adding stays the user's tap.
+  let fromLink = $state(false);
+  $effect(() => {
+    const link = page.url.searchParams.get("addRepo");
+    if (!link) return;
+    untrack(() => {
+      tab = "extensions";
+      newRepo = link;
+      fromLink = true;
+      showGuide = true;
+      addMsg = null;
+      goto("/browse?kind=manga", { replaceState: true, keepFocus: true, noScroll: true });
+    });
+  });
 
   onMount(async () => {
     status = await mangaApi.status();
@@ -313,6 +331,7 @@
           {#if adding}<Icon name="refresh" size={18} class="spin" />Checking…{:else}<Icon name="add" size={18} />Add{/if}
         </button>
       </form>
+      {#if fromLink && newRepo && !addMsg}<p class="body-small add-msg">A link asked to add this repo. Tap Add if you trust it.</p>{/if}
       {#if addMsg}<p class="body-small add-msg" class:ok={addMsg.ok} class:err={!addMsg.ok}>{addMsg.text}</p>{/if}
       {#each repoErrors as err}<p class="body-small err">{err}</p>{/each}
     </section>

@@ -16,6 +16,11 @@
   // extensions); phones can't run it, so there Manga lists the JS manga sources the same way
   // Novels lists the novel ones.
   let kind = $state<"novels" | "manga">(page.url.searchParams.get("kind") === "manga" ? "manga" : "novels");
+  // A link that names a kind (an "Add repo" deep link) switches to it, also when Browse is open.
+  $effect(() => {
+    const k = page.url.searchParams.get("kind");
+    if (k === "manga" || k === "novels") kind = k;
+  });
   const sourceKind = $derived(kind === "manga" ? "manga" : "novel");
 
   let tab = $state<"sources" | "extensions">("sources");

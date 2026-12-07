@@ -53,6 +53,13 @@ class MainActivity : TauriActivity() {
       val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.take(200)?.takeIf { it.isNotEmpty() } ?: return null
       return "/browse/search?q=" + java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20")
     }
+    // An extension repo site's "Add to Mihon" link (tachiyomi:// or mihon://add-repo?url=...): opens
+    // Browse -> Manga -> Extensions with the link filled in; the user still taps Add.
+    val data = intent?.data
+    if (intent?.action == Intent.ACTION_VIEW && data != null && data.host == "add-repo") {
+      val url = data.getQueryParameter("url")?.trim()?.take(500)?.takeIf { it.startsWith("https://") } ?: return null
+      return "/browse?kind=manga&addRepo=" + java.net.URLEncoder.encode(url, "UTF-8").replace("+", "%20")
+    }
     return intent?.getStringExtra(LibraryUpdateJob.EXTRA_ROUTE)?.takeIf { it.matches(Regex("^/[a-z/-]*$")) }
   }
 
