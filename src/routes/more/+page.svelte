@@ -30,7 +30,8 @@
   import { duration } from "$lib/stats";
 
   // Release notes, issues and links: the iOS build lives in its own repo.
-  const REPO_NAME = isMobile ? "ohimeee/Kizuna-iOS" : "ohimeee/Kizuna-Desktop";
+  // Android's releases (and its updater) live in Kizuna-Android.
+  const REPO_NAME = isAndroid ? "ohimeee/Kizuna-Android" : isMobile ? "ohimeee/Kizuna-iOS" : "ohimeee/Kizuna-Desktop";
   const REPO = `https://github.com/${REPO_NAME}`;
   const ANDROID = "https://github.com/ohimeee/Kizuna";
   const KOFI = "https://ko-fi.com/kizunaorg";
@@ -739,14 +740,14 @@
         </button>
         <button class="row link btn-row" onclick={() => openUrl(REPO)}>
           <Icon name="code" />
-          <span class="two-line"><span>Kizuna Desktop on GitHub</span><span class="body-small muted">Source code and releases. A star helps others find it</span></span>
+          <span class="two-line"><span>{isMobile ? "Kizuna" : "Kizuna Desktop"} on GitHub</span><span class="body-small muted">Source code and releases. A star helps others find it</span></span>
           <Icon name="open_in_new" size={18} class="ext" />
         </button>
-        <button class="row link btn-row" onclick={() => openUrl(ANDROID)}>
+        {#if !isAndroid}<button class="row link btn-row" onclick={() => openUrl(ANDROID)}>
           <Icon name="android" />
           <span class="two-line"><span>Kizuna for Android</span><span class="body-small muted">The phone app, with the same sources</span></span>
           <Icon name="open_in_new" size={18} class="ext" />
-        </button>
+        </button>{/if}
         <div class="body-small muted note">
           Free and open source under the Apache 2.0 license. Reader fonts Lora and Nunito are under the SIL Open Font License.
         </div>

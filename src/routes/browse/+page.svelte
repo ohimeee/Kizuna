@@ -243,7 +243,7 @@
           </li>
         {/each}
       </ul>
-      {#if kind === "novels"}
+      {#if kind === "novels" && !isMobile}
         <p class="body-small muted note">Royal Road and Webnovel are behind a Cloudflare check that the desktop app can't pass yet.</p>
       {/if}
     {/if}
