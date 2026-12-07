@@ -19,6 +19,7 @@
   import { TAP_LAYOUTS, tapRects, tapRegion, type TapInvert, type TapLayout, type TapRegion } from "$lib/reader/tapZones";
   import * as haptics from "$lib/haptics";
   import { webUrl } from "$lib/webUrl";
+  import { readingOrder } from "$lib/scanlators";
   import { clamp, clampPan, DOUBLE_TAP_SCALE, MAX_SCALE, MIN_SCALE, scrollAfterZoom, swipeCommits, zoomAt } from "$lib/reader/zoom";
 
   const PRELOAD_AHEAD = 4;
@@ -65,9 +66,11 @@
   let live = $state(false); // a finger is driving the transform: no transition
   let wz = $state(1);
 
-  const index = $derived(chapters.findIndex((c) => c.id === chapterId));
-  const prev = $derived(index > 0 ? chapters[index - 1] : null);
-  const next = $derived(index >= 0 && index < chapters.length - 1 ? chapters[index + 1] : null);
+  // Next / previous skip the groups hidden on the details page (Groups chip).
+  const order = $derived(readingOrder(chapters, (chapter && s.excludedScanlators[String(chapter.novelId)]) || [], chapterId));
+  const index = $derived(order.findIndex((c) => c.id === chapterId));
+  const prev = $derived(index > 0 ? order[index - 1] : null);
+  const next = $derived(index >= 0 && index < order.length - 1 ? order[index + 1] : null);
   const percent = $derived(progressPercent(current, pages.length, atEnd));
 
   let loadGen = 0;
@@ -887,7 +890,7 @@
   {/if}
 
   {#if showChapterList && chapter}
-    <ChapterListPanel {chapters} currentId={chapter.id} onPick={(c) => goChapter(c)} onClose={() => (showChapterList = false)} />
+    <ChapterListPanel chapters={order} currentId={chapter.id} onPick={(c) => goChapter(c)} onClose={() => (showChapterList = false)} />
   {/if}
 </div>
 

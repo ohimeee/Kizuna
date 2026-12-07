@@ -14,3 +14,11 @@ export function withoutExcluded<T extends { scanlator?: string | null }>(chapter
   const hide = new Set(excluded);
   return chapters.filter((c) => !c.scanlator || !hide.has(c.scanlator));
 }
+
+/** The reader's chapter order: hidden groups are skipped by next / previous, but the chapter
+ *  being read always stays in (it may have been opened from History or Updates). */
+export function readingOrder<T extends { id: number; scanlator?: string | null }>(chapters: T[], excluded: readonly string[], currentId: number): T[] {
+  if (!excluded.length) return chapters;
+  const hide = new Set(excluded);
+  return chapters.filter((c) => c.id === currentId || !c.scanlator || !hide.has(c.scanlator));
+}
