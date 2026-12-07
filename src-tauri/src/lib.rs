@@ -197,6 +197,7 @@ pub fn run() {
             commands::now_ms,
             commands::status_bar_set_hidden,
             commands::keep_screen_on,
+            commands::secure_screen,
             commands::volume_keys,
             commands::screen_orientation,
             commands::battery_optimized,

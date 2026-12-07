@@ -75,7 +75,7 @@ class LibraryUpdateJob : JobService() {
             Log.i(TAG, "checked ${res.optInt("checked")}, new ${res.optInt("newChapters")}, downloaded ${res.optInt("downloads")}, errors ${errors?.length() ?: 0}")
             errors?.let { for (i in 0 until minOf(it.length(), 10)) Log.w(TAG, "  ${it.getString(i)}") }
             val updated = res.optJSONArray("updated")
-            if (updated != null && updated.length() > 0) notifyNewChapters(updated, res.optInt("downloads"))
+            if (updated != null && updated.length() > 0) notifyNewChapters(updated, res.optInt("downloads"), res.optBoolean("hideContent"))
             return true
         }
 
@@ -103,12 +103,15 @@ class LibraryUpdateJob : JobService() {
                 .setSilent(true)
                 .build()
 
-        private fun notifyNewChapters(updated: JSONArray, downloaded: Int) {
+        /** `hideContent` (More -> Hide notification content): counts only, no titles. */
+        private fun notifyNewChapters(updated: JSONArray, downloaded: Int, hideContent: Boolean) {
             val titles = (0 until updated.length()).map { updated.getJSONObject(it) }
             val total = titles.sumOf { it.optInt("newChapters") }
             val style = NotificationCompat.InboxStyle()
-            titles.take(6).forEach { style.addLine("${it.optString("title")}: ${it.optInt("newChapters")} new") }
-            if (titles.size > 6) style.setSummaryText("and ${titles.size - 6} more")
+            if (!hideContent) {
+                titles.take(6).forEach { style.addLine("${it.optString("title")}: ${it.optInt("newChapters")} new") }
+                if (titles.size > 6) style.setSummaryText("and ${titles.size - 6} more")
+            }
             val open = PendingIntent.getActivity(
                 ctx, 0,
                 Intent(ctx, MainActivity::class.java).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra(EXTRA_ROUTE, "/updates"),
@@ -122,8 +125,11 @@ class LibraryUpdateJob : JobService() {
                         (if (total == 1) "1 new chapter" else "$total new chapters") +
                             (if (downloaded > 0) " · $downloaded downloaded" else ""),
                     )
-                    .setContentText(titles.joinToString(", ") { it.optString("title") })
-                    .setStyle(style)
+                    .setContentText(
+                        if (hideContent) (if (titles.size == 1) "1 title updated" else "${titles.size} titles updated")
+                        else titles.joinToString(", ") { it.optString("title") },
+                    )
+                    .apply { if (!hideContent) setStyle(style) }
                     .setContentIntent(open)
                     .setAutoCancel(true)
                     .build(),

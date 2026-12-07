@@ -451,6 +451,8 @@ pub struct LibraryUpdateResult {
     pub started: i64,
     /// Titles left out by the "Skip titles" rules.
     pub skipped: usize,
+    /// Setting `hideNotificationContent`: the background job's notification leaves out titles.
+    pub hide_content: bool,
 }
 
 /// Library update rules from settings (More -> Library).
@@ -535,7 +537,8 @@ pub fn update_library(
     category: Option<i64>,
     mut progress: impl FnMut(usize, usize, &str),
 ) -> anyhow::Result<LibraryUpdateResult> {
-    let mut res = LibraryUpdateResult { new_chapters: 0, checked: 0, errors: vec![], updated: vec![], downloads: 0, started: db::now_ms(), skipped: 0 };
+    let mut res = LibraryUpdateResult { new_chapters: 0, checked: 0, errors: vec![], updated: vec![], downloads: 0, started: db::now_ms(), skipped: 0, hide_content: false };
+    res.hide_content = s.db.settings()?.get("hideNotificationContent").and_then(|v| v.as_bool()) == Some(true);
     let rules = UpdateRules::from_settings(&s.db.settings()?);
     let mut library = s.db.library()?;
     if let Some(c) = category {
@@ -782,6 +785,20 @@ pub async fn keep_screen_on(app: tauri::AppHandle, on: bool) {
         use tauri::Manager;
         if let Some(b) = app.try_state::<tauri_plugin_kizuna_browser::Browser<tauri::Wry>>() {
             let _ = b.keep_screen_on(on);
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = (app, on);
+}
+
+/// Android: More -> Secure screen (no screenshots, blank preview in Recents). No-op elsewhere.
+#[tauri::command]
+pub async fn secure_screen(app: tauri::AppHandle, on: bool) {
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        if let Some(b) = app.try_state::<tauri_plugin_kizuna_browser::Browser<tauri::Wry>>() {
+            let _ = b.secure_screen(on);
         }
     }
     #[cfg(not(target_os = "android"))]

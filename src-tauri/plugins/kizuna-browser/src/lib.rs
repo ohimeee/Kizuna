@@ -135,6 +135,11 @@ impl<R: Runtime> Browser<R> {
         self.call::<serde_json::Value>("keepScreenOn", OnArgs { on }).map(|_| ())
     }
 
+    /// Android: blocks screenshots / screen recording and hides the app's preview in Recents.
+    pub fn secure_screen(&self, on: bool) -> Result<(), String> {
+        self.call::<serde_json::Value>("secureScreen", OnArgs { on }).map(|_| ())
+    }
+
     /// Android: clears the WebView's cookies (shared with Mihon extensions).
     pub fn clear_cookies(&self) -> Result<(), String> {
         self.call::<serde_json::Value>("clearCookies", ()).map(|_| ())

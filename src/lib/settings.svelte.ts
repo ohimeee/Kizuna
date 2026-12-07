@@ -79,6 +79,11 @@ export const defaults = {
   /** Android: downloads wait while the phone is on mobile data. */
   downloadOnlyWifi: false,
 
+  /** Android: block screenshots / screen recording and blank the app in Recents. */
+  secureScreen: false,
+  /** Android: the background update's notification gives counts only, no titles. */
+  hideNotificationContent: false,
+
   /** Browse: sources pinned to the top of the list (novel source ids and manga source ids). */
   pinnedSources: [] as string[],
   /** Browse: leave titles already in the library out of source listings. */

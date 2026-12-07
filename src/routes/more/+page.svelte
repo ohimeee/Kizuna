@@ -343,6 +343,23 @@
           <span class="switch"></span>
         </label>
       </section>
+      {#if isAndroid}
+      <section>
+        <h2 class="label-large">Security</h2>
+        <label class="row link toggle">
+          <Icon name="lock" />
+          <span class="two-line"><span>Secure screen</span><span class="body-small muted">No screenshots, and the app shows blank in recent apps</span></span>
+          <input type="checkbox" checked={settings.values.secureScreen} onchange={(e) => settings.set("secureScreen", (e.target as HTMLInputElement).checked)} />
+          <span class="switch"></span>
+        </label>
+        <label class="row link toggle">
+          <Icon name="visibility_off" />
+          <span class="two-line"><span>Hide notification content</span><span class="body-small muted">Update notifications say how many titles changed, not which</span></span>
+          <input type="checkbox" checked={settings.values.hideNotificationContent} onchange={(e) => settings.set("hideNotificationContent", (e.target as HTMLInputElement).checked)} />
+          <span class="switch"></span>
+        </label>
+      </section>
+      {/if}
       {/if}
 
       {#if shows("data")}

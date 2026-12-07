@@ -7,6 +7,7 @@
   import ErrorLog from "$lib/components/ErrorLog.svelte";
   import { isAndroid, isIOS, isMobile } from "$lib/platform";
   import { api } from "$lib/api";
+  import { invoke } from "@tauri-apps/api/core";
   import { swipeBack } from "$lib/swipeBack";
   import * as haptics from "$lib/haptics";
   import { settings } from "$lib/settings.svelte";
@@ -81,6 +82,13 @@
     if (!isMobile || !settings.loaded) return;
     const mode = settings.values.themeMode;
     untrack(() => api.appearanceSet(mode).catch(() => {}));
+  });
+
+  // Android: More -> Secure screen (FLAG_SECURE on the activity window).
+  $effect(() => {
+    if (!isAndroid || !settings.loaded) return;
+    const on = settings.values.secureScreen;
+    untrack(() => invoke("secure_screen", { on }).catch(() => {}));
   });
 
   // Swipe back from the left edge on phones, except on the tab roots (nothing to go back to).

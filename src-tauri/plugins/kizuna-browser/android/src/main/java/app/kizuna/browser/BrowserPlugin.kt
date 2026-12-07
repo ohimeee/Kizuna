@@ -99,6 +99,16 @@ class BrowserPlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
+  /** More -> Secure screen: FLAG_SECURE blocks screenshots and blanks the app in Recents. */
+  @Command fun secureScreen(invoke: Invoke) {
+    val args = invoke.parseArgs(OnArgs::class.java)
+    activity.runOnUiThread {
+      if (args.on) activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+      else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+      invoke.resolve()
+    }
+  }
+
   /** Clears the WebView's cookies, which Mihon extensions and the hidden browser page share. */
   @Command fun clearCookies(invoke: Invoke) {
     activity.runOnUiThread {
