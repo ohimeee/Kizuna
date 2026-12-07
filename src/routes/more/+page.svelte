@@ -522,6 +522,14 @@
             </div>
           </div>
         {/if}
+        <label class="row link">
+          <Icon name="download" />
+          <span class="two-line"><span>Download ahead while reading</span><span class="body-small muted">Library titles: the next unread chapters</span></span>
+          <select class="interval" value={settings.values.downloadAhead} onchange={(e) => settings.set("downloadAhead", Number((e.target as HTMLSelectElement).value))}>
+            <option value={0}>Off</option>
+            {#each [2, 3, 5, 10] as n}<option value={n}>Next {n}</option>{/each}
+          </select>
+        </label>
         <label class="row link toggle">
           <Icon name="delete" />
           <span class="two-line"><span>Delete after reading</span><span class="body-small muted">Removes a chapter's download once it's read and you leave it; bookmarked chapters stay</span></span>

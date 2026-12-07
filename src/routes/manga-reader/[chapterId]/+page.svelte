@@ -6,7 +6,8 @@
   import { page } from "$app/state";
   import { afterNavigate, goto } from "$app/navigation";
   import { api, errorText, type Chapter } from "$lib/api";
-  import { missingBetween, neighbour } from "$lib/reader/chapterNav";
+  import { aheadToDownload, missingBetween, neighbour } from "$lib/reader/chapterNav";
+  import { downloads } from "$lib/downloads.svelte";
   import { hiddenByPrefs, prefsFor } from "$lib/chapterPrefs";
   import Icon from "$lib/components/Icon.svelte";
   import ChapterListPanel from "$lib/reader/ChapterListPanel.svelte";
@@ -74,6 +75,15 @@
   const order = $derived(readingOrder(chapters, (chapter && s.excludedScanlators[String(chapter.novelId)]) || [], chapterId));
   const index = $derived(order.findIndex((c) => c.id === chapterId));
   let downloadedIds = $state<Set<number>>(new Set());
+  /** Download ahead while reading (library titles only): queue the next few unread chapters. */
+  let favorite = false;
+  function downloadAhead(id: number) {
+    const n = settings.values.downloadAhead;
+    if (!favorite || !n) return;
+    const ids = aheadToDownload(order, id, n, (x) => downloadedIds.has(x) || !!downloads.status[x]);
+    if (ids.length) api.downloadsEnqueue(ids).then(() => downloads.refresh()).catch(() => {});
+  }
+
   const skipRules = $derived({ skipRead: s.readerSkipRead, skipFiltered: s.readerSkipFiltered, skipDuplicates: s.readerSkipDuplicates });
   const isHidden = $derived.by(() => {
     const p = prefsFor(s.chapterPrefsBySeries, s.chapterPrefsDefault, chapter?.novelId ?? 0);
@@ -108,6 +118,7 @@
         chapters = view.chapters;
         downloadedIds = new Set(view.downloaded ?? []);
         title = view.novel.title;
+        favorite = view.novel.favorite;
         sourceId = view.novel.sourceId;
         baseUrl = view.source?.baseUrl ?? null;
       }
@@ -115,6 +126,7 @@
       if (gen !== loadGen) return;
       pages = list;
       loading = false;
+      downloadAhead(ch.id);
       resetTouchZoom();
       slideX = 0;
       const start = ch.read ? 0 : Math.min(ch.lastParagraph, Math.max(0, list.length - 1));

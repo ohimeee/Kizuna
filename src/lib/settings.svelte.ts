@@ -81,6 +81,8 @@ export const defaults = {
   autoDownloadNew: false,
   /** Only titles in these categories (empty = all). */
   autoDownloadCategories: [] as number[],
+  /** Download ahead while reading: the next N unread chapters of a library title (0 = off). */
+  downloadAhead: 0,
   /** Delete a chapter's download once it's read (readers: when you leave it); bookmarks stay. */
   deleteAfterRead: false,
   /** Android: downloads wait while the phone is on mobile data. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { missingBetween, neighbour, type SkipRules } from "./chapterNav";
+import { aheadToDownload, missingBetween, neighbour, type SkipRules } from "./chapterNav";
 
 const ch = (id: number, chapterNumber: number, read = false) => ({ id, chapterNumber, read });
 const none: SkipRules = { skipRead: false, skipFiltered: false, skipDuplicates: false };
@@ -44,5 +44,15 @@ describe("missingBetween", () => {
     expect(missingBetween({ chapterNumber: 7 }, { chapterNumber: 3 })).toBe(3);
     expect(missingBetween({ chapterNumber: 3 }, { chapterNumber: 3.5 })).toBe(0);
     expect(missingBetween({ chapterNumber: -1 }, { chapterNumber: 9 })).toBe(0);
+  });
+});
+
+describe("aheadToDownload", () => {
+  const order = [ch(1, 1), ch(2, 2, true), ch(3, 3), ch(4, 4), ch(5, 5)];
+  it("takes the next unread chapters that still need downloading", () => {
+    expect(aheadToDownload(order, 1, 2, () => false)).toEqual([3, 4]);
+    expect(aheadToDownload(order, 1, 2, (id) => id === 3)).toEqual([4]);
+    expect(aheadToDownload(order, 5, 3, () => false)).toEqual([]);
+    expect(aheadToDownload(order, 1, 0, () => false)).toEqual([]);
   });
 });

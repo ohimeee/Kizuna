@@ -43,3 +43,21 @@ export function missingBetween(from: { chapterNumber: number }, to: { chapterNum
   const b = Math.floor(Math.max(from.chapterNumber, to.chapterNumber));
   return Math.max(0, b - a - 1);
 }
+
+/** "Download ahead while reading": the next `n` unread chapters after `currentId` in reading
+ *  order that aren't downloaded, queued or locked. */
+export function aheadToDownload<T extends Row & { locked?: boolean }>(
+  order: T[],
+  currentId: number,
+  n: number,
+  have: (id: number) => boolean,
+): number[] {
+  const i = order.findIndex((c) => c.id === currentId);
+  if (i < 0 || n <= 0) return [];
+  return order
+    .slice(i + 1)
+    .filter((c) => !c.read && !c.locked)
+    .slice(0, n)
+    .filter((c) => !have(c.id))
+    .map((c) => c.id);
+}
