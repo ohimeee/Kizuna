@@ -333,6 +333,12 @@
           <input type="checkbox" checked={settings.values.relativeTimestamps} onchange={(e) => settings.set("relativeTimestamps", (e.target as HTMLInputElement).checked)} />
           <span class="switch"></span>
         </label>
+        <label class="row link toggle">
+          <Icon name="release_alert" />
+          <span class="two-line"><span>Unread count on Updates</span><span class="body-small muted">A badge on the Updates tab</span></span>
+          <input type="checkbox" checked={settings.values.showUpdatesBadge} onchange={(e) => settings.set("showUpdatesBadge", (e.target as HTMLInputElement).checked)} />
+          <span class="switch"></span>
+        </label>
       </section>
       <section>
         <h2 class="label-large">Browse</h2>

@@ -86,6 +86,8 @@ export const defaults = {
   /** Android: downloads wait while the phone is on mobile data. */
   downloadOnlyWifi: false,
 
+  /** A count of unread updates on the Updates tab. */
+  showUpdatesBadge: true,
   /** Android: block screenshots / screen recording and blank the app in Recents. */
   secureScreen: false,
   /** Android: the background update's notification gives counts only, no titles. */

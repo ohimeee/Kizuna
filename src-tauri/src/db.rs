@@ -881,6 +881,17 @@ impl Db {
         Ok(s)
     }
 
+    /// Unread chapters on the Updates screen (library titles' chapters found by updates): the
+    /// Updates tab's badge.
+    pub fn updates_unread(&self) -> Result<i64> {
+        Ok(self.conn().query_row(
+            "SELECT COUNT(*) FROM chapters c JOIN novels n ON n.id = c.novel_id
+             WHERE n.favorite = 1 AND c.date_fetch > 0 AND c.read = 0",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+
     pub fn updates(&self, limit: i64) -> Result<Vec<UpdateItem>> {
         let conn = self.conn();
         let mut stmt = conn.prepare_cached(&format!(

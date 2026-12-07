@@ -1,6 +1,8 @@
 <script lang="ts">
   import { page } from "$app/state";
   import Icon from "./Icon.svelte";
+  import { updatesBadge } from "$lib/updatesBadge.svelte";
+  import { settings } from "$lib/settings.svelte";
 
   // Same destinations and order as the Android bottom bar.
   const items = [
@@ -19,7 +21,12 @@
   {#each items as item}
     {@const on = active(item.href)}
     <a href={item.href} class="item" class:on aria-current={on ? "page" : undefined}>
-      <span class="pill"><Icon name={item.icon} fill={on} /></span>
+      <span class="pill">
+        <Icon name={item.icon} fill={on} />
+        {#if item.href === "/updates" && settings.values.showUpdatesBadge && updatesBadge.count > 0}
+          <span class="badge label-small" aria-label="{updatesBadge.count} unread">{updatesBadge.count > 99 ? "99+" : updatesBadge.count}</span>
+        {/if}
+      </span>
       <span class="label-medium">{item.label}</span>
     </a>
   {/each}
@@ -50,12 +57,28 @@
     color: var(--on-surface-variant);
   }
   .pill {
+    position: relative;
     display: grid;
     place-items: center;
     width: 56px;
     height: 32px;
     border-radius: 16px;
     transition: background 200ms var(--ease);
+  }
+  .badge {
+    position: absolute;
+    top: -2px;
+    left: 32px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    box-sizing: border-box;
+    border-radius: 8px;
+    background: var(--error);
+    color: var(--on-error);
+    font-size: 11px;
+    line-height: 16px;
+    text-align: center;
   }
   .item:hover .pill {
     background: color-mix(in srgb, var(--on-surface) 8%, transparent);

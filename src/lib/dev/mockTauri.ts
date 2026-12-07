@@ -161,6 +161,7 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
   manga_pages: () => Array.from({ length: 8 }, (_, i) => ({ index: i, image: null, pageUrl: `/p/${i}`, local: null })),
   manga_page_save: () => "Pictures/Kizuna",
   manga_page_share: () => null,
+  updates_unread_count: () => 12,
   novel_custom_get: () => ({ title: null, cover: null, notes: "Picked up from the forum thread.", sourceTitle: "Shadow Slave" }),
   novel_custom_set: () => null,
   novel_cover_set_bytes: () => null,

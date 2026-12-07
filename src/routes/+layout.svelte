@@ -21,7 +21,8 @@
   import { updater } from "$lib/updater.svelte";
   import { applyTheme } from "$lib/theme/apply";
   import { onMount, tick, untrack } from "svelte";
-  import { goto, onNavigate } from "$app/navigation";
+  import { afterNavigate, goto, onNavigate } from "$app/navigation";
+  import { updatesBadge } from "$lib/updatesBadge.svelte";
   import { startUsageTracking } from "$lib/usage.svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { handleAndroidBack } from "$lib/androidBack";
@@ -82,6 +83,14 @@
     if (!isMobile || !settings.loaded) return;
     const mode = settings.values.themeMode;
     untrack(() => api.appearanceSet(mode).catch(() => {}));
+  });
+
+  // The Updates tab's unread count: after each navigation and when the app comes back to the front.
+  afterNavigate(() => updatesBadge.refresh());
+  onMount(() => {
+    const onVisible = () => document.visibilityState === "visible" && updatesBadge.refresh();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
   });
 
   // Android: More -> Secure screen (FLAG_SECURE on the activity window).

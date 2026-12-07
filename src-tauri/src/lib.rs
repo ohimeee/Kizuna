@@ -182,6 +182,7 @@ pub fn run() {
             commands::usage_add,
             commands::usage_get,
             commands::updates_list,
+            commands::updates_unread_count,
             commands::downloads_enqueue,
             commands::downloads_cancel,
             commands::downloads_reorder,

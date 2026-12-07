@@ -431,6 +431,12 @@ pub async fn library_stats(state: Shared<'_>, since_ms: i64) -> CmdResult<crate:
     blocking(&state, move |s| s.db.stats(since_ms)).await
 }
 
+/// The Updates tab's badge: unread chapters among the updates.
+#[tauri::command]
+pub async fn updates_unread_count(state: Shared<'_>) -> CmdResult<i64> {
+    blocking(&state, |s| s.db.updates_unread()).await
+}
+
 #[tauri::command]
 pub async fn updates_list(state: Shared<'_>) -> CmdResult<Vec<UpdateItem>> {
     blocking(&state, |s| s.db.updates(500)).await
