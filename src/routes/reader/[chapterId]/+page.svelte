@@ -12,7 +12,8 @@
   import ReaderSettingsPanel from "$lib/reader/ReaderSettingsPanel.svelte";
   import { deleteWhenLeft, keepScreenOn, volumeKeys } from "$lib/reader/device";
   import { progressPercent, splitNovelParagraphs, withChapterTitle } from "$lib/reader/paragraphs";
-  import { paragraphHtml, paragraphText } from "$lib/reader/richtext";
+  import { paragraphHtml, paragraphText, type TextHighlight } from "$lib/reader/richtext";
+  import { findMatches, isSearchable, MAX_SEARCH_MATCHES, MIN_SEARCH_LENGTH, SEARCH_DEBOUNCE_MS } from "$lib/reader/search";
   import { READER_THEMES, settings } from "$lib/settings.svelte";
   import { formatTime } from "$lib/format";
   import { openUrl } from "@tauri-apps/plugin-opener";
@@ -43,6 +44,12 @@
   let showControls = $state(false);
   let showChapterList = $state(false);
   let showSettings = $state(false);
+  // In-chapter search (the old Android reader's find bar): replaces the top bar while open.
+  let searchOpen = $state(false);
+  let searchQuery = $state("");
+  let searchTerm = $state(""); // debounced, and only once it's searchable
+  let currentMatch = $state(0);
+  let searchInput: HTMLInputElement | undefined = $state();
 
   let scroller: HTMLElement | undefined = $state();
   let firstVisible = $state(0);
@@ -83,6 +90,7 @@
     loading = true;
     error = null;
     showChapterList = false;
+    closeSearch();
     try {
       const ch = await api.chapterGet(id);
       if (gen !== loadGen) return;
@@ -343,9 +351,86 @@
   });
   onMount(() => () => { if (settings.values.fullscreen) getCurrentWindow().setFullscreen(false).catch(() => {}); });
 
+  // ---- search in chapter ------------------------------------------------------------------
+  $effect(() => {
+    const q = searchQuery.trim();
+    const t = setTimeout(() => {
+      searchTerm = isSearchable(q) ? q : "";
+      currentMatch = 0;
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(t);
+  });
+  // Rendered text, only worked out once search is used (most sessions never open it).
+  const plainParagraphs = $derived(searchOpen ? paragraphs.map(paragraphText) : []);
+  const matches = $derived(searchTerm ? findMatches(plainParagraphs, searchTerm) : []);
+  const activeMatch = $derived(matches[currentMatch] ?? null);
+  const highlightsByParagraph = $derived.by(() => {
+    const map = new Map<number, TextHighlight[]>();
+    for (const m of matches) {
+      let list = map.get(m.paragraph);
+      if (!list) map.set(m.paragraph, (list = []));
+      list.push({ start: m.offset, end: m.offset + m.length, active: m === activeMatch });
+    }
+    return map;
+  });
+  const showMinLengthHint = $derived(searchQuery.trim().length > 0 && !isSearchable(searchQuery.trim()));
+
+  // Bring the current hit into view, a little below the search bar so it isn't hidden under it.
+  $effect(() => {
+    if (!activeMatch) return;
+    void activeMatch;
+    untrack(() => tick().then(() => {
+      const el = scroller?.querySelector<HTMLElement>("mark.hit.active");
+      if (!el || !scroller) return;
+      const box = scroller.getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      const topLimit = box.top + 120;
+      const bottomLimit = box.bottom - 120;
+      if (r.top < topLimit || r.bottom > bottomLimit) scroller.scrollTop += r.top - box.top - box.height / 3;
+    }));
+  });
+
+  async function openSearch() {
+    searchOpen = true;
+    showControls = false;
+    await tick();
+    searchInput?.focus();
+    searchInput?.select();
+  }
+  function closeSearch() {
+    searchOpen = false;
+    searchQuery = "";
+    searchTerm = "";
+    currentMatch = 0;
+  }
+  function stepMatch(d: number) {
+    if (!matches.length) return;
+    currentMatch = (currentMatch + d + matches.length) % matches.length;
+  }
+  function onSearchKey(e: KeyboardEvent) {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      // Enter steps through hits on desktop; the phone keyboard's search key just hides it.
+      if (isMobile) searchInput?.blur();
+      else stepMatch(e.shiftKey ? -1 : 1);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      closeSearch();
+    } else if (e.key === "F3") {
+      e.preventDefault();
+      stepMatch(e.shiftKey ? -1 : 1);
+    }
+  }
+
   // ---- keyboard ---------------------------------------------------------------------------
   function onKey(e: KeyboardEvent) {
     const t = e.target as HTMLInputElement;
+    if ((e.ctrlKey || e.metaKey) && (e.key === "f" || e.key === "F")) {
+      e.preventDefault();
+      openSearch();
+      return;
+    }
     if (t.tagName === "INPUT" && t.type !== "range") return;
     if (t.tagName === "INPUT" && e.key.startsWith("Arrow")) return; // a focused slider owns its arrow keys
     if (!scroller) return;
@@ -368,9 +453,12 @@
       case "c": case "C": showChapterList = !showChapterList; break;
       case "s": case "S": showSettings = !showSettings; break;
       case "b": case "B": toggleBookmark(); break;
+      case "/": openSearch(); break;
+      case "F3": if (searchOpen) stepMatch(e.shiftKey ? -1 : 1); else openSearch(); break;
       case "F11": settings.set("fullscreen", !s.fullscreen); break;
       case "Escape":
-        if (showChapterList) showChapterList = false;
+        if (searchOpen) closeSearch();
+        else if (showChapterList) showChapterList = false;
         else if (showSettings) showSettings = false;
         else if (s.fullscreen) settings.set("fullscreen", false);
         else back();
@@ -388,8 +476,8 @@
   }
 
   const titleIsHeading = $derived(paragraphs.length > 0 && paragraphText(paragraphs[0]).length <= CHAPTER_TITLE_MAX_LENGTH);
-  const rendered = $derived(paragraphs.map((p) => paragraphHtml(p, s.bionicReading)));
-  const chromeVisible = $derived(showControls && !showChapterList);
+  const rendered = $derived(paragraphs.map((p, i) => paragraphHtml(p, s.bionicReading, highlightsByParagraph.get(i))));
+  const chromeVisible = $derived(showControls && !showChapterList && !searchOpen);
 </script>
 
 <svelte:window onkeydown={onKey} />
@@ -476,6 +564,7 @@
 {#if !isMobile}
             <button class="icon-btn" title="Fullscreen (F11)" onclick={() => settings.set("fullscreen", !s.fullscreen)}><Icon name={s.fullscreen ? "fullscreen_exit" : "fullscreen"} /></button>
       {/if}
+      <button class="icon-btn" title="Search in chapter (Ctrl+F)" onclick={openSearch}><Icon name="search" /></button>
       <button class="icon-btn" title="Settings (S)" onclick={() => (showSettings = true)}><Icon name="tune" /></button>
     </header>
 
@@ -510,6 +599,35 @@
         </div>
       </div>
     {/if}
+  {/if}
+
+  {#if searchOpen}
+    <div class="chrome top search">
+      <div class="search-row">
+        <button class="icon-btn" title="Close search (Esc)" onclick={closeSearch}><Icon name="arrow_back" /></button>
+        <input
+          bind:this={searchInput}
+          bind:value={searchQuery}
+          class="search-input"
+          type="search"
+          enterkeyhint="search"
+          placeholder="Search in chapter"
+          aria-label="Search in chapter"
+          onkeydown={onSearchKey}
+        />
+        {#if searchQuery.trim() && !showMinLengthHint}
+          <span class="label-medium muted count">{matches.length ? currentMatch + 1 : 0}/{matches.length}{matches.length >= MAX_SEARCH_MATCHES ? "+" : ""}</span>
+        {/if}
+        <button class="icon-btn" title="Previous match (Shift+Enter)" disabled={!matches.length} onclick={() => stepMatch(-1)}><Icon name="keyboard_arrow_up" /></button>
+        <button class="icon-btn" title="Next match (Enter)" disabled={!matches.length} onclick={() => stepMatch(1)}><Icon name="keyboard_arrow_down" /></button>
+        {#if searchQuery}
+          <button class="icon-btn" title="Clear" onclick={() => { searchQuery = ""; searchInput?.focus(); }}><Icon name="close" /></button>
+        {/if}
+      </div>
+      {#if showMinLengthHint}
+        <div class="label-small muted hint">Type at least {MIN_SEARCH_LENGTH} characters</div>
+      {/if}
+    </div>
   {/if}
 
   {#if s.autoScroll && autoScrollPaused}
@@ -555,6 +673,42 @@
     font-size: 1.7em; /* CHAPTER_TITLE_SCALE: a multiple of the reader's own size */
     line-height: 1.25;
   }
+  article :global(mark.hit) {
+    background: color-mix(in srgb, #ffd54f 45%, transparent);
+    color: inherit;
+    border-radius: 2px;
+  }
+  article :global(mark.hit.active) {
+    background: #ffb300;
+    color: #000;
+  }
+  .chrome.top.search {
+    display: block;
+    height: auto;
+    min-height: calc(64px + var(--safe-top));
+    padding-bottom: 4px;
+  }
+  .search-row {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 56px;
+    margin-top: 4px;
+  }
+  .search-input {
+    flex: 1;
+    min-width: 0;
+    height: 40px;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--on-surface);
+    font: inherit;
+    font-size: 16px; /* 16px+ keeps iOS from zooming in on focus */
+  }
+  .search-input::-webkit-search-cancel-button { display: none; }
+  .count { padding: 0 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .hint { padding: 0 16px 6px 56px; }
   article :global(b.bionic) {
     font-weight: 700;
   }
