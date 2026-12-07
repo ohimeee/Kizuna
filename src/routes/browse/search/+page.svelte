@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { goBack } from "$lib/androidBack";
   // Global search: one query sent to every installed source of a kind (novels or manga), results
   // in a row per source, like Mihon. Sources with results come first; ones without collapse into
   // a line at the bottom. A new search drops the old one's late answers.
@@ -167,7 +168,7 @@
 
 <div class="screen">
   <header class="top-bar">
-    <button class="icon-btn" title="Back" onclick={() => history.back()}><Icon name="arrow_back" /></button>
+    <button class="icon-btn" title="Back" onclick={goBack}><Icon name="arrow_back" /></button>
     <form class="search-form" onsubmit={submit}>
       <input bind:this={input} class="text-field search" type="search" enterkeyhint="search" placeholder={migrateId ? "Search for the new source" : "Search all sources"} bind:value={query} />
     </form>

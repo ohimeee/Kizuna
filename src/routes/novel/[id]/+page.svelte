@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { goBack } from "$lib/androidBack";
   import { longpress } from "$lib/longpress";
   import { pullRefresh } from "$lib/pullRefresh";
   import * as haptics from "$lib/haptics";
@@ -452,7 +453,7 @@
       <button class="icon-btn" title="Select range (e.g. 30-55)" onclick={openRange}><Icon name="format_list_bulleted" /></button>
       <div class="sel-actions top">{@render selActions()}</div>
     {:else}
-      <button class="icon-btn" title="Back" onclick={() => history.back()}><Icon name="arrow_back" /></button>
+      <button class="icon-btn" title="Back" onclick={goBack}><Icon name="arrow_back" /></button>
       <span style="flex: 1"></span>
       {#if view}
         <div class="menu-wrap">

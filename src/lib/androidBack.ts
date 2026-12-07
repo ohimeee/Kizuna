@@ -5,6 +5,26 @@ import { onBackButtonPress, exit } from "@tauri-apps/api/app";
 import { goto } from "$app/navigation";
 
 const TAB_ROOTS = ["/", "/library", "/updates", "/history", "/browse", "/more"];
+/** More's phone sections that live under Settings (the rest hang off the More menu itself). */
+const SETTINGS_SECTIONS = new Set(["appearance", "library", "downloads", "browse", "security"]);
+
+/** Where back leads when there's no earlier page of the app to return to (opened from a link). */
+function parentOf(path: string, search: string): string {
+  const section = new URLSearchParams(search).get("section");
+  if (path === "/more" && section) return SETTINGS_SECTIONS.has(section) ? "/more?section=settings" : "/more";
+  if (path.startsWith("/more/")) return "/more";
+  if (path.startsWith("/browse/manga/")) return "/browse?kind=manga";
+  if (path.startsWith("/browse/")) return "/browse";
+  return "/library";
+}
+
+/** The app's one back: every on-screen back arrow and Android's back button/gesture use it.
+ *  Returns to the previous page, or up to the parent page when this one was opened directly. */
+export function goBack() {
+  const index = (history.state as Record<string, unknown> | null)?.["sveltekit:history"];
+  if (typeof index === "number" && index > 0) history.back();
+  else void goto(parentOf(location.pathname, location.search), { replaceState: true });
+}
 
 export function handleAndroidBack() {
   if (!/Android/.test(navigator.userAgent)) return;
@@ -21,7 +41,10 @@ export function handleAndroidBack() {
     // More's phone sections (/more?section=settings, then ?section=appearance) are pages of their
     // own: back goes up one level, not straight to Library.
     const inSection = new URLSearchParams(location.search).has("section");
-    if (!TAB_ROOTS.includes(path) || inSection) history.back();
+    // The readers' Escape is their full back (closes search and panels first), same as their arrow.
+    if (path.startsWith("/reader/") || path.startsWith("/manga-reader/")) {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    } else if (!TAB_ROOTS.includes(path) || inSection) goBack();
     else if (path !== "/library" && path !== "/") goto("/library");
     else void exit(0);
   }).catch((e) => console.warn("back button handler", e));

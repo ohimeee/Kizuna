@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { goBack } from "$lib/androidBack";
   import { onMount } from "svelte";
   import { api, type Category } from "$lib/api";
   import Dialog from "$lib/components/Dialog.svelte";
@@ -48,7 +49,7 @@
 
 <div class="screen">
   <header class="top-bar">
-    <a class="icon-btn" href="/more" title="Back"><Icon name="arrow_back" /></a>
+    <button class="icon-btn" title="Back" onclick={goBack}><Icon name="arrow_back" /></button>
     <h1>Edit categories</h1>
     <button class="btn" onclick={openNew}><Icon name="add" size={18} />Add</button>
   </header>

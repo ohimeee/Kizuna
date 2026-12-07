@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { goBack } from "$lib/androidBack";
   // One source: Popular / Latest / Search, with the plugin's filters. Infinite scroll.
   import { page } from "$app/state";
   import { api, errorText, type BrowseItem, type BrowseQuery } from "$lib/api";
@@ -135,7 +136,7 @@
 
 <div class="screen">
   <header class="top-bar">
-    <a class="icon-btn" href="/browse" title="Back"><Icon name="arrow_back" /></a>
+    <button class="icon-btn" title="Back" onclick={goBack}><Icon name="arrow_back" /></button>
     <h1>{source?.name ?? "Source"}</h1>
     <form class="search" onsubmit={submitSearch}>
       <input class="text-field" placeholder="Search {source?.name ?? ''}" bind:value={query} />

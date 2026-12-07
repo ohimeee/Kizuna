@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { goBack } from "$lib/androidBack";
   import { isMobile } from "$lib/platform";
   import { onMount } from "svelte";
   import { api } from "$lib/api";
@@ -48,7 +49,7 @@
 
 <div class="screen">
   <header class="top-bar">
-    <a class="icon-btn" href="/more" title="Back"><Icon name="arrow_back" /></a>
+    <button class="icon-btn" title="Back" onclick={goBack}><Icon name="arrow_back" /></button>
     <h1>Download queue</h1>
     {#if size !== null}<span class="body-small muted size">{fmtSize(size)}{isMobile ? "" : " on disk"}</span>{/if}
     {#if !isMobile}

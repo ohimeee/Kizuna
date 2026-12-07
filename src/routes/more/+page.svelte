@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { goBack } from "$lib/androidBack";
   import { getVersion } from "@tauri-apps/api/app";
   import { api, errorText, type AutoBackup, type Category } from "$lib/api";
   import { formatDate, formatTime } from "$lib/format";
@@ -323,7 +324,7 @@
 <div class="screen">
   {#if phone && section}
     <header class="top-bar">
-      <button class="icon-btn" title="Back" onclick={() => history.back()}><Icon name="arrow_back" /></button>
+      <button class="icon-btn" title="Back" onclick={goBack}><Icon name="arrow_back" /></button>
       <h1>{SECTION_TITLES[section] ?? "More"}</h1>
     </header>
   {:else if !phone}
