@@ -199,6 +199,9 @@ fn is_js_source(s: &AppState, source_id: &str) -> bool {
 }
 
 fn manga_source_name(s: &AppState, source_id: &str) -> Option<String> {
+    if cfg!(target_os = "android") && source_id == LOCAL_SOURCE_ID {
+        return Some("Local source".into());
+    }
     s.db.settings().ok()?.get(MANGA_SOURCE_CACHE)?.get(source_id)?.get("name")?.as_str().map(str::to_string)
 }
 
@@ -1389,7 +1392,50 @@ pub async fn manga_pages(state: Shared<'_>, chapter_id: i64) -> CmdResult<Vec<Ma
 
 #[tauri::command]
 pub async fn manga_sources_cached(state: Shared<'_>) -> CmdResult<serde_json::Value> {
-    blocking(&state, |s| Ok(s.db.settings()?.get(MANGA_SOURCE_CACHE).cloned().unwrap_or(serde_json::json!({})))).await
+    blocking(&state, |s| {
+        let mut v = s.db.settings()?.get(MANGA_SOURCE_CACHE).cloned().unwrap_or(serde_json::json!({}));
+        // Android: the built-in local source is listed with the extensions' sources.
+        if cfg!(target_os = "android") && let Some(map) = v.as_object_mut() {
+            map.insert(
+                LOCAL_SOURCE_ID.into(),
+                serde_json::json!({ "name": "Local source", "lang": "all", "pkgName": "local",
+                                    "supportsLatest": true, "baseUrl": null }),
+            );
+        }
+        Ok(v)
+    })
+    .await
+}
+
+/// Mihon's id for the local source (manga from a folder on the phone; kizuna-mihon's LocalSource.kt).
+pub const LOCAL_SOURCE_ID: &str = "0";
+
+/// The local source's folder name, or None when no folder is chosen (or access was lost).
+#[tauri::command]
+pub async fn local_folder_get(state: Shared<'_>) -> CmdResult<Option<String>> {
+    blocking(&state, |s| Ok(s.manga.call::<Option<String>>("localFolder", serde_json::json!({}))?)).await
+}
+
+/// Android: lets the user choose the local source's folder (the system picker). Returns the
+/// chosen folder's name, or None when cancelled.
+#[tauri::command]
+pub async fn local_folder_pick(app: tauri::AppHandle) -> CmdResult<Option<String>> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        // The picker is a separate activity: wait for it off the async runtime.
+        return tauri::async_runtime::spawn_blocking(move || {
+            let mihon = app.try_state::<tauri_plugin_kizuna_mihon::Mihon<tauri::Wry>>().ok_or("not available")?;
+            mihon.pick_local_folder()
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = app;
+        Err("The local source is only on Android".into())
+    }
 }
 
 // ---- backup import -------------------------------------------------------------------------

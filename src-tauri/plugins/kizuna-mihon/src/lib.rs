@@ -36,6 +36,20 @@ impl<R: Runtime> Mihon<R> {
     }
 }
 
+#[derive(Deserialize)]
+struct PickedFolder {
+    name: Option<String>,
+}
+
+impl<R: Runtime> Mihon<R> {
+    /// Opens the system folder picker for the local source. Blocks until the user picks or
+    /// cancels; returns the folder's name (None when cancelled).
+    pub fn pick_local_folder(&self) -> Result<Option<String>, String> {
+        let r: PickedFolder = self.0.run_mobile_plugin("pickLocalFolder", ()).map_err(|e| e.to_string())?;
+        Ok(r.name)
+    }
+}
+
 /// Registers the plugin. On Android it manages a [`Mihon`]; elsewhere it does nothing.
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("kizuna-mihon")

@@ -242,6 +242,8 @@ pub fn run() {
             commands::manga_browse,
             commands::manga_pages,
             commands::manga_sources_cached,
+            commands::local_folder_get,
+            commands::local_folder_pick,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

@@ -7,7 +7,7 @@
   import SourceIcon from "$lib/components/SourceIcon.svelte";
   import { isPinned, splitPinned, togglePin } from "$lib/pins";
   import { toast } from "$lib/components/Toasts.svelte";
-  import { mangaApi, mangaSourceFilter, newerVersion, type CachedSource, type InstalledExtension, type MangaEngineStatus, type RepoExtension } from "$lib/manga";
+  import { LOCAL_SOURCE_ID, mangaApi, mangaSourceFilter, newerVersion, type CachedSource, type InstalledExtension, type MangaEngineStatus, type RepoExtension } from "$lib/manga";
   import { settings } from "$lib/settings.svelte";
   import { isSameRepo, repoCandidates } from "$lib/repoLink";
   import { openUrl } from "@tauri-apps/plugin-opener";
@@ -215,10 +215,14 @@
 {#snippet sourceRow(s: (typeof sources)[number])}
           <li>
             <a class="row" href="/browse/manga/{s.id}">
-              <SourceIcon url={s.baseUrl ? `https://www.google.com/s2/favicons?sz=64&domain=${new URL(s.baseUrl).hostname}` : null} />
+              {#if s.id === LOCAL_SOURCE_ID}
+                <span class="local-icon"><Icon name="folder" size={22} /></span>
+              {:else}
+                <SourceIcon url={s.baseUrl ? `https://www.google.com/s2/favicons?sz=64&domain=${new URL(s.baseUrl).hostname}` : null} />
+              {/if}
               <div class="text">
                 <div class="body-large">{s.name}</div>
-                <div class="body-small muted">{s.lang.toUpperCase()}</div>
+                <div class="body-small muted">{s.id === LOCAL_SOURCE_ID ? "Manga files on this phone" : s.lang.toUpperCase()}</div>
               </div>
               <div class="actions">
                 <button
@@ -443,4 +447,5 @@
   .pad { padding: 0 24px; }
   .empty.small { height: auto; padding: 24px; }
   .spinner.tiny { width: 24px; height: 24px; border-width: 3px; margin: 0 16px; }
+  .local-icon { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--secondary-container); color: var(--on-secondary-container); }
 </style>

@@ -1,6 +1,9 @@
 package app.kizuna.mihon
 
 import android.app.Activity
+import android.content.Intent
+import androidx.activity.result.ActivityResult
+import app.tauri.annotation.ActivityCallback
 import android.util.Log
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
@@ -29,6 +32,36 @@ class CallArgs {
 @TauriPlugin
 class MihonPlugin(private val activity: Activity) : Plugin(activity) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    init {
+        LocalSource.init(activity)
+    }
+
+    /** The system folder picker for the local source; resolves `{name}` (null when cancelled). */
+    @Command
+    fun pickLocalFolder(invoke: Invoke) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+        )
+        LocalSource.tree()?.let { intent.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, it) }
+        startActivityForResult(invoke, intent, "localFolderPicked")
+    }
+
+    @ActivityCallback
+    private fun localFolderPicked(invoke: Invoke, result: ActivityResult) {
+        val uri = result.data?.data
+        if (result.resultCode != Activity.RESULT_OK || uri == null) {
+            invoke.resolve(JSObject().apply { put("name", null) })
+            return
+        }
+        try {
+            activity.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            LocalSource.setTree(uri)
+            invoke.resolve(JSObject().apply { put("name", LocalSource.folderName()) })
+        } catch (e: Exception) {
+            invoke.reject(describe(e))
+        }
+    }
 
     @Command
     fun call(invoke: Invoke) {

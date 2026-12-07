@@ -101,8 +101,10 @@ private fun ExtensionRegistry.catalogue(params: JsonObject): CatalogueSource =
     source(params) as? CatalogueSource ?: error("This source can't be browsed")
 
 suspend fun handle(reg: ExtensionRegistry, method: String, p: JsonObject): JsonElement =
-    when (method) {
+    if ((p["source"] as? JsonPrimitive)?.content == LocalSource.ID) LocalSource.handle(method, p)
+    else when (method) {
         "ping" -> JsonPrimitive("pong")
+        "localFolder" -> LocalSource.folderName()?.let(::JsonPrimitive) ?: JsonNull
         "extensions" -> json.encodeToJsonElement(reg.extensions.values.sortedBy { it.name })
         "install" -> json.encodeToJsonElement(reg.install(File(p.str("apk"))))
         "uninstall" -> { reg.uninstall(p.str("pkg")); JsonNull }

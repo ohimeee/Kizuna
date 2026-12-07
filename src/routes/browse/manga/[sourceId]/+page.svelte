@@ -7,7 +7,8 @@
   import CoverSkeleton from "$lib/components/CoverSkeleton.svelte";
   import { settings } from "$lib/settings.svelte";
   import Icon from "$lib/components/Icon.svelte";
-  import { mangaApi, mangaCover, type CachedSource } from "$lib/manga";
+  import { LOCAL_SOURCE_ID, mangaApi, mangaCover, type CachedSource } from "$lib/manga";
+  import { toast } from "$lib/components/Toasts.svelte";
   import { onMount, untrack } from "svelte";
   import type { Snapshot } from "./$types";
   import { restoreScrollTop } from "$lib/scrollRestore";
@@ -27,9 +28,29 @@
   let error = $state<string | null>(null);
   let generation = 0;
 
+  // The local source (Android) reads a folder the user chooses; until one is chosen the page
+  // explains the layout instead of loading. undefined = not known yet.
+  const isLocal = $derived(sourceId === LOCAL_SOURCE_ID);
+  let folder = $state<string | null | undefined>(undefined);
+
   onMount(async () => {
     source = (await mangaApi.sourcesCached())[sourceId] ?? null;
+    if (isLocal) {
+      folder = await mangaApi.localFolder().catch(() => null);
+      if (folder && !items.length) reset();
+    }
   });
+
+  async function chooseFolder() {
+    try {
+      const name = await mangaApi.pickLocalFolder();
+      if (!name) return;
+      folder = name;
+      reset();
+    } catch (e) {
+      toast(errorText(e));
+    }
+  }
 
   function reset() {
     generation++;
@@ -42,7 +63,7 @@
   }
 
   async function loadMore() {
-    if (loading || !hasNext || !sourceId) return;
+    if (loading || !hasNext || !sourceId || (isLocal && !folder)) return;
     loading = true;
     const gen = generation;
     let added = 0;
@@ -117,13 +138,35 @@
   });
 </script>
 
+{#snippet localSetup()}
+  <div class="empty local">
+    <div class="face">(・o・)</div>
+    <div class="body-large">{folder ? `No series in “${folder}”` : "Read manga from your phone"}</div>
+    <div class="body-medium muted how">
+      Choose a folder with one folder per series. Each chapter is a folder of images or a
+      <b>.cbz</b>, <b>.zip</b> or <b>.epub</b> file. A <b>cover.jpg</b> and a Mihon
+      <b>details.json</b> in a series folder are used too. Mihon's own <b>local</b> folder works as it is.
+    </div>
+    <pre class="tree body-small">Manga/
+  Series name/
+    cover.jpg
+    Chapter 1.cbz
+    Chapter 2/
+      001.jpg</pre>
+    <button class="btn" onclick={chooseFolder}><Icon name="folder" size={18} />{folder ? "Choose another folder" : "Choose folder"}</button>
+  </div>
+{/snippet}
+
 <div class="screen">
   <header class="top-bar">
     <button class="icon-btn" title="Back" onclick={goBack}><Icon name="arrow_back" /></button>
-    <h1>{source?.name ?? "Source"} {#if source}<span class="muted body-medium">{source.lang.toUpperCase()}</span>{/if}</h1>
+    <h1>{source?.name ?? "Source"} {#if source && !isLocal}<span class="muted body-medium">{source.lang.toUpperCase()}</span>{/if}</h1>
     <form class="search" onsubmit={submitSearch}>
       <input class="text-field" placeholder="Search {source?.name ?? ''}" bind:value={query} />
     </form>
+    {#if isLocal && folder}
+      <button class="icon-btn" title="Change folder ({folder})" onclick={chooseFolder}><Icon name="folder" /></button>
+    {/if}
     {#if source?.baseUrl}
       <a class="icon-btn" href={source.baseUrl} target="_blank" rel="noreferrer" title="Open site in browser"><Icon name="open_in_new" /></a>
     {/if}
@@ -145,7 +188,9 @@
         {/each}
       </div>
     {/if}
-    {#if error}
+    {#if isLocal && folder === null}
+      {@render localSetup()}
+    {:else if error}
       <div class="empty">
         <div class="face">(╥﹏╥)</div>
         <div class="error-text">{error}</div>
@@ -155,6 +200,8 @@
       <CoverSkeleton />
     {:else if loading}
       <div class="loading"><div class="spinner"></div></div>
+    {:else if !items.length && !hasNext && isLocal && tab !== "search"}
+      {@render localSetup()}
     {:else if !items.length && !hasNext}
       <div class="empty"><div class="face">(・_・;)</div><div>No results found</div></div>
     {/if}
@@ -170,4 +217,6 @@
   .loading { display: grid; place-items: center; gap: 8px; padding: 32px; }
   .error-text { max-width: 640px; word-break: break-word; white-space: pre-line; }
   .sentinel { height: 1px; }
+  .local .how { max-width: 460px; text-align: center; line-height: 1.5; }
+  .local .tree { margin: 4px 0 8px; padding: 10px 14px; border-radius: 12px; background: var(--surface-container-high); text-align: left; }
 </style>

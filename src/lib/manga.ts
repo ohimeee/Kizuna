@@ -61,6 +61,10 @@ export const mangaApi = {
   browse: (sourceId: string, kind: "popular" | "latest" | "search", page: number, query?: string) =>
     invoke<BrowsePage>("manga_browse", { sourceId, kind, page, query }),
   pages: (chapterId: number) => invoke<MangaPageRef[]>("manga_pages", { chapterId }),
+  /** Android's local source (id "0"): its folder's name, null when none is chosen. */
+  localFolder: () => invoke<string | null>("local_folder_get"),
+  /** Opens the system folder picker; the chosen folder's name, null when cancelled. */
+  pickLocalFolder: () => invoke<string | null>("local_folder_pick"),
 };
 
 /**
@@ -74,6 +78,9 @@ export function mangaSourceFilter(cached: Record<string, CachedSource>, language
   const pkgsWithLang = new Set(Object.values(cached).filter((s) => langOk(s.lang)).map((s) => s.pkgName));
   return (s) => langOk(s.lang) || (s.lang.toLowerCase() === "all" && !pkgsWithLang.has(s.pkgName));
 }
+
+/** Mihon's id for the local source (Android: manga from a folder on the phone). */
+export const LOCAL_SOURCE_ID = "0";
 
 /** The kimg route: on Windows and Android, custom schemes are reached as http://<scheme>.localhost/. */
 const KIMG = /Windows|Android/.test(navigator.userAgent) ? "http://kimg.localhost/i" : "kimg://localhost/i";

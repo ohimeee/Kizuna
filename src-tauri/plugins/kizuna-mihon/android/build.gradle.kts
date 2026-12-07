@@ -21,6 +21,8 @@ kotlin { compilerOptions { jvmTarget = JvmTarget.JVM_17 } }
 dependencies {
     implementation(project(":tauri-android"))
     implementation("com.fasterxml.jackson.core:jackson-databind:2.15.3")
+    // ActivityResult for the local source's folder picker (as the browser plugin has it).
+    implementation("androidx.appcompat:appcompat:1.6.0")
 
     // What Mihon extensions link against, as in Mihon's app (`api`: the app's background worker
     // uses the same classes).

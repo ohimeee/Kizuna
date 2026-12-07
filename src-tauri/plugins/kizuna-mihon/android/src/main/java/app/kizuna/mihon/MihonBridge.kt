@@ -19,6 +19,7 @@ object MihonBridge {
 
     fun init(context: Context) {
         this.context = context.applicationContext
+        LocalSource.init(context)
     }
 
     @JvmStatic
