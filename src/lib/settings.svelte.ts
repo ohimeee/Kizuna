@@ -19,6 +19,11 @@ export const defaults = {
   themeMode: "system" as ThemeMode,
   pureBlack: false,
   libraryColumns: 0, // 0 = auto by width
+  /** Date format (format.ts DATE_FORMATS; "" = system), clock ("" / "12" / "24"), and
+   *  "Today" / "Yesterday" instead of recent dates. */
+  dateFormat: "" as string,
+  timeFormat: "" as string,
+  relativeTimestamps: true,
   librarySort: "title" as LibrarySort,
   librarySortDesc: false,
   libraryUnreadOnly: false,
@@ -45,6 +50,15 @@ export const defaults = {
   libraryKind: "all" as "all" | "novel" | "manga",
   /** Android: check the library for new chapters in the background every N hours (0 = off). */
   libraryUpdateHours: 24,
+  /** Android: the background update waits for Wi-Fi / for the phone to be charging. */
+  updateOnlyWifi: false,
+  updateOnlyCharging: false,
+  /** Every update also refreshes covers and details (slower; off like Mihon's default). */
+  updateRefreshDetails: false,
+  /** Library updates leave out completed titles, titles with unread chapters, unstarted titles. */
+  updateSkipCompleted: false,
+  updateSkipUnread: false,
+  updateSkipUnstarted: false,
   /** Download new chapters found by a library update (Android: also in the background). */
   autoDownloadNew: false,
   /** Only titles in these categories (empty = all). */

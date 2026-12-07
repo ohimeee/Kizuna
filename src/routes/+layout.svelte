@@ -50,7 +50,8 @@
       (window as Window & { __kizunaReady?: boolean }).__kizunaReady = true;
       if (isAndroid) {
         // Background library update (LibraryWorker); keeps an existing schedule's timing.
-        api.scheduleLibraryUpdates(settings.values.libraryUpdateHours).catch(() => {});
+        const v = settings.values;
+        api.scheduleLibraryUpdates(v.libraryUpdateHours, v.updateOnlyWifi, v.updateOnlyCharging).catch(() => {});
         // Notifications open a screen through this (MainActivity.openPendingRoute).
         (window as Window & { __kizunaNavigate?: (r: string) => void }).__kizunaNavigate = (r) => goto(r);
       }

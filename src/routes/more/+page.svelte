@@ -4,6 +4,7 @@
   import { iosUpdate } from "$lib/iosUpdate.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import ThemePicker from "$lib/components/ThemePicker.svelte";
+  import { DATE_FORMATS, formatDateWith } from "$lib/format";
   import { settings } from "$lib/settings.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { downloads } from "$lib/downloads.svelte";
@@ -61,8 +62,21 @@
   const UPDATE_INTERVALS: [number, string][] = [[0, "Off"], [6, "Every 6 hours"], [12, "Every 12 hours"], [24, "Daily"], [48, "Every 2 days"], [168, "Weekly"]];
   async function setUpdateHours(hours: number) {
     settings.set("libraryUpdateHours", hours);
-    await api.scheduleLibraryUpdates(hours).catch((e) => toast(`Couldn't change automatic updates: ${e}`));
+    await reschedule();
   }
+  async function setUpdateRule(key: "updateOnlyWifi" | "updateOnlyCharging", on: boolean) {
+    settings.set(key, on);
+    await reschedule();
+  }
+  async function reschedule() {
+    const v = settings.values;
+    await api.scheduleLibraryUpdates(v.libraryUpdateHours, v.updateOnlyWifi, v.updateOnlyCharging).catch((e) => toast(`Couldn't change automatic updates: ${e}`));
+  }
+  const SKIP_RULES: ["updateSkipCompleted" | "updateSkipUnread" | "updateSkipUnstarted", string][] = [
+    ["updateSkipCompleted", "Completed"],
+    ["updateSkipUnread", "With unread chapters"],
+    ["updateSkipUnstarted", "Not started"],
+  ];
 
   // Android: battery optimisation can stop background updates; offer to turn it off for us.
   let batteryOptimized = $state(false);
@@ -269,6 +283,28 @@
       <section>
         <h2 class="label-large">Appearance</h2>
         <ThemePicker />
+        <label class="row link">
+          <Icon name="schedule" />
+          <span class="two-line"><span>Date format</span></span>
+          <select class="interval" value={settings.values.dateFormat} onchange={(e) => settings.set("dateFormat", (e.target as HTMLSelectElement).value)}>
+            {#each DATE_FORMATS as f (f)}<option value={f}>{f ? f : "Default"} ({formatDateWith(Date.now(), f)})</option>{/each}
+          </select>
+        </label>
+        <label class="row link">
+          <Icon name="schedule" />
+          <span class="two-line"><span>Time format</span></span>
+          <select class="interval" value={settings.values.timeFormat} onchange={(e) => settings.set("timeFormat", (e.target as HTMLSelectElement).value)}>
+            <option value="">Follow language</option>
+            <option value="12">12-hour</option>
+            <option value="24">24-hour</option>
+          </select>
+        </label>
+        <label class="row link toggle">
+          <Icon name="history" />
+          <span class="two-line"><span>Relative timestamps</span><span class="body-small muted">"Today" instead of "{formatDateWith(Date.now(), settings.values.dateFormat)}"</span></span>
+          <input type="checkbox" checked={settings.values.relativeTimestamps} onchange={(e) => settings.set("relativeTimestamps", (e.target as HTMLInputElement).checked)} />
+          <span class="switch"></span>
+        </label>
       </section>
       {/if}
 
@@ -283,6 +319,19 @@
             {#each UPDATE_INTERVALS as [h, label] (h)}<option value={String(h)}>{label}</option>{/each}
           </select>
         </label>
+        {#if settings.values.libraryUpdateHours > 0}
+          <div class="auto-cats">
+            <span class="body-small muted">Only run when:</span>
+            <div class="chips">
+              <button class="chip" class:on={settings.values.updateOnlyWifi} onclick={() => setUpdateRule("updateOnlyWifi", !settings.values.updateOnlyWifi)}>
+                {#if settings.values.updateOnlyWifi}<Icon name="check" size={16} />{/if}On Wi-Fi
+              </button>
+              <button class="chip" class:on={settings.values.updateOnlyCharging} onclick={() => setUpdateRule("updateOnlyCharging", !settings.values.updateOnlyCharging)}>
+                {#if settings.values.updateOnlyCharging}<Icon name="check" size={16} />{/if}Charging
+              </button>
+            </div>
+          </div>
+        {/if}
         {#if batteryOptimized && (settings.values.libraryUpdateHours > 0 || settings.values.autoDownloadNew)}
           <button class="row link btn-row" onclick={() => invoke("battery_allow")}>
             <Icon name="battery_alert" />
@@ -290,6 +339,21 @@
           </button>
         {/if}
         {/if}
+        <div class="auto-cats">
+          <span class="body-small muted">Skip titles that are:</span>
+          <div class="chips">
+            {#each SKIP_RULES as [key, label] (key)}
+              {@const on = settings.values[key]}
+              <button class="chip" class:on onclick={() => settings.set(key, !on)}>{#if on}<Icon name="check" size={16} />{/if}{label}</button>
+            {/each}
+          </div>
+        </div>
+        <label class="row link toggle">
+          <Icon name="refresh" />
+          <span class="two-line"><span>Refresh covers and details</span><span class="body-small muted">Updates also fetch each title's cover, description and status (slower)</span></span>
+          <input type="checkbox" checked={settings.values.updateRefreshDetails} onchange={(e) => settings.set("updateRefreshDetails", (e.target as HTMLInputElement).checked)} />
+          <span class="switch"></span>
+        </label>
         <label class="row link toggle">
           <Icon name="download" />
           <span class="two-line"><span>Download new chapters</span><span class="body-small muted">When an update finds new chapters, download them{isAndroid ? ", also while the app is closed" : ""}</span></span>

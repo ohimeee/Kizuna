@@ -12,7 +12,7 @@
   import VirtualList from "$lib/components/VirtualList.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import { toast } from "$lib/components/Toasts.svelte";
-  import { formatDate } from "$lib/format";
+  import { relativeDay } from "$lib/format";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { untrack } from "svelte";
   import { downloads } from "$lib/downloads.svelte";
@@ -404,7 +404,7 @@
                       {c.name}
                     </div>
                     <div class="body-small muted">
-                      {formatDate(c.dateUpload)}{#if c.scanlator}{c.dateUpload ? " • " : ""}{c.scanlator}{/if}
+                      {relativeDay(c.dateUpload)}{#if c.scanlator}{c.dateUpload ? " • " : ""}{c.scanlator}{/if}
                       {#if !c.read && c.progress > 0 && c.progress < 100}{c.dateUpload ? " • " : ""}Progress {c.progress}%{/if}
                     </div>
                   </div>

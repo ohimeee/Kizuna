@@ -124,7 +124,13 @@ export interface UpdateItem { chapter: Chapter; novelTitle: string; novelCover: 
 /** Reader route for a chapter of either kind. */
 export const readerHref = (kind: string | undefined, chapterId: number) =>
   kind === "manga" ? `/manga-reader/${chapterId}` : `/reader/${chapterId}`;
-export interface LibraryUpdateResult { newChapters: number; checked: number; errors: string[]; downloads: number }
+export interface LibraryUpdateResult { newChapters: number; checked: number; errors: string[]; downloads: number; skipped: number }
+
+/** Toast text after a library update. */
+export function updateSummary(r: LibraryUpdateResult): string {
+  const found = r.newChapters ? `${r.newChapters} new chapter${r.newChapters === 1 ? "" : "s"}${r.downloads ? `, ${r.downloads} downloading` : ""}` : "No new chapters";
+  return r.skipped ? `${found} (${r.skipped} skipped by your update rules)` : found;
+}
 export interface BackupCreateResult {
   entries: number;
   chapters: number;
@@ -182,8 +188,9 @@ export const api = {
   libraryList: () => invoke<LibraryItem[]>("library_list"),
   /** Whole library, or one category (-1 = titles without a category). */
   libraryUpdate: (category?: number) => invoke<LibraryUpdateResult>("library_update", { category: category ?? null }),
-  /** Android: background update every `hours` (0 = off). */
-  scheduleLibraryUpdates: (hours: number) => invoke<void>("library_schedule_updates", { hours }),
+  /** Android: background update every `hours` (0 = off), optionally only on Wi-Fi / while charging. */
+  scheduleLibraryUpdates: (hours: number, wifiOnly = false, charging = false) =>
+    invoke<void>("library_schedule_updates", { hours, wifiOnly, charging }),
   categoriesList: () => invoke<Category[]>("categories_list"),
   categoryCreate: (name: string) => invoke<Category>("category_create", { name }),
   categoryRename: (id: number, name: string) => invoke<void>("category_rename", { id, name }),

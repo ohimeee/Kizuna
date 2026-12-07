@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
-  import { api, errorText, readerHref, type Category, type LibraryItem } from "$lib/api";
+  import { api, errorText, readerHref, updateSummary, type Category, type LibraryItem } from "$lib/api";
   import CoverCard from "$lib/components/CoverCard.svelte";
   import VirtualList from "$lib/components/VirtualList.svelte";
   import Icon from "$lib/components/Icon.svelte";
@@ -32,7 +32,7 @@
       const r = await api.libraryUpdate(category);
       await load();
       if (r.checked === 0) toast("Nothing to update");
-      else toast(r.newChapters ? `${r.newChapters} new chapter${r.newChapters === 1 ? "" : "s"}${r.downloads ? `, ${r.downloads} downloading` : ""}` : "No new chapters");
+      else toast(updateSummary(r));
       if (r.errors.length) toast(`${r.errors.length} failed: ${r.errors[0]}`, undefined, 8000);
     } catch (e) {
       toast(errorText(e));

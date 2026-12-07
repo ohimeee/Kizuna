@@ -5,7 +5,7 @@
   // not the reader.
   import type { Chapter } from "$lib/api";
   import Icon from "$lib/components/Icon.svelte";
-  import { formatDate } from "$lib/format";
+  import { relativeDay } from "$lib/format";
   import { onMount, tick } from "svelte";
 
   let { chapters, currentId, onPick, onClose }: {
@@ -45,7 +45,7 @@
             {c.name}
           </span>
           {#if c.bookmark}<Icon name="bookmark" fill size={18} class="bm" />{/if}
-          {#if c.dateUpload}<span class="body-small muted date">{formatDate(c.dateUpload)}</span>{/if}
+          {#if c.dateUpload}<span class="body-small muted date">{relativeDay(c.dateUpload)}</span>{/if}
         </button>
       </li>
     {/each}

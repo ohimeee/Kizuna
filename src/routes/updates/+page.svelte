@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, errorText, type UpdateItem } from "$lib/api";
+  import { api, errorText, updateSummary, type UpdateItem } from "$lib/api";
   import Icon from "$lib/components/Icon.svelte";
   import { readerHref } from "$lib/api";
   import { coverSrc } from "$lib/manga";
@@ -23,7 +23,7 @@
     try {
       const r = await api.libraryUpdate();
       await load();
-      toast(r.newChapters ? `${r.newChapters} new chapter${r.newChapters === 1 ? "" : "s"}${r.downloads ? `, ${r.downloads} downloading` : ""}` : "No new chapters");
+      toast(updateSummary(r));
       if (r.errors.length) toast(`${r.errors.length} failed: ${r.errors[0]}`, undefined, 8000);
     } catch (e) {
       toast(errorText(e));

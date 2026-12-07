@@ -69,11 +69,11 @@ fn bridge_call(method: &str, params: Value) -> Result<Value, String> {
 }
 
 /// Schedules (hours > 0) or cancels (0) the periodic background library update.
-pub fn schedule_updates(hours: u32) -> anyhow::Result<()> {
+pub fn schedule_updates(hours: u32, wifi_only: bool, charging: bool) -> anyhow::Result<()> {
     let (vm, class) = JVM.get().zip(SCHEDULER.get()).ok_or_else(|| anyhow::anyhow!("not ready"))?;
     let mut env = vm.attach_current_thread_permanently()?;
     let class = JClass::from(env.new_local_ref(class.as_obj())?);
-    let r = env.call_static_method(&class, "schedulePeriodic", "(I)V", &[(hours as i32).into()]);
+    let r = env.call_static_method(&class, "schedulePeriodic", "(IZZ)V", &[(hours as i32).into(), wifi_only.into(), charging.into()]);
     if r.is_err() {
         let _ = env.exception_describe();
         let _ = env.exception_clear();

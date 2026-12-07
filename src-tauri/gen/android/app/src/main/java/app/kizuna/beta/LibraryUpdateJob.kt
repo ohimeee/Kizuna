@@ -163,7 +163,6 @@ class LibraryUpdateJob : JobService() {
         private fun job(context: Context, id: Int) = JobInfo.Builder(id, ComponentName(context, LibraryUpdateJob::class.java))
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
 
-        /** Called from Rust (library_schedule_updates): every `hours`, or off with 0. */
         /** Rust (downloads, "Download only on Wi-Fi"): true on an unmetered network such as Wi-Fi. */
         @JvmStatic
         fun isUnmetered(): Boolean {
@@ -173,8 +172,12 @@ class LibraryUpdateJob : JobService() {
             return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
         }
 
+        /**
+         * Called from Rust (library_schedule_updates): every `hours`, or off with 0. `wifiOnly` waits
+         * for an unmetered network, `charging` for the charger (More -> Library -> Only run when).
+         */
         @JvmStatic
-        fun schedulePeriodic(hours: Int) {
+        fun schedulePeriodic(hours: Int, wifiOnly: Boolean, charging: Boolean) {
             val ctx = appContext ?: return
             val js = ctx.getSystemService(JobScheduler::class.java)
             if (hours <= 0) {
@@ -183,16 +186,22 @@ class LibraryUpdateJob : JobService() {
                 return
             }
             val period = TimeUnit.HOURS.toMillis(hours.toLong())
+            val network = if (wifiOnly) JobInfo.NETWORK_TYPE_UNMETERED else JobInfo.NETWORK_TYPE_ANY
             // Rescheduling an unchanged job would restart its period: keep it as it is.
-            js.getPendingJob(PERIODIC_JOB)?.let { if (it.intervalMillis == period) return }
+            js.getPendingJob(PERIODIC_JOB)?.let {
+                @Suppress("DEPRECATION")
+                if (it.intervalMillis == period && it.networkType == network && it.isRequireCharging == charging) return
+            }
             js.schedule(
                 job(ctx, PERIODIC_JOB)
+                    .setRequiredNetworkType(network)
+                    .setRequiresCharging(charging)
                     .setPeriodic(period, TimeUnit.MINUTES.toMillis(30))
                     .setRequiresBatteryNotLow(true)
                     .setPersisted(true)
                     .build(),
             )
-            Log.i(TAG, "automatic updates every ${hours}h")
+            Log.i(TAG, "automatic updates every ${hours}h (wifi only: $wifiOnly, charging: $charging)")
         }
 
         /** Debug (DebugHooks `bg_test`): one run after a delay. */

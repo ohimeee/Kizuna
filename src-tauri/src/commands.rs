@@ -419,6 +419,46 @@ pub struct LibraryUpdateResult {
     /// When the update started (ms): chapters first seen since then are the new ones.
     #[serde(skip)]
     pub started: i64,
+    /// Titles left out by the "Skip titles" rules.
+    pub skipped: usize,
+}
+
+/// Library update rules from settings (More -> Library).
+#[derive(Default, Clone, Copy)]
+pub struct UpdateRules {
+    /// `updateRefreshDetails`: also fetch cover, description and status for every title.
+    pub refresh_details: bool,
+    /// `updateSkipCompleted`: titles whose status says completed / finished.
+    pub skip_completed: bool,
+    /// `updateSkipUnread`: titles that still have unread chapters.
+    pub skip_unread: bool,
+    /// `updateSkipUnstarted`: titles with no chapter read yet.
+    pub skip_unstarted: bool,
+}
+
+impl UpdateRules {
+    pub fn from_settings(settings: &serde_json::Map<String, serde_json::Value>) -> Self {
+        let on = |k: &str| settings.get(k).and_then(|v| v.as_bool()) == Some(true);
+        Self {
+            refresh_details: on("updateRefreshDetails"),
+            skip_completed: on("updateSkipCompleted"),
+            skip_unread: on("updateSkipUnread"),
+            skip_unstarted: on("updateSkipUnstarted"),
+        }
+    }
+
+    /// Whether a library title is left out of an update (same wording of "completed" as the
+    /// library filter: the status mentions complete or finished).
+    pub fn skips(&self, item: &db::LibraryItem) -> bool {
+        let completed = item.novel.status.as_deref().is_some_and(|st| {
+            let st = st.to_lowercase();
+            st.contains("complete") || st.contains("finished")
+        });
+        let started = item.total > 0 && item.unread < item.total;
+        (self.skip_completed && completed)
+            || (self.skip_unread && item.unread > 0)
+            || (self.skip_unstarted && item.total > 0 && !started)
+    }
 }
 
 #[derive(Serialize)]
@@ -465,11 +505,15 @@ pub fn update_library(
     category: Option<i64>,
     mut progress: impl FnMut(usize, usize, &str),
 ) -> anyhow::Result<LibraryUpdateResult> {
-    let mut res = LibraryUpdateResult { new_chapters: 0, checked: 0, errors: vec![], updated: vec![], downloads: 0, started: db::now_ms() };
+    let mut res = LibraryUpdateResult { new_chapters: 0, checked: 0, errors: vec![], updated: vec![], downloads: 0, started: db::now_ms(), skipped: 0 };
+    let rules = UpdateRules::from_settings(&s.db.settings()?);
     let mut library = s.db.library()?;
     if let Some(c) = category {
         library.retain(|i| if c == -1 { i.category_ids.is_empty() } else { i.category_ids.contains(&c) });
     }
+    let before = library.len();
+    library.retain(|i| !rules.skips(i));
+    res.skipped = before - library.len();
     let total = library.len();
     for (i, item) in library.into_iter().enumerate() {
         let n = item.novel;
@@ -477,7 +521,7 @@ pub fn update_library(
         progress(i, total, &n.title);
         // Never refreshed here (e.g. imported from a phone backup): also fetch details once,
         // since a backup's cover URL may be long gone from the site (HTTP 410).
-        let details = n.last_update == 0;
+        let details = n.last_update == 0 || rules.refresh_details;
         let outcome = (|| -> anyhow::Result<usize> {
             if n.kind == "manga" && !is_js_source(s, &n.source_id) {
                 return manga_refresh(s, &n, details, true);
@@ -503,12 +547,14 @@ pub fn update_library(
     Ok(res)
 }
 
-/// Android: schedules the background library update every `hours` (0 = off). Elsewhere a no-op.
+/// Android: schedules the background library update every `hours` (0 = off), optionally only on
+/// an unmetered network / while charging. Elsewhere a no-op.
 #[tauri::command]
-pub fn library_schedule_updates(hours: u32) -> CmdResult<()> {
+pub fn library_schedule_updates(hours: u32, wifi_only: Option<bool>, charging: Option<bool>) -> CmdResult<()> {
+    let (wifi_only, charging) = (wifi_only.unwrap_or(false), charging.unwrap_or(false));
     #[cfg(target_os = "android")]
-    crate::android_bg::schedule_updates(hours).map_err(|e| format!("{e:#}"))?;
-    let _ = hours;
+    crate::android_bg::schedule_updates(hours, wifi_only, charging).map_err(|e| format!("{e:#}"))?;
+    let _ = (hours, wifi_only, charging);
     Ok(())
 }
 
@@ -1355,4 +1401,61 @@ pub async fn downloads_open_folder(state: Shared<'_>, app: tauri::AppHandle) -> 
         Ok(())
     })
     .await
+}
+
+#[cfg(test)]
+mod update_rules_tests {
+    use super::UpdateRules;
+    use crate::db::{LibraryItem, Novel};
+
+    fn item(status: Option<&str>, unread: i64, total: i64) -> LibraryItem {
+        LibraryItem {
+            novel: Novel {
+                id: 1,
+                source_id: "s".into(),
+                url: "/n".into(),
+                title: "T".into(),
+                cover: None,
+                author: None,
+                description: None,
+                genres: vec![],
+                status: status.map(Into::into),
+                favorite: true,
+                initialized: true,
+                date_added: 0,
+                last_update: 1,
+                kind: "novel".into(),
+            },
+            unread,
+            total,
+            last_read: 0,
+            category_ids: vec![],
+            downloaded: 0,
+            latest_upload: 0,
+            latest_fetch: 0,
+            bookmarked: 0,
+        }
+    }
+
+    #[test]
+    fn skips_by_rule() {
+        let none = UpdateRules::default();
+        assert!(!none.skips(&item(Some("Completed"), 5, 5)));
+
+        let completed = UpdateRules { skip_completed: true, ..Default::default() };
+        assert!(completed.skips(&item(Some("Completed"), 0, 5)));
+        assert!(completed.skips(&item(Some("Publishing finished"), 0, 5)));
+        assert!(!completed.skips(&item(Some("Ongoing"), 0, 5)));
+        assert!(!completed.skips(&item(None, 0, 5)));
+
+        let unread = UpdateRules { skip_unread: true, ..Default::default() };
+        assert!(unread.skips(&item(None, 1, 5)));
+        assert!(!unread.skips(&item(None, 0, 5)));
+
+        let unstarted = UpdateRules { skip_unstarted: true, ..Default::default() };
+        assert!(unstarted.skips(&item(None, 5, 5)));
+        assert!(!unstarted.skips(&item(None, 4, 5)));
+        // A title with no chapters yet isn't "unstarted": it still needs checking.
+        assert!(!unstarted.skips(&item(None, 0, 0)));
+    }
 }
