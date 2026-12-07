@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
+  import { legacyImport } from "$lib/legacyImport.svelte";
   import { goto } from "$app/navigation";
   import { api, errorText, readerHref, updateSummary, type Category, type LibraryItem } from "$lib/api";
   import CoverCard from "$lib/components/CoverCard.svelte";
@@ -23,6 +24,10 @@
   let updating = $state(false);
 
   onMount(load);
+  // The old app's library moving in (first launch after the update).
+  $effect(() => {
+    if (legacyImport.version) untrack(load);
+  });
 
   async function load() {
     [items, categories] = await Promise.all([api.libraryList(), api.categoriesList()]);

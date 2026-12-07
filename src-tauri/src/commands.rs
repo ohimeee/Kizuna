@@ -1463,29 +1463,115 @@ pub async fn backup_import(state: Shared<'_>, request: tauri::ipc::Request<'_>) 
     };
     blocking(&state, move |s| {
         let backup = crate::backup::parse(&bytes)?;
-        let installed_novel: std::collections::HashSet<String> =
-            s.plugins.list().into_iter().filter_map(|(_, info)| info.ok().map(|i| i.id)).collect();
-        let installed_manga: std::collections::HashSet<String> = s
-            .db
-            .settings()?
-            .get(MANGA_SOURCE_CACHE)
-            .and_then(|v| v.as_object())
-            .map(|m| m.keys().cloned().collect())
-            .unwrap_or_default();
-        let mut novel = installed_novel.clone();
-        match plugins::fetch_index(plugins::DEFAULT_INDEX_URL) {
-            Ok(index) => novel.extend(index.iter().map(|e| plugins::generate_id(&e.id, &e.lang).to_string())),
-            Err(e) => {
-                // Without the catalog, an uninstalled novel plugin would look like a manga source.
-                let unknown = backup.manga.iter().map(|m| m.source.to_string()).any(|id| !novel.contains(&id) && !installed_manga.contains(&id));
-                if unknown {
-                    return Err(e.context("couldn't load the novel source list to tell novels from manga; check your connection"));
+        let kinds = source_kinds(s, &backup)?;
+        let (summary, repos) = crate::backup::import(&s.db, &backup, &kinds)?;
+        Ok(BackupImportResult { summary, repos })
+    })
+    .await
+}
+
+/// Which of a backup's sources are novels, and what's installed here.
+fn source_kinds(s: &AppState, backup: &crate::backup::Backup) -> anyhow::Result<crate::backup::SourceKinds> {
+    let installed_novel: std::collections::HashSet<String> =
+        s.plugins.list().into_iter().filter_map(|(_, info)| info.ok().map(|i| i.id)).collect();
+    let installed_manga: std::collections::HashSet<String> = s
+        .db
+        .settings()?
+        .get(MANGA_SOURCE_CACHE)
+        .and_then(|v| v.as_object())
+        .map(|m| m.keys().cloned().collect())
+        .unwrap_or_default();
+    let mut novel = installed_novel.clone();
+    match plugins::fetch_index(plugins::DEFAULT_INDEX_URL) {
+        Ok(index) => novel.extend(index.iter().map(|e| plugins::generate_id(&e.id, &e.lang).to_string())),
+        Err(e) => {
+            // Without the catalog, an uninstalled novel plugin would look like a manga source.
+            let unknown = backup.manga.iter().map(|m| m.source.to_string()).any(|id| !novel.contains(&id) && !installed_manga.contains(&id));
+            if unknown {
+                return Err(e.context("couldn't load the novel source list to tell novels from manga; check your connection"));
+            }
+        }
+    }
+    Ok(crate::backup::SourceKinds { novel, installed_novel, installed_manga })
+}
+
+// ---- moving in from the old Kotlin app (Android) ----------------------------------------------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LegacyImportResult {
+    #[serde(flatten)]
+    summary: crate::backup::ImportSummary,
+    /// Extension repo URLs, for the UI's `mangaRepos` setting.
+    repos: Vec<String>,
+    /// New title id -> excluded scanlators, for the UI's `excludedScanlators` setting.
+    excluded_scanlators: std::collections::HashMap<String, Vec<String>>,
+    /// The old app's settings this app shares, as this app's keys.
+    settings: serde_json::Map<String, serde_json::Value>,
+    /// Manga sources the library uses that aren't installed (id, name): the UI installs them from the repos.
+    missing_manga_sources: Vec<(String, String)>,
+    /// Novel sources installed here for the library.
+    novel_sources_installed: usize,
+    /// The old app's download folder (content:// tree URI), for moving downloads.
+    storage_dir: Option<String>,
+}
+
+/// First launch after updating from the old Kotlin Kizuna: moves its library, history, settings
+/// and the rest into this app (see legacy.rs). `None` when there's nothing to move or it's done.
+#[tauri::command]
+pub async fn legacy_import(app: tauri::AppHandle, state: Shared<'_>) -> CmdResult<Option<LegacyImportResult>> {
+    use tauri::Manager;
+    let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let tmp = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("legacy-import");
+    blocking(&state, move |s| {
+        let Some(old) = crate::legacy::find_db(&data_dir) else { return Ok(None) };
+        if crate::legacy::done(&s.db)? {
+            return Ok(None);
+        }
+        let legacy = crate::legacy::read(&old, &tmp)?;
+        let _ = std::fs::remove_dir_all(&tmp);
+        let mut kinds = source_kinds(s, &legacy.backup)?;
+
+        // Install the novel sources the library uses, so its titles open right away.
+        let used: std::collections::HashSet<String> = legacy.backup.manga.iter().map(|m| m.source.to_string()).collect();
+        let mut novel_sources_installed = 0;
+        let wanted: Vec<&String> = used.iter().filter(|id| kinds.novel.contains(*id) && !kinds.installed_novel.contains(*id)).collect();
+        if !wanted.is_empty() {
+            if let Ok(index) = plugins::fetch_index(plugins::DEFAULT_INDEX_URL) {
+                for e in index.iter().filter(|e| wanted.contains(&&plugins::generate_id(&e.id, &e.lang).to_string())) {
+                    match s.plugins.install(e) {
+                        Ok(info) => {
+                            kinds.installed_novel.insert(info.id);
+                            novel_sources_installed += 1;
+                        }
+                        Err(err) => eprintln!("legacy import: installing {}: {err:#}", e.id),
+                    }
                 }
             }
         }
-        let kinds = crate::backup::SourceKinds { novel, installed_novel, installed_manga };
-        let (summary, repos) = crate::backup::import(&s.db, &backup, &kinds)?;
-        Ok(BackupImportResult { summary, repos })
+        let missing_manga_sources: Vec<(String, String)> = used
+            .iter()
+            .filter(|id| !kinds.novel.contains(*id) && !kinds.installed_manga.contains(*id) && id.as_str() != LOCAL_SOURCE_ID)
+            .map(|id| {
+                let name = id.parse::<i64>().ok().and_then(|n| legacy.backup.sources.get(&n).cloned()).unwrap_or_else(|| format!("Source {id}"));
+                (id.clone(), name)
+            })
+            .collect();
+
+        let (summary, repos) = crate::backup::import(&s.db, &legacy.backup, &kinds)?;
+        let excluded_scanlators = crate::legacy::apply_extras(&s.db, &legacy)?;
+        let settings = crate::legacy::read_prefs(&old);
+        let storage_dir = crate::legacy::storage_dir(&old);
+        crate::legacy::mark_done(&s.db)?;
+        Ok(Some(LegacyImportResult {
+            summary,
+            repos,
+            excluded_scanlators,
+            settings,
+            missing_manga_sources,
+            novel_sources_installed,
+            storage_dir,
+        }))
     })
     .await
 }

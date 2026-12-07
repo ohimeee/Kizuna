@@ -400,6 +400,11 @@ impl Db {
     }
 
     /// Edit: a blank title or notes clears it (back to the source's title / no notes).
+    /// "novel" or "manga".
+    pub fn novel_kind(&self, id: i64) -> Result<Option<String>> {
+        Ok(self.conn().query_row("SELECT kind FROM novels WHERE id = ?1", [id], |r| r.get(0)).optional()?)
+    }
+
     pub fn set_novel_custom(&self, id: i64, title: Option<&str>, notes: Option<&str>) -> Result<()> {
         let blank = |v: Option<&str>| v.map(str::trim).filter(|v| !v.is_empty()).map(str::to_string);
         self.conn().execute(

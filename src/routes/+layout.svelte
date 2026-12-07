@@ -17,6 +17,8 @@
   import { iosUpdate } from "$lib/iosUpdate.svelte";
   import Onboarding from "$lib/components/Onboarding.svelte";
   import BackupImportDialog from "$lib/components/BackupImportDialog.svelte";
+  import LegacyImportDialog from "$lib/components/LegacyImportDialog.svelte";
+  import { legacyImport } from "$lib/legacyImport.svelte";
   import { onboarding } from "$lib/onboarding.svelte";
   import { updater } from "$lib/updater.svelte";
   import { applyTheme } from "$lib/theme/apply";
@@ -46,7 +48,8 @@
     settings.load().then(async () => {
       api.logBreadcrumb("settings loaded");
       appLock.start();
-      onboarding.checkFirstRun();
+      // Updated from the old Kotlin Kizuna: move its library in first (it skips onboarding).
+      legacyImport.run().then((moved) => { if (!moved) onboarding.checkFirstRun(); });
       await tick();
       // Startup is quicker than a blink, so hold the splash long enough to be seen (asked
       // 2026-11-26: ~0.8 s). The app keeps loading underneath; nothing waits on this.
@@ -204,6 +207,7 @@
 {#if settings.loaded && onboarding.open}<Onboarding />{/if}
 {#if settings.loaded && appLock.locked}<AppLock />{/if}
 <BackupImportDialog />
+<LegacyImportDialog />
 <Toasts />
 <UpdateDialog />
 <IosUpdateDialog />

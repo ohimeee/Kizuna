@@ -5,6 +5,7 @@ pub mod browser;
 pub mod commands;
 pub mod db;
 pub mod downloads;
+pub mod legacy;
 pub mod library_csv;
 pub mod manga;
 pub mod migrate;
@@ -244,6 +245,7 @@ pub fn run() {
             commands::manga_sources_cached,
             commands::local_folder_get,
             commands::local_folder_pick,
+            commands::legacy_import,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

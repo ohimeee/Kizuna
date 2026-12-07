@@ -148,6 +148,8 @@ pub struct BChapter {
     pub source_order: i64,
     pub memo: Option<String>,
     pub scanlator: Option<String>,
+    /// Percent read (novels). Backups don't carry it; the old app's database does.
+    pub progress: Option<i64>,
 }
 
 #[derive(Debug, Default)]
@@ -455,7 +457,7 @@ pub fn import(db: &Db, backup: &Backup, kinds: &SourceKinds) -> Result<(ImportSu
                     c.read,
                     c.bookmark,
                     c.last_page_read.max(0),
-                    if c.read { 100 } else { 0 },
+                    c.progress.map(|p| p.clamp(0, 100)).unwrap_or(if c.read { 100 } else { 0 }),
                     c.memo,
                     c.scanlator,
                 ])?;
