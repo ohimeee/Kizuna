@@ -114,6 +114,11 @@ export const defaults = {
   mangaDim: 0,
   mangaGrayscale: false,
   mangaInvert: false,
+  /** Colour filter: a tinted layer over the pages (colour, 0-100 % strength, CSS blend mode). */
+  mangaColorFilter: false,
+  mangaFilterColor: "#ff9800",
+  mangaFilterAlpha: 30,
+  mangaFilterBlend: "normal" as "normal" | "multiply" | "screen" | "overlay" | "lighten" | "darken",
   mangaMaxWidth: 900,
   /** Android: the manga reader's orientation lock. */
   mangaOrientation: "free" as "free" | "portrait" | "landscape",

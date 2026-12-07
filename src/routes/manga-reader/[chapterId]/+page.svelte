@@ -691,6 +691,7 @@
 <svelte:window onkeydown={onKey} />
 
 <div class="reader">
+  {#if s.mangaColorFilter && s.mangaFilterAlpha > 0}<div class="tint" style:background={s.mangaFilterColor} style:opacity={s.mangaFilterAlpha / 100} style:mix-blend-mode={s.mangaFilterBlend}></div>{/if}
   {#if s.mangaDim > 0}<div class="dim" style:opacity={s.mangaDim / 100}></div>{/if}
   {#if zonesShown}
     <div class="zones" aria-hidden="true">
@@ -838,6 +839,26 @@
       </div>
       <label class="row-s"><span>Grayscale</span><input type="checkbox" checked={s.mangaGrayscale} onchange={(e) => settings.set("mangaGrayscale", (e.target as HTMLInputElement).checked)} /></label>
       <label class="row-s"><span>Invert colours</span><input type="checkbox" checked={s.mangaInvert} onchange={(e) => settings.set("mangaInvert", (e.target as HTMLInputElement).checked)} /></label>
+      <label class="row-s"><span>Colour filter</span><input type="checkbox" checked={s.mangaColorFilter} onchange={(e) => settings.set("mangaColorFilter", (e.target as HTMLInputElement).checked)} /></label>
+      {#if s.mangaColorFilter}
+        <div class="row-s"><span>Colour</span>
+          <span class="swatches">
+            {#each ["#ff9800", "#ffeb3b", "#f44336", "#4caf50", "#2196f3", "#000000"] as c}
+              <button class="swatch" class:on={s.mangaFilterColor === c} style:background={c} aria-label="Filter colour {c}" onclick={() => settings.set("mangaFilterColor", c)}></button>
+            {/each}
+            <input class="swatch custom" type="color" value={s.mangaFilterColor} oninput={(e) => settings.set("mangaFilterColor", (e.target as HTMLInputElement).value)} aria-label="Custom filter colour" />
+          </span>
+        </div>
+        <div class="row-s"><span>Strength</span>
+          <input class="slider dim-slider" type="range" min="5" max="100" step="5" value={s.mangaFilterAlpha} oninput={(e) => settings.set("mangaFilterAlpha", Number((e.target as HTMLInputElement).value))} aria-label="Filter strength" />
+          <span class="dim-val">{s.mangaFilterAlpha}%</span>
+        </div>
+        <div class="row-s"><span>Blend</span>
+          <select class="pick" value={s.mangaFilterBlend} onchange={(e) => settings.set("mangaFilterBlend", (e.target as HTMLSelectElement).value as typeof s.mangaFilterBlend)}>
+            {#each [["normal", "Default"], ["multiply", "Multiply"], ["screen", "Screen"], ["overlay", "Overlay"], ["lighten", "Lighten"], ["darken", "Darken"]] as [v, label]}<option value={v}>{label}</option>{/each}
+          </select>
+        </div>
+      {/if}
       <div class="row-s"><span>Tap zones</span>
         <select class="pick" value={tapLayout} onchange={(e) => setTapLayout((e.target as HTMLSelectElement).value as TapLayout)}>
           {#each TAP_LAYOUTS as [v, label]}<option value={v}>{label}</option>{/each}
@@ -903,6 +924,11 @@
   .stage.bg-white { background: #fff; }
   .stage :global(img.page) { filter: var(--page-filter, none); }
   .dim { position: absolute; inset: 0; z-index: 15; background: #000; pointer-events: none; }
+  .tint { position: absolute; inset: 0; z-index: 14; pointer-events: none; }
+  .swatches { display: flex; gap: 6px; align-items: center; }
+  .swatch { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--outline-variant); padding: 0; cursor: pointer; }
+  .swatch.on { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary); }
+  .swatch.custom { background: none; overflow: hidden; }
   .dim-slider { margin: 0 12px; }
   .dim-val { width: 40px; text-align: right; font-variant-numeric: tabular-nums; }
   .stage.paged { display: grid; place-items: center; overflow: hidden; }
