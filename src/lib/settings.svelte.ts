@@ -7,7 +7,7 @@ export type ReaderTheme = "follow" | "light" | "sepia" | "mint" | "gray" | "blac
 export type TextAlign = "left" | "center" | "justify" | "right";
 export type ReaderFont = "original" | "serif" | "sans" | "mono" | "lora" | "nunito";
 export type ThemeMode = "system" | "light" | "dark";
-export type MangaMode = "webtoon" | "paged-ltr" | "paged-rtl";
+export type MangaMode = "webtoon" | "paged-ltr" | "paged-rtl" | "paged-vertical";
 
 export type LibrarySort =
   | "title" | "lastRead" | "unread" | "dateAdded" | "totalChapters"

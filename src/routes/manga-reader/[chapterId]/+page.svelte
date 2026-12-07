@@ -1,6 +1,6 @@
 <script lang="ts">
   // Manga reader. Separate from the novel reader (as on Android). Modes: webtoon (continuous
-  // vertical scroll), paged left-to-right, paged right-to-left. Progress is the page index,
+  // vertical scroll), paged left-to-right, right-to-left or vertical. Progress is the page index,
   // stored in the same chapter fields the novel reader uses.
   import { saveProgress } from "$lib/progress";
   import { page } from "$app/state";
@@ -30,6 +30,8 @@
   const mode = $derived<MangaMode>((chapter && s.mangaModeBySeries[chapter.novelId]) || s.mangaReaderMode);
   const paged = $derived(mode !== "webtoon");
   const rtl = $derived(mode === "paged-rtl");
+  /** Paged vertical: one page at a time, swiped up / down (Mihon's vertical pager). */
+  const vertical = $derived(mode === "paged-vertical");
   function setMode(m: MangaMode) {
     if (!chapter) return;
     settings.set("mangaModeBySeries", { ...s.mangaModeBySeries, [chapter.novelId]: m });
@@ -54,6 +56,7 @@
   let wrapEl: HTMLElement | undefined = $state();
   let stripEl: HTMLElement | undefined = $state();
 
+  // `slideX` is the swipe offset along the paging axis (vertical in paged vertical mode).
   // Touch (phones/tablets): pinch and double-tap zoom, swipe to turn pages. `pan` and `slideX`
   // move the paged page (zoom panning / the swipe); `wz` is the webtoon strip's zoom.
   const isTouch = typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
@@ -411,7 +414,8 @@
       const now = performance.now();
       const atTop = scroller.scrollTop <= 1;
       const atBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2;
-      g = { kind: "pending", x0: t.clientX, y0: t.clientY, t0: now, lastX: t.clientX, lastT: now, vx: 0, pan0: { ...pan }, atTop, atBottom };
+      // lastX / vx track the paging axis: Y in paged vertical mode
+      g = { kind: "pending", x0: t.clientX, y0: t.clientY, t0: now, lastX: paged && vertical ? t.clientY : t.clientX, lastT: now, vx: 0, pan0: { ...pan }, atTop, atBottom };
     }
   }
 
@@ -439,8 +443,9 @@
     const dx = t.clientX - g.x0;
     const dy = t.clientY - g.y0;
     const now = performance.now();
-    g.vx = (t.clientX - g.lastX) / Math.max(1, now - g.lastT);
-    g.lastX = t.clientX;
+    const axisPos = paged && vertical ? t.clientY : t.clientX;
+    g.vx = (axisPos - g.lastX) / Math.max(1, now - g.lastT);
+    g.lastX = axisPos;
     g.lastT = now;
     if (g.kind === "pending") {
       if (!paged) {
@@ -458,7 +463,8 @@
         if (stripEl) stripEl.style.transition = "none";
       } else {
         if (Math.hypot(dx, dy) < 10) return;
-        g.kind = zoom > 1.01 ? "pan" : Math.abs(dx) > Math.abs(dy) ? "swipe" : "none";
+        const alongAxis = vertical ? Math.abs(dy) > Math.abs(dx) : Math.abs(dx) > Math.abs(dy);
+        g.kind = zoom > 1.01 ? "pan" : alongAxis ? "swipe" : "none";
         live = true;
       }
     }
@@ -475,16 +481,17 @@
       pullArmed = false;
       if (stripEl) stripEl.style.transform = "";
     } else if (g.kind === "swipe") {
-      // forward = towards the next page: a leftward drag in L→R, rightward in R→L
-      const delta = (dx < 0 ? 1 : -1) * (rtl ? -1 : 1);
+      // forward = towards the next page: a leftward drag in L→R, rightward in R→L, upward in vertical
+      const da = vertical ? dy : dx;
+      const delta = (da < 0 ? 1 : -1) * (rtl ? -1 : 1);
       if (canTurnPage(delta)) {
         pull = null;
         pullArmed = false;
-        slideX = dx;
+        slideX = da;
       } else {
         // past the first/last page: pull for the previous/next chapter from that side
-        setPull(delta as 1 | -1, dx < 0 ? "right" : "left", Math.abs(dx));
-        slideX = Math.sign(dx) * pull!.px;
+        setPull(delta as 1 | -1, vertical ? (da < 0 ? "bottom" : "top") : da < 0 ? "right" : "left", Math.abs(da));
+        slideX = Math.sign(da) * pull!.px;
       }
     } else if (g.kind === "pan") {
       pan = panOf(clampPan({ s: zoom, x: g.pan0.x + dx, y: g.pan0.y + dy }, pageSize(), viewSize()));
@@ -509,7 +516,8 @@
     else if (g.kind === "pending" && !cancelled && performance.now() - g.t0 < 350) onTap(g.x0, g.y0);
     else if (g.kind === "swipe") {
       const delta = (slideX < 0 ? 1 : -1) * (rtl ? -1 : 1);
-      if (!cancelled && swipeCommits(slideX, g.vx, viewSize().w) && canTurnPage(delta)) turnAnimated(delta, slideX < 0 ? -1 : 1);
+      const size = vertical ? viewSize().h : viewSize().w;
+      if (!cancelled && swipeCommits(slideX, g.vx, size) && canTurnPage(delta)) turnAnimated(delta, slideX < 0 ? -1 : 1);
       else slideX = 0;
     }
     g = null;
@@ -579,7 +587,7 @@
 
   /** A swipe let go past the threshold: slide the page out, turn, slide the new one in. */
   function turnAnimated(delta: number, sign: number) {
-    const w = viewSize().w;
+    const w = vertical ? viewSize().h : viewSize().w;
     slideX = sign * w;
     setTimeout(() => {
       const before = chapterId;
@@ -706,7 +714,7 @@
     {:else if paged}
       {@const p = pages[current]}
       {#if p}
-        <div class="page-wrap" class:live bind:this={wrapEl} style:transform="translate({pan.x + slideX}px, {pan.y}px) scale({zoom})">
+        <div class="page-wrap" class:live bind:this={wrapEl} style:transform={vertical ? `translate(${pan.x}px, ${pan.y + slideX}px) scale(${zoom})` : `translate(${pan.x + slideX}px, ${pan.y}px) scale(${zoom})`}>
           {#key `${current}-${failed[current] ?? 0}`}
             <img class="page" src={src(p, current)} alt="Page {current + 1}" draggable="false" onerror={() => retry(current)} />
           {/key}
@@ -786,7 +794,7 @@
     <aside class="sheet">
       <div class="label-large">Reading mode</div>
       <div class="seg">
-        {#each [["webtoon", "Webtoon"], ["paged-ltr", "Paged (L→R)"], ["paged-rtl", "Paged (R→L)"]] as [m, label]}
+        {#each [["webtoon", "Webtoon"], ["paged-ltr", "Paged (L→R)"], ["paged-rtl", "Paged (R→L)"], ["paged-vertical", "Paged (↓)"]] as [m, label]}
           <button class:on={mode === m} onclick={() => setMode(m as MangaMode)}>{label}</button>
         {/each}
       </div>
