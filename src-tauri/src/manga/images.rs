@@ -79,8 +79,7 @@ fn serve(
     }
     // A downloaded page: `?l=<chapter id>/<file>`, only ever a page of a downloaded chapter.
     if let Some((_, l)) = parsed.query_pairs().find(|(k, _)| k == "l") {
-        let path = downloads.page_file(db, &l).ok_or_else(|| anyhow!("bad local page {l}"))?;
-        let bytes = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
+        let bytes = downloads.page_bytes(db, &l).ok_or_else(|| anyhow!("bad local page {l}"))?;
         let mime = sniff(&bytes);
         return Ok((bytes, mime));
     }

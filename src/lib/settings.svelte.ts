@@ -91,6 +91,8 @@ export const defaults = {
    *  pages of a manga chapter at once. 1..5. */
   downloadParallelSources: 1,
   downloadParallelPages: 1,
+  /** Save each downloaded manga chapter as one .cbz file instead of a folder of images. */
+  downloadAsCbz: false,
 
   /** Automatic backups (More -> Data): every N hours (0 = off), keeping the newest few. */
   autoBackupHours: 168,

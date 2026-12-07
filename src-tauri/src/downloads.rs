@@ -4,6 +4,7 @@
 //!
 //!   <app data>/downloads/<title>/<chapter name>.txt       novels
 //!   <app data>/downloads/<title>/<chapter name>/000.webp   manga (one image per page)
+//!   <app data>/downloads/<title>/<chapter name>.cbz        manga with "Save as CBZ" on
 //!
 //! Each chapter's path, relative to the downloads folder, is stored in the database
 //! (`chapters.download_path`), so a title the source renames later, or two novels with the same
@@ -163,30 +164,47 @@ impl Downloads {
         if p.is_file() { std::fs::read_to_string(p).ok() } else { None }
     }
 
-    /// A downloaded manga chapter's page files, in reading order.
+    /// A downloaded manga chapter's page files (or CBZ entries), in reading order.
     pub fn pages(&self, db: &Db, chapter_id: i64) -> Option<Vec<String>> {
-        let dir = self.saved(db, chapter_id).filter(|p| p.is_dir())?;
-        let mut names: Vec<String> = std::fs::read_dir(dir)
-            .ok()?
-            .flatten()
-            .filter(|e| e.path().is_file())
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .collect();
+        let saved = self.saved(db, chapter_id)?;
+        let mut names: Vec<String> = if is_cbz(&saved) {
+            cbz_pages(&saved).ok()?
+        } else if saved.is_dir() {
+            std::fs::read_dir(saved)
+                .ok()?
+                .flatten()
+                .filter(|e| e.path().is_file())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        } else {
+            return None;
+        };
         names.sort();
         (!names.is_empty()).then_some(names)
     }
 
-    /// A page file from a `<chapter id>/<file>` reference (the kimg route's `l=`), or None if
-    /// it isn't a page of a downloaded chapter.
-    pub fn page_file(&self, db: &Db, reference: &str) -> Option<PathBuf> {
+    /// A page's bytes from a `<chapter id>/<file>` reference (the kimg route's `l=`), or None if
+    /// it isn't a page of a downloaded chapter (a file in its folder, or an image in its CBZ).
+    pub fn page_bytes(&self, db: &Db, reference: &str) -> Option<Vec<u8>> {
         let (chapter, file) = reference.split_once('/')?;
         let chapter: i64 = chapter.parse().ok()?;
+        let saved = self.saved(db, chapter)?;
+        if is_cbz(&saved) {
+            // Only an image entry the archive lists; the name is never used as a path.
+            if !cbz_pages(&saved).ok()?.iter().any(|n| n == file) {
+                return None;
+            }
+            let mut zip = zip::ZipArchive::new(std::fs::File::open(&saved).ok()?).ok()?;
+            let mut entry = zip.by_name(file).ok()?;
+            let mut bytes = Vec::with_capacity(entry.size() as usize);
+            std::io::Read::read_to_end(&mut entry, &mut bytes).ok()?;
+            return Some(bytes);
+        }
         let safe_file = !file.is_empty() && !file.starts_with('.') && file.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.');
-        if !safe_file {
+        if !safe_file || !saved.is_dir() {
             return None;
         }
-        let dir = self.saved(db, chapter).filter(|p| p.is_dir())?;
-        Some(dir.join(file))
+        std::fs::read(saved.join(file)).ok()
     }
 
     /// Chapter ids of a novel that have a saved copy.
@@ -277,7 +295,7 @@ impl Downloads {
                     continue;
                 }
                 let names = [safe_name(&c.name, &format!("Chapter {}", c.id)), format!("{} ({})", safe_name(&c.name, &format!("Chapter {}", c.id)), c.id)];
-                let hit = names.iter().flat_map(|n| [format!("{folder}/{n}"), format!("{folder}/{n}.txt")]).find(|rel| {
+                let hit = names.iter().flat_map(|n| [format!("{folder}/{n}"), format!("{folder}/{n}.txt"), format!("{folder}/{n}.cbz")]).find(|rel| {
                     let p = root.join(rel);
                     let full = if p.is_dir() { std::fs::read_dir(&p).map(|mut it| it.next().is_some()).unwrap_or(false) } else { p.is_file() };
                     full && db.download_path_owner(rel).ok().flatten().is_none()
@@ -512,6 +530,67 @@ fn remove_any(p: &Path) -> Result<()> {
     Ok(())
 }
 
+fn is_cbz(p: &Path) -> bool {
+    p.is_file() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("cbz"))
+}
+
+const IMAGE_EXTS: [&str; 7] = ["jpg", "jpeg", "png", "webp", "gif", "avif", "jxl"];
+
+/// The image entries of a CBZ (top level or in folders, not hidden or macOS metadata), sorted.
+fn cbz_pages(path: &Path) -> Result<Vec<String>> {
+    let zip = zip::ZipArchive::new(std::fs::File::open(path)?)?;
+    let mut names: Vec<String> = zip
+        .file_names()
+        .filter_map(|n| n.ok().map(|n| n.into_owned()))
+        .filter(|n| {
+            let base = n.rsplit('/').next().unwrap_or(n);
+            let ext = base.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+            !base.starts_with('.') && !n.starts_with("__MACOSX/") && IMAGE_EXTS.contains(&ext.as_str())
+        })
+        .collect();
+    names.sort();
+    Ok(names)
+}
+
+fn xml_escape(s: &str) -> String {
+    s.chars()
+        .filter(|c| !c.is_control() || matches!(c, '\t' | '\n'))
+        .map(|c| match c {
+            '&' => "&amp;".to_string(),
+            '<' => "&lt;".to_string(),
+            '>' => "&gt;".to_string(),
+            '"' => "&quot;".to_string(),
+            c => c.to_string(),
+        })
+        .collect()
+}
+
+/// Packs a finished page folder into a CBZ (pages stored as they are, images don't compress),
+/// with a ComicInfo.xml so other comic readers show the series and chapter.
+fn write_cbz(pages_dir: &Path, out: &Path, novel: &Novel, chapter: &Chapter) -> Result<()> {
+    use std::io::Write;
+    use zip::write::SimpleFileOptions;
+    let mut files: Vec<PathBuf> = std::fs::read_dir(pages_dir)?.flatten().map(|e| e.path()).filter(|p| p.is_file()).collect();
+    files.sort();
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(out)?);
+    let stored = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for f in &files {
+        zip.start_file(f.file_name().unwrap().to_string_lossy(), stored)?;
+        zip.write_all(&std::fs::read(f)?)?;
+    }
+    let number = if chapter.chapter_number >= 0.0 { format!("<Number>{}</Number>", chapter.chapter_number) } else { String::new() };
+    let info = format!(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<ComicInfo xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">\n  <Title>{}</Title>\n  <Series>{}</Series>\n  {number}\n  <PageCount>{}</PageCount>\n</ComicInfo>\n",
+        xml_escape(&chapter.name),
+        xml_escape(&novel.title),
+        files.len()
+    );
+    zip.start_file("ComicInfo.xml", SimpleFileOptions::default())?;
+    zip.write_all(info.as_bytes())?;
+    zip.finish()?.sync_all()?;
+    Ok(())
+}
+
 fn part_path(p: &Path) -> PathBuf {
     let mut s = p.as_os_str().to_os_string();
     s.push(".part");
@@ -561,7 +640,8 @@ fn save_manga_chapter(state: &AppState, novel: &Novel, chapter: &Chapter, progre
         }
     };
     anyhow::ensure!(!pages.is_empty(), "the source returned no pages");
-    let rel = state.downloads.target(&state.db, novel, chapter, None)?;
+    let as_cbz = state.db.settings().ok().and_then(|s| s.get("downloadAsCbz").and_then(|v| v.as_bool())) == Some(true);
+    let rel = state.downloads.target(&state.db, novel, chapter, as_cbz.then_some("cbz"))?;
     let out = state.downloads.dir().join(&rel);
     let tmp = part_path(&out);
     let _ = std::fs::remove_dir_all(&tmp);
@@ -622,8 +702,19 @@ fn save_manga_chapter(state: &AppState, novel: &Novel, chapter: &Chapter, progre
     if let Some(e) = failed.into_inner().unwrap() {
         return Err(e);
     }
-    let _ = std::fs::remove_dir_all(&out);
-    std::fs::rename(&tmp, &out)?;
+    let _ = remove_any(&out);
+    if as_cbz {
+        let zip_tmp = part_path(&out.with_extension("cbz-tmp"));
+        let packed = write_cbz(&tmp, &zip_tmp, novel, chapter);
+        let _ = std::fs::remove_dir_all(&tmp);
+        if let Err(e) = packed {
+            let _ = std::fs::remove_file(&zip_tmp);
+            return Err(e.context("saving the CBZ"));
+        }
+        std::fs::rename(&zip_tmp, &out)?;
+    } else {
+        std::fs::rename(&tmp, &out)?;
+    }
     state.db.set_download_path(chapter.id, Some(&rel))?;
     Ok(())
 }
@@ -692,6 +783,41 @@ mod tests {
     }
 
     #[test]
+    fn cbz_downloads_serve_their_pages() {
+        let root = std::env::temp_dir().join(format!("kizuna-dl-cbz-{}-{}", std::process::id(), crate::db::now_ms()));
+        let d = Downloads::new(root.join("downloads")).unwrap();
+        let db = Db::open(&root.join("t.db")).unwrap();
+        let a = db.upsert_listed("1", "/a", "Tom & Jerry <3", None, "manga").unwrap();
+        let ch = crate::plugins::ChapterItem { name: "Chapter 1".into(), url: "x".into(), chapter_number: 1.0, date_upload: 0, locked: false, memo: None, scanlator: None };
+        db.sync_chapters(a, &[ch]).unwrap();
+        let (novel, chapter) = (db.novel(a).unwrap(), db.chapters(a).unwrap().remove(0));
+        let pages = root.join("pages");
+        std::fs::create_dir_all(&pages).unwrap();
+        std::fs::write(pages.join("001.png"), b"two").unwrap();
+        std::fs::write(pages.join("000.webp"), b"one").unwrap();
+        let rel = d.target(&db, &novel, &chapter, Some("cbz")).unwrap();
+        assert_eq!(rel, "Tom & Jerry _3/Chapter 1.cbz");
+        std::fs::create_dir_all(d.dir().join("Tom & Jerry _3")).unwrap();
+        write_cbz(&pages, &d.dir().join(&rel), &novel, &chapter).unwrap();
+        db.set_download_path(chapter.id, Some(&rel)).unwrap();
+
+        assert_eq!(d.pages(&db, chapter.id).unwrap(), ["000.webp", "001.png"], "ComicInfo.xml isn't a page");
+        assert_eq!(d.page_bytes(&db, &format!("{}/001.png", chapter.id)).unwrap(), b"two");
+        assert!(d.page_bytes(&db, &format!("{}/ComicInfo.xml", chapter.id)).is_none());
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(d.dir().join(&rel)).unwrap()).unwrap();
+        let mut info = String::new();
+        std::io::Read::read_to_string(&mut zip.by_name("ComicInfo.xml").unwrap(), &mut info).unwrap();
+        assert!(info.contains("<Series>Tom &amp; Jerry &lt;3</Series>") && info.contains("<Number>1</Number>"), "{info}");
+        // Reindex finds a CBZ the database forgot.
+        db.set_download_path(chapter.id, None).unwrap();
+        assert_eq!(d.reindex(&db).unwrap(), (0, 1));
+        d.delete(&db, &[chapter.id]).unwrap();
+        assert!(!d.dir().join(&rel).exists());
+        drop(db);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn progress_events_use_camel_case_fields() {
         let json = serde_json::to_value(Progress::Progress { chapter_id: 7, done: 2, total: 9 }).unwrap();
         assert_eq!(json, serde_json::json!({ "state": "progress", "chapterId": 7, "done": 2, "total": 9 }));
@@ -746,9 +872,9 @@ mod tests {
 
         // The kimg route only serves files of downloaded chapters.
         assert_eq!(d.pages(&db, ca[0].id).unwrap(), ["000.webp"]);
-        assert!(d.page_file(&db, &format!("{}/000.webp", ca[0].id)).is_some());
+        assert!(d.page_bytes(&db, &format!("{}/000.webp", ca[0].id)).is_some());
         for bad in [format!("{}/../x", ca[0].id), format!("{}/.hidden", ca[0].id), format!("{}/000.webp", ca[1].id), "x/000.webp".into()] {
-            assert!(d.page_file(&db, &bad).is_none(), "{bad}");
+            assert!(d.page_bytes(&db, &bad).is_none(), "{bad}");
         }
         assert_eq!(d.downloaded(&db, a), [ca[0].id]);
 

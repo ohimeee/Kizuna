@@ -528,6 +528,12 @@
           </select>
         </label>
         <h3 class="group label-medium">Network and storage</h3>
+        <label class="row link toggle">
+          <Icon name="folder_zip" />
+          <span class="two-line"><span>Save as CBZ archive</span><span class="body-small muted">New manga downloads become one .cbz file per chapter, readable by other comic apps</span></span>
+          <input type="checkbox" checked={settings.values.downloadAsCbz} onchange={(e) => settings.set("downloadAsCbz", (e.target as HTMLInputElement).checked)} />
+          <span class="switch"></span>
+        </label>
         <label class="row link">
           <Icon name="call_split" />
           <span class="two-line"><span>Parallel source downloads</span><span class="body-small muted">Chapters from different sources at once; one at a time per source</span></span>
