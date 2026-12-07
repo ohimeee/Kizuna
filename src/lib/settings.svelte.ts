@@ -2,6 +2,7 @@
 // app's preferences (NovelReaderPreferences.kt) so the reader feels the same out of the box.
 import { api } from "./api";
 import type { TapInvert, TapLayout } from "./reader/tapZones";
+import { DEFAULT_CHAPTER_PREFS, type ChapterPrefs } from "./chapterPrefs";
 
 export type ReaderTheme = "follow" | "light" | "sepia" | "mint" | "gray" | "black";
 export type TextAlign = "left" | "center" | "justify" | "right";
@@ -33,6 +34,9 @@ export const defaults = {
   libraryCategorySorts: {} as Record<string, { sort: LibrarySort; desc: boolean }>,
   /** Category for titles added to the library: -2 = always ask, -1 = none (Default), else an id. */
   defaultCategory: -2,
+  /** Chapter list options per title (details page sheet) and the "Set as default" choice. */
+  chapterPrefsBySeries: {} as Record<string, ChapterPrefs>,
+  chapterPrefsDefault: { ...DEFAULT_CHAPTER_PREFS } as ChapterPrefs,
   libraryUnreadOnly: false,
   /** Library filters (Mihon's started / bookmarked / completed), each "only these" when on. */
   libraryStartedOnly: false,

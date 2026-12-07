@@ -21,6 +21,7 @@
   import { isIOS, isMobile } from "$lib/platform";
   import { webUrl } from "$lib/webUrl";
   import { scanlatorsOf, withoutExcluded } from "$lib/scanlators";
+  import { anyFilter, applyChapterPrefs, chapterLabel, DEFAULT_CHAPTER_PREFS, nextTri, type ChapterPrefs } from "$lib/chapterPrefs";
   import { libraryDuplicates } from "$lib/librarySort";
 
   const id = $derived(Number(page.params.id));
@@ -36,8 +37,6 @@
   let descExpanded = $state(false);
   let coverFailed = $state(false);
 
-  let sortDesc = $state(false);
-  let filter = $state<"all" | "unread" | "bookmarked">("all");
   let selected = $state<Set<number>>(new Set());
   let lastClicked: number | null = null;
 
@@ -191,11 +190,27 @@
 
   const shown = $derived.by(() => {
     if (!view) return [] as Chapter[];
-    let list = visible;
-    if (filter === "unread") list = list.filter((c) => !c.read);
-    if (filter === "bookmarked") list = list.filter((c) => c.bookmark);
-    return sortDesc ? [...list].reverse() : list;
+    return applyChapterPrefs(visible, prefs, downloaded);
   });
+
+  // ---- chapter list options (sheet): per title, else the saved default ----
+  let optsOpen = $state(false);
+  const prefs = $derived<ChapterPrefs>(
+    (view && settings.values.chapterPrefsBySeries[String(view.novel.id)]) || { ...DEFAULT_CHAPTER_PREFS, ...settings.values.chapterPrefsDefault },
+  );
+  function setPrefs(patch: Partial<ChapterPrefs>) {
+    if (!view) return;
+    settings.set("chapterPrefsBySeries", { ...settings.values.chapterPrefsBySeries, [String(view.novel.id)]: { ...prefs, ...patch } });
+  }
+  function prefsAsDefault() {
+    // The default for every title: drop the per-title copies so they all follow it.
+    settings.set("chapterPrefsDefault", { ...prefs });
+    settings.set("chapterPrefsBySeries", {});
+    optsOpen = false;
+    toast("Chapter options set as default");
+  }
+  const SORTS: [ChapterPrefs["sort"], string][] = [["source", "By source"], ["number", "By chapter number"], ["upload", "By upload date"]];
+  const FILTERS: ["unread" | "downloaded" | "bookmarked", string][] = [["unread", "Unread"], ["downloaded", "Downloaded"], ["bookmarked", "Bookmarked"]];
 
   /** Next chapter to read: the first unread in reading order (resumes a half-read one). */
   const nextChapter = $derived(visible.find((c) => !c.read) ?? null);
@@ -381,16 +396,16 @@
         <div class="ch-head">
           <span class="title-medium count">{view.chapters.length} chapters</span>
           <span class="spacer"></span>
-          <button class="chip" class:selected={filter !== "all"} onclick={() => (filter = filter === "all" ? "unread" : filter === "unread" ? "bookmarked" : "all")}>
-            <Icon name="filter_list" size={18} />{filter === "all" ? "All" : filter === "unread" ? "Unread" : "Bookmarked"}
+          <button class="chip" class:selected={anyFilter(prefs)} title="Filter, sort and display" onclick={() => (optsOpen = true)}>
+            <Icon name="filter_list" size={18} />{anyFilter(prefs) ? "Filtered" : "Options"}
           </button>
           {#if groups.length > 1}
             <button class="chip" class:selected={excluded.length > 0} title={excluded.length ? `Showing ${groups.length - excluded.length} of ${groups.length} groups` : "Filter by group"} onclick={() => (groupDialog = true)}>
               <Icon name="group" size={18} />Groups
             </button>
           {/if}
-          <button class="icon-btn" title={sortDesc ? "Newest first" : "Oldest first"} onclick={() => (sortDesc = !sortDesc)}>
-            <Icon name={sortDesc ? "arrow_downward" : "arrow_upward"} />
+          <button class="icon-btn" title={prefs.desc ? "Newest first" : "Oldest first"} onclick={() => setPrefs({ desc: !prefs.desc })}>
+            <Icon name={prefs.desc ? "arrow_downward" : "arrow_upward"} />
           </button>
         </div>
         {#if nextChapter}
@@ -413,7 +428,7 @@
                     <div class="body-medium name">
                       {#if c.bookmark}<Icon name="bookmark" fill size={16} class="bm" />{/if}
                       {#if c.locked}<Icon name="lock" size={16} />{/if}
-                      {c.name}
+                      {chapterLabel(c, prefs.display)}
                     </div>
                     <div class="body-small muted">
                       {relativeDay(c.dateUpload)}{#if c.scanlator}{c.dateUpload ? " • " : ""}{c.scanlator}{/if}
@@ -469,6 +484,37 @@
     <button class="btn text" onclick={() => { const id = duplicate?.id; dupOpen = false; if (id) goto(`/novel/${id}`); }}>Open it</button>
     <button class="btn text" onclick={() => (dupOpen = false)}>Cancel</button>
     <button class="btn" onclick={() => { dupOpen = false; chooseCategories(); }}>Add anyway</button>
+  {/snippet}
+</Dialog>
+
+<Dialog bind:open={optsOpen} title="Chapters">
+  <div class="opt-label label-large">Filter</div>
+  <div class="opt-chips">
+    {#each FILTERS as [k, label] (k)}
+      {@const t = prefs[k]}
+      <button class="chip" class:selected={t !== "off"} onclick={() => setPrefs({ [k]: nextTri(t) })}>
+        {#if t === "only"}<Icon name="check" size={16} />{:else if t === "exclude"}<Icon name="close" size={16} />{/if}{label}
+      </button>
+    {/each}
+  </div>
+  <div class="opt-label label-large">Sort</div>
+  <div class="opt-chips">
+    {#each SORTS as [k, label] (k)}
+      <button class="chip" class:selected={prefs.sort === k} onclick={() => setPrefs(prefs.sort === k ? { desc: !prefs.desc } : { sort: k })}>
+        {#if prefs.sort === k}<Icon name={prefs.desc ? "arrow_downward" : "arrow_upward"} size={16} />{/if}{label}
+      </button>
+    {/each}
+  </div>
+  <div class="opt-label label-large">Display</div>
+  <div class="opt-chips">
+    <button class="chip" class:selected={prefs.display === "name"} onclick={() => setPrefs({ display: "name" })}>Source title</button>
+    <button class="chip" class:selected={prefs.display === "number"} onclick={() => setPrefs({ display: "number" })}>Chapter number</button>
+  </div>
+  <p class="body-small muted opt-hint">Tap a filter again to exclude, a third time to turn it off.</p>
+  {#snippet actions()}
+    <button class="btn text" onclick={prefsAsDefault}>Set as default</button>
+    <span style="flex: 1"></span>
+    <button class="btn" onclick={() => (optsOpen = false)}>Done</button>
   {/snippet}
 </Dialog>
 
@@ -647,6 +693,9 @@
   .hint span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
   .hint kbd + kbd { margin-left: -2px; }
   .hint em { font-style: normal; color: var(--on-surface-variant); opacity: 0.85; }
+  .opt-label { margin: 8px 0 6px; }
+  .opt-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .opt-hint { margin: 12px 0 0; }
   .cat { display: flex; align-items: center; gap: 12px; padding: 8px 0; color: var(--on-surface); }
   :global(.spin) { animation: spin 0.9s linear infinite; }
   .menu-wrap { position: relative; }
