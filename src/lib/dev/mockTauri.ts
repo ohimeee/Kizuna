@@ -159,6 +159,8 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
   manga_sources_cached: () => ({}),
   // kimg:// URLs don't load in a plain browser; preview scripts swap them for placeholders
   manga_pages: () => Array.from({ length: 8 }, (_, i) => ({ index: i, image: null, pageUrl: `/p/${i}`, local: null })),
+  manga_page_save: () => "Pictures/Kizuna",
+  manga_page_share: () => null,
   chapters_set_bookmark: () => null,
   chapter_save_progress: () => null,
   now_ms: () => Date.now(),

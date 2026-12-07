@@ -42,6 +42,18 @@ pub fn handle(
     }
 }
 
+/// The bytes and content type behind a `kimg` URL (the reader's long-press save / share).
+pub fn fetch(
+    host: &ExtHost,
+    plugins: &crate::plugins::PluginStore,
+    cache_dir: &Path,
+    downloads: &crate::downloads::Downloads,
+    db: &crate::db::Db,
+    uri: &str,
+) -> Result<(Vec<u8>, &'static str)> {
+    serve(host, plugins, cache_dir, downloads, db, uri)
+}
+
 fn serve(
     host: &ExtHost,
     plugins: &crate::plugins::PluginStore,

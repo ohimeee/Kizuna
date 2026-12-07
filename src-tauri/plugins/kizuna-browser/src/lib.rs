@@ -84,6 +84,13 @@ struct SaveFileResult {
 }
 
 #[derive(Serialize)]
+struct ShareFileArgs<'a> {
+    path: &'a str,
+    mime: &'a str,
+    title: Option<&'a str>,
+}
+
+#[derive(Serialize)]
 struct ShareArgs<'a> {
     url: &'a str,
     title: Option<&'a str>,
@@ -186,6 +193,16 @@ impl<R: Runtime> Browser<R> {
     /// main thread.
     pub fn save_file(&self, path: &str, name: &str, mime: &str) -> Result<bool, String> {
         self.call::<SaveFileResult>("saveFile", SaveFileArgs { path, name, mime }).map(|r| r.saved)
+    }
+
+    /// Android: the share sheet for the file at `path` (in the app's cache).
+    pub fn share_file(&self, path: &str, mime: &str, title: Option<&str>) -> Result<(), String> {
+        self.call::<serde_json::Value>("shareFile", ShareFileArgs { path, mime, title }).map(|_| ())
+    }
+
+    /// Android 10+: saves the picture at `path` to Pictures/Kizuna. Ok(false) on older Android.
+    pub fn save_picture(&self, path: &str, name: &str, mime: &str) -> Result<bool, String> {
+        self.call::<SaveFileResult>("savePicture", SaveFileArgs { path, name, mime }).map(|r| r.saved)
     }
 
     /// Android: hands the APK at `path` (in the cache's `updates/`) to the system installer.

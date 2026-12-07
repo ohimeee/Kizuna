@@ -48,6 +48,7 @@ import org.json.JSONTokener
 @InvokeArg class PathArgs { lateinit var path: String }
 @InvokeArg class OnArgs { var on: Boolean = false }
 @InvokeArg class OrientationArgs { var mode: String = "free" }
+@InvokeArg class ShareFileArgs { lateinit var path: String; var mime: String = "image/*"; var title: String? = null }
 @InvokeArg class SaveFileArgs { lateinit var path: String; lateinit var name: String; var mime: String = "application/octet-stream" }
 
 /**
@@ -302,6 +303,55 @@ class BrowserPlugin(private val activity: Activity) : Plugin(activity) {
       activity.startActivity(Intent.createChooser(send, args.title))
       invoke.resolve()
     }
+  }
+
+  /** Shares a file in the app's cache (a manga page) through the app's FileProvider. */
+  @Command fun shareFile(invoke: Invoke) {
+    val args = invoke.parseArgs(ShareFileArgs::class.java)
+    activity.runOnUiThread {
+      try {
+        val uri = androidx.core.content.FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", java.io.File(args.path))
+        val send = Intent(Intent.ACTION_SEND).apply {
+          type = args.mime
+          putExtra(Intent.EXTRA_STREAM, uri)
+          args.title?.let { putExtra(Intent.EXTRA_TEXT, it) }
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        activity.startActivity(Intent.createChooser(send, args.title))
+        invoke.resolve()
+      } catch (e: Exception) {
+        invoke.reject("Couldn't share: ${e.message}")
+      }
+    }
+  }
+
+  /**
+   * Saves a picture to the phone's gallery, in Pictures/Kizuna (MediaStore: no storage
+   * permission needed, Android 10+). Resolves `{ saved: false }` on older Android, where the
+   * caller falls back to the "Save to…" picker.
+   */
+  @Command fun savePicture(invoke: Invoke) {
+    val args = invoke.parseArgs(SaveFileArgs::class.java)
+    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) {
+      invoke.resolve(JSObject().put("saved", false))
+      return
+    }
+    Thread {
+      try {
+        val values = android.content.ContentValues().apply {
+          put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, args.name)
+          put(android.provider.MediaStore.Images.Media.MIME_TYPE, args.mime)
+          put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Kizuna")
+        }
+        val resolver = activity.contentResolver
+        val uri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+          ?: throw IllegalStateException("the gallery refused the file")
+        resolver.openOutputStream(uri)!!.use { out -> java.io.File(args.path).inputStream().use { it.copyTo(out) } }
+        invoke.resolve(JSObject().put("saved", true))
+      } catch (e: Exception) {
+        invoke.reject("Couldn't save the picture: ${e.message}")
+      }
+    }.start()
   }
 
   /**

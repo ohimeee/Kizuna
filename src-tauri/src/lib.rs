@@ -198,6 +198,8 @@ pub fn run() {
             commands::status_bar_set_hidden,
             commands::keep_screen_on,
             commands::secure_screen,
+            commands::manga_page_save,
+            commands::manga_page_share,
             commands::volume_keys,
             commands::screen_orientation,
             commands::battery_optimized,

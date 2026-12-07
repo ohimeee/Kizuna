@@ -889,6 +889,90 @@ pub async fn volume_keys(app: tauri::AppHandle, on: bool) {
     let _ = (app, on);
 }
 
+/// A file name from a reader-made stem ("Title - Chapter 3 - p12"): path separators and other
+/// characters file systems refuse become spaces, and it's kept to a sane length.
+fn file_stem(stem: &str) -> String {
+    let clean: String = stem
+        .chars()
+        .map(|c| if c.is_control() || r#"\/:*?"<>|"#.contains(c) { ' ' } else { c })
+        .collect();
+    let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+    let clean: String = clean.chars().take(120).collect();
+    if clean.is_empty() { "page".into() } else { clean }
+}
+
+/// The image behind a reader page's `kimg` URL, written to the cache as `<stem>.<ext>`.
+fn page_to_cache(s: &AppState, uri: &str, stem: &str) -> anyhow::Result<(std::path::PathBuf, &'static str, String)> {
+    let (bytes, mime) = crate::manga::images::fetch(&s.manga, &s.plugins, &s.image_cache, &s.downloads, &s.db, uri)?;
+    let name = format!("{}.{}", file_stem(stem), crate::manga::images::extension(&bytes));
+    let dir = s.image_cache.join("shared");
+    std::fs::create_dir_all(&dir)?;
+    // Only the latest shared page is kept.
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for e in entries.flatten() {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+    let path = dir.join(&name);
+    std::fs::write(&path, &bytes)?;
+    Ok((path, mime, name))
+}
+
+/// Manga reader long-press → Save: Android puts the page in Pictures/Kizuna (older Android: the
+/// "Save to…" picker); desktop writes it to Pictures\Kizuna. Returns where it went, or "" if the
+/// user backed out of the picker.
+#[tauri::command]
+pub async fn manga_page_save(app: tauri::AppHandle, state: Shared<'_>, uri: String, stem: String) -> CmdResult<String> {
+    let (path, mime, name) = blocking(&state, move |s| page_to_cache(s, &uri, &stem)).await?;
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        let p = path.to_string_lossy().into_owned();
+        let (mime, name2) = (mime.to_string(), name.clone());
+        let handle = app.clone();
+        return tauri::async_runtime::spawn_blocking(move || -> CmdResult<String> {
+            let b = handle
+                .try_state::<tauri_plugin_kizuna_browser::Browser<tauri::Wry>>()
+                .ok_or_else(|| "saving isn't available".to_string())?;
+            if b.save_picture(&p, &name2, &mime)? {
+                return Ok("Pictures/Kizuna".into());
+            }
+            Ok(if b.save_file(&p, &name2, &mime)? { name2 } else { String::new() })
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        use tauri::Manager;
+        let _ = mime;
+        let dir = app.path().picture_dir().map_err(|e| e.to_string())?.join("Kizuna");
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let out = dir.join(&name);
+        std::fs::copy(&path, &out).map_err(|e| format!("Couldn't save the page: {e}"))?;
+        Ok(out.to_string_lossy().into_owned())
+    }
+}
+
+/// Manga reader long-press → Share: the page image through the share sheet. Phones only.
+#[tauri::command]
+pub async fn manga_page_share(app: tauri::AppHandle, state: Shared<'_>, uri: String, stem: String) -> CmdResult<()> {
+    let (path, mime, _) = blocking(&state, move |s| page_to_cache(s, &uri, &stem)).await?;
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        let b = app
+            .try_state::<tauri_plugin_kizuna_browser::Browser<tauri::Wry>>()
+            .ok_or_else(|| "sharing isn't available".to_string())?;
+        b.share_file(&path.to_string_lossy(), mime, None)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, path, mime);
+        Err("Sharing pages works on phones".into())
+    }
+}
+
 /// Phones: the system share sheet for a link. Errors on desktop.
 #[tauri::command]
 pub async fn share_link(app: tauri::AppHandle, url: String, title: Option<String>) -> CmdResult<()> {
@@ -1551,5 +1635,15 @@ mod update_rules_tests {
         assert!(!excluded.skips(&item(None, 0, 5)));
         let parsed = UpdateRules::from_settings(&serde_json::json!({ "updateExcludeCategories": [3, 4] }).as_object().unwrap().clone());
         assert_eq!(parsed.exclude_categories, vec![3, 4]);
+    }
+}
+
+#[cfg(test)]
+mod file_stem_tests {
+    #[test]
+    fn cleans_names() {
+        assert_eq!(super::file_stem("Solo: Leveling / Ch 3 - p1"), "Solo Leveling Ch 3 - p1");
+        assert_eq!(super::file_stem("  \t "), "page");
+        assert_eq!(super::file_stem(&"a".repeat(300)).len(), 120);
     }
 }

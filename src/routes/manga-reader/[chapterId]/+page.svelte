@@ -20,6 +20,8 @@
   import { deleteWhenLeft, keepScreenOn, setOrientation, volumeKeys } from "$lib/reader/device";
   import { TAP_LAYOUTS, tapRects, tapRegion, type TapInvert, type TapLayout, type TapRegion } from "$lib/reader/tapZones";
   import * as haptics from "$lib/haptics";
+  import { toast } from "$lib/components/Toasts.svelte";
+  import { invoke } from "@tauri-apps/api/core";
   import { webUrl } from "$lib/webUrl";
   import { readingOrder } from "$lib/scanlators";
   import { clamp, clampPan, DOUBLE_TAP_SCALE, MAX_SCALE, MIN_SCALE, scrollAfterZoom, swipeCommits, zoomAt } from "$lib/reader/zoom";
@@ -420,8 +422,52 @@
     else goChapter(prev);
   }
 
+  // ---- long-press a page: save / share it ------------------------------------------------
+  let pressTimer: ReturnType<typeof setTimeout> | undefined;
+  let pageMenu = $state<number | null>(null);
+  // The click some webviews send when the long-pressing finger lifts mustn't close the menu.
+  let menuOpenedAt = 0;
+  const closePageMenu = () => {
+    if (performance.now() - menuOpenedAt > 400) pageMenu = null;
+  };
+  /** The page under a screen point: the shown page when paged, the strip slot otherwise. */
+  function pageAt(x: number, y: number): number | null {
+    if (paged) return pages[current] ? current : null;
+    const slot = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>("[data-p]");
+    return slot ? Number(slot.dataset.p) : null;
+  }
+  function openPageMenu(x: number, y: number) {
+    const i = pageAt(x, y);
+    if (i === null) return;
+    haptics.impact("medium");
+    pageMenu = i;
+    menuOpenedAt = performance.now();
+  }
+  const pageStem = (i: number) => `${title} - ${chapter?.name ?? "Chapter"} - p${i + 1}`;
+  async function pageAction(action: "save" | "share") {
+    const i = pageMenu;
+    pageMenu = null;
+    if (i === null || !pages[i]) return;
+    try {
+      const args = { uri: src(pages[i], i), stem: pageStem(i) };
+      if (action === "share") await invoke("manga_page_share", args);
+      else {
+        const where = await invoke<string>("manga_page_save", args);
+        if (where) toast(`Page saved to ${where}`);
+      }
+    } catch (err) {
+      toast(`Couldn't ${action} the page: ${errorText(err)}`);
+    }
+  }
+  function onContextMenu(e: MouseEvent) {
+    if (isTouch || loading || error) return;
+    e.preventDefault();
+    openPageMenu(e.clientX, e.clientY);
+  }
+
   function onTouchStart(e: TouchEvent) {
     lastTouchAt = Date.now();
+    clearTimeout(pressTimer);
     if (!scroller || loading || error || !pages.length) return;
     if ((e.target as HTMLElement).closest("button, a, input")) return;
     if (paged) e.stopPropagation(); // the page owns horizontal swipes (no edge swipe-back here)
@@ -448,10 +494,17 @@
       const atBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2;
       // lastX / vx track the paging axis: Y in paged vertical mode
       g = { kind: "pending", x0: t.clientX, y0: t.clientY, t0: now, lastX: paged && vertical ? t.clientY : t.clientX, lastT: now, vx: 0, pan0: { ...pan }, atTop, atBottom };
+      const { clientX: px, clientY: py } = t;
+      pressTimer = setTimeout(() => {
+        if (g?.kind !== "pending") return;
+        g = { kind: "done" }; // the finger lifting now isn't a tap
+        openPageMenu(px, py);
+      }, 500);
     }
   }
 
   function onTouchMove(e: TouchEvent) {
+    if (g?.kind !== "pending" || Math.hypot(e.touches[0].clientX - g.x0, e.touches[0].clientY - g.y0) >= 10) clearTimeout(pressTimer);
     if (!g || g.kind === "done") return;
     if (g.kind === "pinch") {
       if (e.touches.length < 2) return;
@@ -535,6 +588,7 @@
   }
 
   function onTouchEnd(e: TouchEvent) {
+    clearTimeout(pressTimer);
     if (!g) return;
     if (g.kind === "pinch") {
       finishPinch(g);
@@ -745,7 +799,7 @@
     </div>
   {/if}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="stage {fitClass} bg-{s.mangaBackground}" style:--page-filter={pageFilter} class:paged class:touch={isTouch} bind:this={scroller} onscroll={onScroll} onwheel={onWheel} onclick={onPageClick}>
+  <div class="stage {fitClass} bg-{s.mangaBackground}" style:--page-filter={pageFilter} class:paged class:touch={isTouch} bind:this={scroller} onscroll={onScroll} onwheel={onWheel} onclick={onPageClick} oncontextmenu={onContextMenu}>
     {#if loading}
       <div class="center"><div class="spinner"></div></div>
     {:else if error}
@@ -974,6 +1028,18 @@
     </aside>
   {/if}
 
+  {#if pageMenu !== null}
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <div class="menu-scrim" onclick={closePageMenu}>
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      <div class="page-menu" role="menu" tabindex="-1" onclick={(e) => e.stopPropagation()}>
+        <div class="label-large menu-title">Page {pageMenu + 1}</div>
+        <button class="menu-row" role="menuitem" onclick={() => pageAction("save")}><Icon name="download" />Save</button>
+        {#if isMobile}<button class="menu-row" role="menuitem" onclick={() => pageAction("share")}><Icon name="share" />Share</button>{/if}
+      </div>
+    </div>
+  {/if}
+
   {#if showChapterList && chapter}
     <ChapterListPanel chapters={order} currentId={chapter.id} onPick={(c) => goChapter(c)} onClose={() => (showChapterList = false)} />
   {/if}
@@ -983,11 +1049,16 @@
   /* Fills the shell (the whole screen: readers get no top padding there); the bars keep clear of
      the status bar and home indicator themselves, as in the novel reader. */
   .reader { position: relative; height: 100%; overflow: hidden; background: #111; color: #eee; }
-  .stage { height: 100%; overflow: auto; user-select: none; container-type: size; }
+  .stage { height: 100%; overflow: auto; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; container-type: size; }
   .stage.bg-gray { background: #6b6b6b; }
   .stage.bg-white { background: #fff; }
   .stage :global(img.page) { filter: var(--page-filter, none); }
   .dim { position: absolute; inset: 0; z-index: 15; background: #000; pointer-events: none; }
+  .menu-scrim { position: absolute; inset: 0; z-index: 60; background: rgb(0 0 0 / 0.4); display: flex; align-items: flex-end; justify-content: center; }
+  .page-menu { width: min(100%, 480px); padding: 12px 0 calc(12px + var(--safe-bottom)); border-radius: var(--radius-l) var(--radius-l) 0 0; background: var(--surface-container-low); color: var(--on-surface); animation: from-bottom 200ms var(--ease); }
+  .menu-title { padding: 8px 24px 12px; color: var(--on-surface-variant); }
+  .menu-row { display: flex; align-items: center; gap: 16px; width: 100%; height: 56px; padding: 0 24px; border: none; background: none; color: inherit; font: inherit; font-size: 16px; text-align: left; cursor: pointer; }
+  .menu-row:active, .menu-row:hover { background: color-mix(in srgb, var(--on-surface) 8%, transparent); }
   .tint { position: absolute; inset: 0; z-index: 14; pointer-events: none; }
   .swatches { display: flex; gap: 6px; align-items: center; }
   .swatch { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--outline-variant); padding: 0; cursor: pointer; }
