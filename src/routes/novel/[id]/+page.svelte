@@ -647,8 +647,10 @@
   @media (max-width: 900px) {
     /* Stacked: rows take their content height and the whole page scrolls; otherwise the
        chapter panel could shrink the info row and slide over the description. */
-    .panes { grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; overflow-y: auto; }
+    .panes { grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; overflow-y: auto; gap: 0; }
     .panes .scroll { overflow: visible; }
+    /* Little space between the genre chips and "N chapters", as in the old app. */
+    .panes .info { padding-bottom: 8px; }
   }
   .info {
     padding-bottom: 24px;
