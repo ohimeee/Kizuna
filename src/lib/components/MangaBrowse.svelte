@@ -194,7 +194,11 @@
       .filter((s) => !q || s.name.toLowerCase().includes(q))
       .sort((a, b) => a.name.localeCompare(b.name) || a.lang.localeCompare(b.lang)),
   );
-  const split = $derived(splitPinned(sources, settings.values.pinnedSources));
+  // The local source (Android) is special: always first, on its own, outside languages and pins.
+  const local = $derived(sources.find((s) => s.id === LOCAL_SOURCE_ID));
+  const others = $derived(sources.filter((s) => s.id !== LOCAL_SOURCE_ID));
+  const hasExtensionSources = $derived(Object.keys(cached).some((id) => id !== LOCAL_SOURCE_ID));
+  const split = $derived(splitPinned(others, settings.values.pinnedSources));
   const installedByPkg = $derived(new Map((installed ?? []).map((e) => [e.pkgName, e])));
   const shownAvailable = $derived(
     (available ?? [])
@@ -225,12 +229,12 @@
                 <div class="body-small muted">{s.id === LOCAL_SOURCE_ID ? "Manga files on this phone" : s.lang.toUpperCase()}</div>
               </div>
               <div class="actions">
-                <button
+                {#if s.id !== LOCAL_SOURCE_ID}<button
                   class="icon-btn pin"
                   class:on={isPinned(s.id)}
                   title={isPinned(s.id) ? "Unpin" : "Pin to the top"}
                   onclick={(e) => { e.preventDefault(); e.stopPropagation(); togglePin(s.id); }}
-                ><Icon name="keep" size={20} fill={isPinned(s.id)} /></button>
+                ><Icon name="keep" size={20} fill={isPinned(s.id)} /></button>{/if}
                 <button class="btn text" onclick={(e) => { e.preventDefault(); e.stopPropagation(); goto(`/browse/manga/${s.id}?tab=popular`); }}>Popular</button>
                 {#if s.supportsLatest}
                   <button class="btn text" onclick={(e) => { e.preventDefault(); e.stopPropagation(); goto(`/browse/manga/${s.id}?tab=latest`); }}>Latest</button>
@@ -274,14 +278,15 @@
       <a class="btn tonal" href="/more">Open More</a>
     </div>
   {:else if tab === "sources"}
-    {#if Object.keys(cached).length}{@render langBar()}{/if}
-    {#if sources.length === 0 && Object.keys(cached).length}
+    {#if local}<ul class="list local-list">{@render sourceRow(local)}</ul>{/if}
+    {#if hasExtensionSources}{@render langBar()}{/if}
+    {#if others.length === 0 && hasExtensionSources}
       <div class="empty">
         <div class="face">(・o・;)</div>
         <div class="body-large">No sources in the chosen languages</div>
         <button class="btn tonal" onclick={() => (showLangs = true)}><Icon name="language" size={18} />Choose languages</button>
       </div>
-    {:else if sources.length === 0}
+    {:else if others.length === 0}
       <div class="empty">
         <div class="face">(・o・;)</div>
         <div class="body-large">No manga sources yet</div>
@@ -448,4 +453,5 @@
   .empty.small { height: auto; padding: 24px; }
   .spinner.tiny { width: 24px; height: 24px; border-width: 3px; margin: 0 16px; }
   .local-icon { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--secondary-container); color: var(--on-secondary-container); }
+  .local-list { margin-top: 4px; border-bottom: 1px solid var(--outline-variant); padding-bottom: 4px; }
 </style>
