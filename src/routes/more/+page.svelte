@@ -56,9 +56,11 @@
   }
 
   // Report a problem / suggest an idea: an in-app form (FeedbackDialog) that sends via GitHub.
+  // Categories for the Library page ("Leave out these categories") and Downloads ("Only these
+  // categories"): loaded whenever one of those shows.
   let categories = $state<Category[]>([]);
   $effect(() => {
-    if (settings.values.autoDownloadNew) untrack(() => api.categoriesList().then((c) => (categories = c)).catch(() => {}));
+    if (shows("library") || shows("downloads")) untrack(() => api.categoriesList().then((c) => (categories = c)).catch(() => {}));
   });
 
   const UPDATE_INTERVALS: [number, string][] = [[0, "Off"], [6, "Every 6 hours"], [12, "Every 12 hours"], [24, "Daily"], [48, "Every 2 days"], [168, "Weekly"]];
@@ -264,13 +266,27 @@
   // of this page at a time (/more?section=...). Desktop and iPad keep the single wide page.
   let width = $state(typeof window === "undefined" ? 1024 : window.innerWidth);
   const phone = $derived(isMobile && width <= 600);
-  type Section = "settings" | "data" | "about" | "help";
+  type Section = "settings" | "appearance" | "library" | "downloads" | "browse" | "security" | "data" | "about" | "help";
   const SECTION_TITLES: Record<Section, string> = {
     settings: "Settings",
+    appearance: "Appearance",
+    library: "Library",
+    downloads: "Downloads",
+    browse: "Browse",
+    security: "Security and privacy",
     data: "Data and storage",
     about: "About",
     help: "Help",
   };
+  /** Phones: Settings is a list of these pages, as on Android (key, icon, title, what's inside). */
+  const SETTINGS_PAGES: [Section, string, string, string][] = [
+    ["appearance", "palette", "Appearance", "Theme, dates and times"],
+    ["library", "local_library", "Library", "Categories and automatic updates"],
+    ["downloads", "download", "Downloads", "Automatic downloads, Wi-Fi, deleting read chapters"],
+    ["browse", "explore", "Browse", "Source listings"],
+    ...(isAndroid ? ([["security", "lock", "Security and privacy", "App lock, secure screen, notifications"]] as [Section, string, string, string][]) : []),
+    ["data", "storage", "Data and storage", "Backups, cache and resets"],
+  ];
   const section = $derived(page.url.searchParams.get("section") as Section | null);
   /** Whether a block of the wide page shows: always on desktop, only its section on phones. */
   const shows = (s: Section) => !phone || section === s;
@@ -364,10 +380,23 @@
         <StatsSummary />
       </section>
       {/if}
-      {#if shows("settings")}
+      {#if phone && section === "settings"}
+      <section class="menu">
+        {#each SETTINGS_PAGES as [key, icon, label, sub] (key)}
+          <a class="row link" href="/more?section={key}">
+            <Icon name={icon} />
+            <span class="two-line"><span>{label}</span><span class="body-small muted">{sub}</span></span>
+          </a>
+        {/each}
+      </section>
+      {/if}
+
+      {#if shows("appearance")}
       <section>
-        <h2 class="label-large">Appearance</h2>
+        {#if !phone}<h2 class="label-large">Appearance</h2>{/if}
+        <h3 class="group label-medium">Theme</h3>
         <ThemePicker />
+        <h3 class="group label-medium">Dates and times</h3>
         <label class="row link">
           <Icon name="schedule" />
           <span class="two-line"><span>Date format</span></span>
@@ -390,6 +419,7 @@
           <input type="checkbox" checked={settings.values.relativeTimestamps} onchange={(e) => settings.set("relativeTimestamps", (e.target as HTMLInputElement).checked)} />
           <span class="switch"></span>
         </label>
+        <h3 class="group label-medium">Tabs</h3>
         <label class="row link toggle">
           <Icon name="release_alert" />
           <span class="two-line"><span>Unread count on Updates</span><span class="body-small muted">A badge on the Updates tab</span></span>
@@ -397,60 +427,18 @@
           <span class="switch"></span>
         </label>
       </section>
-      <section>
-        <h2 class="label-large">Browse</h2>
-        <label class="row link toggle">
-          <Icon name="visibility_off" />
-          <span class="two-line"><span>Hide titles already in your library</span><span class="body-small muted">Source listings leave out what you've added</span></span>
-          <input type="checkbox" checked={settings.values.browseHideInLibrary} onchange={(e) => settings.set("browseHideInLibrary", (e.target as HTMLInputElement).checked)} />
-          <span class="switch"></span>
-        </label>
-      </section>
-      {#if isAndroid}
-      <section>
-        <h2 class="label-large">Security</h2>
-        <label class="row link toggle">
-          <Icon name="lock" />
-          <span class="two-line"><span>App lock</span><span class="body-small muted">Fingerprint, face or your screen lock to open Kizuna</span></span>
-          <input type="checkbox" checked={settings.values.appLock} onchange={toggleAppLock} />
-          <span class="switch"></span>
-        </label>
-        {#if settings.values.appLock}
-          <label class="row link">
-            <Icon name="schedule" />
-            <span class="two-line"><span>Lock after</span></span>
-            <select class="interval" value={settings.values.appLockAfter} onchange={(e) => settings.set("appLockAfter", Number((e.target as HTMLSelectElement).value))}>
-              <option value={0}>Every time</option>
-              <option value={1}>1 minute away</option>
-              <option value={5}>5 minutes away</option>
-              <option value={10}>10 minutes away</option>
-              <option value={30}>30 minutes away</option>
-            </select>
-          </label>
-        {/if}
-        <label class="row link toggle">
-          <Icon name="security" />
-          <span class="two-line"><span>Secure screen</span><span class="body-small muted">No screenshots, and the app shows blank in recent apps</span></span>
-          <input type="checkbox" checked={settings.values.secureScreen} onchange={(e) => settings.set("secureScreen", (e.target as HTMLInputElement).checked)} />
-          <span class="switch"></span>
-        </label>
-        <label class="row link toggle">
-          <Icon name="visibility_off" />
-          <span class="two-line"><span>Hide notification content</span><span class="body-small muted">Update notifications say how many titles changed, not which</span></span>
-          <input type="checkbox" checked={settings.values.hideNotificationContent} onchange={(e) => settings.set("hideNotificationContent", (e.target as HTMLInputElement).checked)} />
-          <span class="switch"></span>
-        </label>
-      </section>
-      {/if}
       {/if}
 
-      {#if shows("data")}
+      {#if shows("library")}
       <section>
-        <h2 class="label-large">Library</h2>
+        {#if !phone}<h2 class="label-large">Library</h2>{/if}
+        <h3 class="group label-medium">Categories</h3>
+        <a class="row link" href="/more/categories"><Icon name="label" /><span>Edit categories</span></a>
         {#if isAndroid}
+        <h3 class="group label-medium">Automatic updates</h3>
         <label class="row link">
           <Icon name="refresh" />
-          <span class="two-line"><span>Automatic updates</span><span class="body-small muted">Checks your library for new chapters, also while the app is closed</span></span>
+          <span class="two-line"><span>Check for new chapters</span><span class="body-small muted">Checks your library for new chapters, also while the app is closed</span></span>
           <select class="interval" value={String(settings.values.libraryUpdateHours)} onchange={(e) => setUpdateHours(Number((e.target as HTMLSelectElement).value))}>
             {#each UPDATE_INTERVALS as [h, label] (h)}<option value={String(h)}>{label}</option>{/each}
           </select>
@@ -475,6 +463,7 @@
           </button>
         {/if}
         {/if}
+        <h3 class="group label-medium">What an update checks</h3>
         <div class="auto-cats">
           <span class="body-small muted">Skip titles that are:</span>
           <div class="chips">
@@ -503,6 +492,13 @@
           <input type="checkbox" checked={settings.values.updateRefreshDetails} onchange={(e) => settings.set("updateRefreshDetails", (e.target as HTMLInputElement).checked)} />
           <span class="switch"></span>
         </label>
+      </section>
+      {/if}
+
+      {#if shows("downloads")}
+      <section>
+        {#if !phone}<h2 class="label-large">Downloads</h2>{/if}
+        <h3 class="group label-medium">Automatic downloads</h3>
         <label class="row link toggle">
           <Icon name="download" />
           <span class="two-line"><span>Download new chapters</span><span class="body-small muted">When an update finds new chapters, download them{isAndroid ? ", also while the app is closed" : ""}</span></span>
@@ -530,6 +526,7 @@
             {#each [2, 3, 5, 10] as n}<option value={n}>Next {n}</option>{/each}
           </select>
         </label>
+        <h3 class="group label-medium">Network and storage</h3>
         <label class="row link toggle">
           <Icon name="delete" />
           <span class="two-line"><span>Delete after reading</span><span class="body-small muted">Removes a chapter's download once it's read and you leave it; bookmarked chapters stay</span></span>
@@ -544,7 +541,7 @@
             <span class="switch"></span>
           </label>
         {/if}
-        <a class="row link" href="/more/categories"><Icon name="label" /><span>Edit categories</span></a>
+        <h3 class="group label-medium">Manage</h3>
         <a class="row link" href="/more/downloads">
           <Icon name="download" /><span>Download queue</span>
           {#if downloads.count}<span class="badge">{downloads.count}</span>{/if}
@@ -553,48 +550,6 @@
           <Icon name="manage_search" />
           <span class="two-line"><span>{reindexing ? "Reindexing…" : "Reindex downloads"}</span><span class="body-small muted">Matches the download marks to the files in the downloads folder</span></span>
         </button>
-        <button class="row link btn-row" onclick={clearImageCache}>
-          <Icon name="delete" />
-          <span class="two-line"><span>Clear image cache</span><span class="body-small muted">Covers and pages kept for quick loading{cacheBytes !== null ? ` · ${sizeText(cacheBytes)}` : ""}</span></span>
-        </button>
-        <button class="row link btn-row" onclick={() => (clearDbOpen = true)}>
-          <Icon name="storage" />
-          <span class="two-line"><span>Clear database</span><span class="body-small muted">Forget titles you browsed but didn't add to your library</span></span>
-        </button>
-        <button class="row link btn-row" onclick={resetSeriesSettings}>
-          <Icon name="restart_alt" />
-          <span class="two-line"><span>Reset per-series settings</span><span class="body-small muted">Reader modes picked for single series, and hidden scanlator groups</span></span>
-        </button>
-        <button class="row link btn-row" disabled={backupImport.importing} onclick={() => backupImport.pick()}>
-          <Icon name="settings_backup_restore" /><span>{backupImport.importing ? "Importing…" : "Import backup from the phone app"}</span>
-        </button>
-        <button class="row link btn-row" disabled={backupCreate.creating} onclick={() => backupCreate.run()}>
-          <Icon name="upload" /><span>{backupCreate.creating ? "Creating backup…" : "Create backup"}</span>
-        </button>
-        <label class="row link">
-          <Icon name="schedule" />
-          <span class="two-line"><span>Automatic backups</span><span class="body-small muted">Kept in the app; save one elsewhere to survive an uninstall</span></span>
-          <select class="interval" value={settings.values.autoBackupHours} onchange={(e) => settings.set("autoBackupHours", Number((e.target as HTMLSelectElement).value))}>
-            <option value={0}>Off</option>
-            <option value={12}>Every 12 hours</option>
-            <option value={24}>Daily</option>
-            <option value={48}>Every 2 days</option>
-            <option value={168}>Weekly</option>
-          </select>
-        </label>
-        <button class="row link btn-row" onclick={openAutoBackups}>
-          <Icon name="history" /><span>Automatic backups…</span>
-        </button>
-        <button class="row link btn-row" disabled={libraryExport.exporting} onclick={() => libraryExport.run()}>
-          <Icon name="list" />
-          <span class="two-line"><span>{libraryExport.exporting ? "Exporting…" : "Export library list"}</span><span class="body-small muted">A CSV of your titles, authors, sources and categories</span></span>
-        </button>
-        {#if isAndroid}
-          <button class="row link btn-row" disabled={clearingCookies} onclick={clearCookies}>
-            <Icon name="cookie" />
-            <span class="two-line"><span>Clear cookies</span><span class="body-small muted">Signs you out of sites; can help when a source keeps failing after a check</span></span>
-          </button>
-        {/if}
         <!-- iOS keeps downloads inside the app's own storage: no folder picker or Explorer -->
         {#if !isMobile}
         <div class="row location">
@@ -612,6 +567,108 @@
           </div>
         </div>
         {/if}
+      </section>
+      {/if}
+
+      {#if shows("browse")}
+      <section>
+        {#if !phone}<h2 class="label-large">Browse</h2>{/if}
+        <label class="row link toggle">
+          <Icon name="visibility_off" />
+          <span class="two-line"><span>Hide titles already in your library</span><span class="body-small muted">Source listings leave out what you've added</span></span>
+          <input type="checkbox" checked={settings.values.browseHideInLibrary} onchange={(e) => settings.set("browseHideInLibrary", (e.target as HTMLInputElement).checked)} />
+          <span class="switch"></span>
+        </label>
+      </section>
+      {/if}
+
+      {#if shows("security") && isAndroid}
+      <section>
+        {#if !phone}<h2 class="label-large">Security and privacy</h2>{/if}
+        <h3 class="group label-medium">App lock</h3>
+        <label class="row link toggle">
+          <Icon name="lock" />
+          <span class="two-line"><span>App lock</span><span class="body-small muted">Fingerprint, face or your screen lock to open Kizuna</span></span>
+          <input type="checkbox" checked={settings.values.appLock} onchange={toggleAppLock} />
+          <span class="switch"></span>
+        </label>
+        {#if settings.values.appLock}
+          <label class="row link">
+            <Icon name="schedule" />
+            <span class="two-line"><span>Lock after</span></span>
+            <select class="interval" value={settings.values.appLockAfter} onchange={(e) => settings.set("appLockAfter", Number((e.target as HTMLSelectElement).value))}>
+              <option value={0}>Every time</option>
+              <option value={1}>1 minute away</option>
+              <option value={5}>5 minutes away</option>
+              <option value={10}>10 minutes away</option>
+              <option value={30}>30 minutes away</option>
+            </select>
+          </label>
+        {/if}
+        <h3 class="group label-medium">Privacy</h3>
+        <label class="row link toggle">
+          <Icon name="security" />
+          <span class="two-line"><span>Secure screen</span><span class="body-small muted">No screenshots, and the app shows blank in recent apps</span></span>
+          <input type="checkbox" checked={settings.values.secureScreen} onchange={(e) => settings.set("secureScreen", (e.target as HTMLInputElement).checked)} />
+          <span class="switch"></span>
+        </label>
+        <label class="row link toggle">
+          <Icon name="visibility_off" />
+          <span class="two-line"><span>Hide notification content</span><span class="body-small muted">Update notifications say how many titles changed, not which</span></span>
+          <input type="checkbox" checked={settings.values.hideNotificationContent} onchange={(e) => settings.set("hideNotificationContent", (e.target as HTMLInputElement).checked)} />
+          <span class="switch"></span>
+        </label>
+      </section>
+      {/if}
+
+      {#if shows("data")}
+      <section>
+        {#if !phone}<h2 class="label-large">Data and storage</h2>{/if}
+        <h3 class="group label-medium">Backup and restore</h3>
+        <button class="row link btn-row" disabled={backupCreate.creating} onclick={() => backupCreate.run()}>
+          <Icon name="upload" /><span>{backupCreate.creating ? "Creating backup…" : "Create backup"}</span>
+        </button>
+        <button class="row link btn-row" disabled={backupImport.importing} onclick={() => backupImport.pick()}>
+          <Icon name="settings_backup_restore" /><span>{backupImport.importing ? "Importing…" : "Import backup from the phone app"}</span>
+        </button>
+        <label class="row link">
+          <Icon name="schedule" />
+          <span class="two-line"><span>Automatic backups</span><span class="body-small muted">Kept in the app; save one elsewhere to survive an uninstall</span></span>
+          <select class="interval" value={settings.values.autoBackupHours} onchange={(e) => settings.set("autoBackupHours", Number((e.target as HTMLSelectElement).value))}>
+            <option value={0}>Off</option>
+            <option value={12}>Every 12 hours</option>
+            <option value={24}>Daily</option>
+            <option value={48}>Every 2 days</option>
+            <option value={168}>Weekly</option>
+          </select>
+        </label>
+        <button class="row link btn-row" onclick={openAutoBackups}>
+          <Icon name="history" /><span class="two-line"><span>Saved automatic backups</span><span class="body-small muted">Save one elsewhere, or restore from it</span></span>
+        </button>
+        <button class="row link btn-row" disabled={libraryExport.exporting} onclick={() => libraryExport.run()}>
+          <Icon name="list" />
+          <span class="two-line"><span>{libraryExport.exporting ? "Exporting…" : "Export library list"}</span><span class="body-small muted">A CSV of your titles, authors, sources and categories</span></span>
+        </button>
+        <h3 class="group label-medium">Storage</h3>
+        <button class="row link btn-row" onclick={clearImageCache}>
+          <Icon name="delete" />
+          <span class="two-line"><span>Clear image cache</span><span class="body-small muted">Covers and pages kept for quick loading{cacheBytes !== null ? ` · ${sizeText(cacheBytes)}` : ""}</span></span>
+        </button>
+        <button class="row link btn-row" onclick={() => (clearDbOpen = true)}>
+          <Icon name="storage" />
+          <span class="two-line"><span>Clear database</span><span class="body-small muted">Forget titles you browsed but didn't add to your library</span></span>
+        </button>
+        {#if isAndroid}
+          <button class="row link btn-row" disabled={clearingCookies} onclick={clearCookies}>
+            <Icon name="cookie" />
+            <span class="two-line"><span>Clear cookies</span><span class="body-small muted">Signs you out of sites; can help when a source keeps failing after a check</span></span>
+          </button>
+        {/if}
+        <h3 class="group label-medium">Reset</h3>
+        <button class="row link btn-row" onclick={resetSeriesSettings}>
+          <Icon name="restart_alt" />
+          <span class="two-line"><span>Reset per-series settings</span><span class="body-small muted">Reader modes picked for single series, and hidden scanlator groups</span></span>
+        </button>
       </section>
       {/if}
 
@@ -790,6 +847,9 @@
   .auto-cats .chip { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--outline); background: none; color: var(--on-surface-variant); font: inherit; font-size: 14px; font-weight: 500; }
   .auto-cats .chip.on { background: var(--secondary-container); border-color: transparent; color: var(--on-secondary-container); }
   .opt-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
+  /* Subheadings that group a settings page's rows (Mihon's preference categories). */
+  .group { margin: 20px 16px 4px; color: var(--primary); }
+  section > .group:first-child, section > h2 + .group { margin-top: 4px; }
   .auto-list { display: flex; flex-direction: column; margin-bottom: 8px; }
   .auto-row { display: flex; align-items: center; gap: 4px; min-height: 52px; }
   .auto-row .two-line { flex: 1; display: flex; flex-direction: column; }
