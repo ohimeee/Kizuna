@@ -402,6 +402,19 @@
             {/each}
           </div>
         </div>
+        {#if categories.length}
+          <div class="auto-cats">
+            <span class="body-small muted">Leave out these categories:</span>
+            <div class="chips">
+              {#each categories as c (c.id)}
+                {@const on = settings.values.updateExcludeCategories.includes(c.id)}
+                <button class="chip" class:on onclick={() => settings.set("updateExcludeCategories", on ? settings.values.updateExcludeCategories.filter((x) => x !== c.id) : [...settings.values.updateExcludeCategories, c.id])}>
+                  {#if on}<Icon name="close" size={16} />{/if}{c.name}
+                </button>
+              {/each}
+            </div>
+          </div>
+        {/if}
         <label class="row link toggle">
           <Icon name="refresh" />
           <span class="two-line"><span>Refresh covers and details</span><span class="body-small muted">Updates also fetch each title's cover, description and status (slower)</span></span>

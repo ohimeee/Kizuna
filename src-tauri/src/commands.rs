@@ -456,7 +456,7 @@ pub struct LibraryUpdateResult {
 }
 
 /// Library update rules from settings (More -> Library).
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone)]
 pub struct UpdateRules {
     /// `updateRefreshDetails`: also fetch cover, description and status for every title.
     pub refresh_details: bool,
@@ -466,6 +466,9 @@ pub struct UpdateRules {
     pub skip_unread: bool,
     /// `updateSkipUnstarted`: titles with no chapter read yet.
     pub skip_unstarted: bool,
+    /// `updateExcludeCategories`: titles in any of these categories sit out a full update
+    /// (updating one category by hand still checks all of it).
+    pub exclude_categories: Vec<i64>,
 }
 
 impl UpdateRules {
@@ -476,6 +479,11 @@ impl UpdateRules {
             skip_completed: on("updateSkipCompleted"),
             skip_unread: on("updateSkipUnread"),
             skip_unstarted: on("updateSkipUnstarted"),
+            exclude_categories: settings
+                .get("updateExcludeCategories")
+                .and_then(|v| v.as_array())
+                .map(|a| a.iter().filter_map(|x| x.as_i64()).collect())
+                .unwrap_or_default(),
         }
     }
 
@@ -490,6 +498,7 @@ impl UpdateRules {
         (self.skip_completed && completed)
             || (self.skip_unread && item.unread > 0)
             || (self.skip_unstarted && item.total > 0 && !started)
+            || item.category_ids.iter().any(|c| self.exclude_categories.contains(c))
     }
 }
 
@@ -539,7 +548,10 @@ pub fn update_library(
 ) -> anyhow::Result<LibraryUpdateResult> {
     let mut res = LibraryUpdateResult { new_chapters: 0, checked: 0, errors: vec![], updated: vec![], downloads: 0, started: db::now_ms(), skipped: 0, hide_content: false };
     res.hide_content = s.db.settings()?.get("hideNotificationContent").and_then(|v| v.as_bool()) == Some(true);
-    let rules = UpdateRules::from_settings(&s.db.settings()?);
+    let mut rules = UpdateRules::from_settings(&s.db.settings()?);
+    if category.is_some() {
+        rules.exclude_categories.clear();
+    }
     let mut library = s.db.library()?;
     if let Some(c) = category {
         library.retain(|i| if c == -1 { i.category_ids.is_empty() } else { i.category_ids.contains(&c) });
@@ -1531,5 +1543,13 @@ mod update_rules_tests {
         assert!(!unstarted.skips(&item(None, 4, 5)));
         // A title with no chapters yet isn't "unstarted": it still needs checking.
         assert!(!unstarted.skips(&item(None, 0, 0)));
+
+        let excluded = UpdateRules { exclude_categories: vec![3], ..Default::default() };
+        let mut in_three = item(None, 0, 5);
+        in_three.category_ids = vec![1, 3];
+        assert!(excluded.skips(&in_three));
+        assert!(!excluded.skips(&item(None, 0, 5)));
+        let parsed = UpdateRules::from_settings(&serde_json::json!({ "updateExcludeCategories": [3, 4] }).as_object().unwrap().clone());
+        assert_eq!(parsed.exclude_categories, vec![3, 4]);
     }
 }
