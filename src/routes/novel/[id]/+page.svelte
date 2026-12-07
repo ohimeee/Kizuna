@@ -792,6 +792,12 @@
     .panes .scroll { overflow: visible; }
     /* Little space between the genre chips and "N chapters", as in the old app. */
     .panes .info { padding-bottom: 8px; }
+    /* The chapter count, Start button and chapter names line up with the cover's left edge:
+       no panel of their own here, and rows reach out by their padding so only their text aligns. */
+    .panes .chapters { background: none; border-radius: 0; }
+    .panes .ch-head { padding: 8px 0 8px 0; }
+    .panes .resume { margin: 0 0 8px; }
+    .panes .chapters :global(.ch-list) { margin: 0 -12px 8px; }
   }
   .info {
     padding-bottom: 24px;
