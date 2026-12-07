@@ -144,6 +144,12 @@
   async function chooseCategories() {
     if (!view) return;
     categories = await api.categoriesList();
+    // More -> Edit categories -> Default category: add straight into it instead of asking.
+    const def = settings.values.defaultCategory;
+    if (categories.length && def !== -2 && (def === -1 || categories.some((c) => c.id === def))) {
+      await addToLibrary(def === -1 ? [] : [def]);
+      return;
+    }
     if (categories.length) {
       catChoice = new Set(view.categoryIds);
       catDialog = true;

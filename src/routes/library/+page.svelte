@@ -53,12 +53,27 @@
     { id: "random", label: "Random" },
   ];
 
+  // The sort in use: the open category's own when "This category only" is on, else the global one.
+  const perCategory = $derived(settings.values.libraryPerCategorySort);
+  const activeSort = $derived.by(() => {
+    const v = settings.values;
+    const own = perCategory ? v.libraryCategorySorts[String(tab)] : undefined;
+    return own ?? { sort: v.librarySort, desc: v.librarySortDesc };
+  });
+  function setSort(sort: LibrarySort, desc: boolean) {
+    if (perCategory) settings.set("libraryCategorySorts", { ...settings.values.libraryCategorySorts, [String(tab)]: { sort, desc } });
+    else {
+      settings.set("librarySort", sort);
+      settings.set("librarySortDesc", desc);
+    }
+  }
   function pickSort(id: LibrarySort) {
     const v = settings.values;
+    const cur = activeSort;
     // Random has no direction: picking it again shuffles anew.
-    if (v.librarySort === id && id === "random") settings.set("librarySeed", (v.librarySeed % 1_000_000) + 1);
-    else if (v.librarySort === id) settings.set("librarySortDesc", !v.librarySortDesc);
-    else settings.set("librarySort", id);
+    if (cur.sort === id && id === "random") settings.set("librarySeed", (v.librarySeed % 1_000_000) + 1);
+    else if (cur.sort === id) setSort(id, !cur.desc);
+    else setSort(id, cur.desc);
   }
 
   type FilterKey = "libraryUnreadOnly" | "libraryStartedOnly" | "libraryBookmarkedOnly" | "libraryCompletedOnly";
@@ -110,7 +125,7 @@
       bookmarked: v.libraryBookmarkedOnly,
       completed: v.libraryCompletedOnly,
     });
-    return sortLibrary(list, v.librarySort, v.librarySortDesc, v.librarySeed);
+    return sortLibrary(list, activeSort.sort, activeSort.desc, v.librarySeed);
   });
 
   // The â‹® menu: update just the open category, or open a random title from what's shown.
@@ -205,11 +220,16 @@
       <div class="grp">
         <span class="grp-label label-medium">Sort</span>
         {#each sorts as so}
-          <button class="chip" class:selected={settings.values.librarySort === so.id} onclick={() => pickSort(so.id)}>
-            {#if settings.values.librarySort === so.id}<Icon name={so.id === "random" ? "shuffle" : settings.values.librarySortDesc ? "arrow_downward" : "arrow_upward"} size={16} />{/if}
+          <button class="chip" class:selected={activeSort.sort === so.id} onclick={() => pickSort(so.id)}>
+            {#if activeSort.sort === so.id}<Icon name={so.id === "random" ? "shuffle" : activeSort.desc ? "arrow_downward" : "arrow_upward"} size={16} />{/if}
             {so.label}
           </button>
         {/each}
+        {#if tabs.length > 1}
+          <button class="chip" class:selected={perCategory} title="Each category keeps its own sort" onclick={() => settings.set("libraryPerCategorySort", !perCategory)}>
+            {#if perCategory}<Icon name="check" size={16} />{/if}Per category
+          </button>
+        {/if}
       </div>
       <div class="grp">
         <span class="grp-label label-medium">Filter</span>

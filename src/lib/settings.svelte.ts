@@ -28,6 +28,11 @@ export const defaults = {
   relativeTimestamps: true,
   librarySort: "title" as LibrarySort,
   librarySortDesc: false,
+  /** Each library category keeps its own sort (libraryCategorySorts, keyed by category id). */
+  libraryPerCategorySort: false,
+  libraryCategorySorts: {} as Record<string, { sort: LibrarySort; desc: boolean }>,
+  /** Category for titles added to the library: -2 = always ask, -1 = none (Default), else an id. */
+  defaultCategory: -2,
   libraryUnreadOnly: false,
   /** Library filters (Mihon's started / bookmarked / completed), each "only these" when on. */
   libraryStartedOnly: false,
