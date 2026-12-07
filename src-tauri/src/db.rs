@@ -707,6 +707,22 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// More -> Clear database: forgets titles that aren't in the library (rows left from
+    /// browsing), except ones with downloaded chapters and, with `keep_read`, ones you've read.
+    /// Returns how many were removed.
+    pub fn clear_unlisted(&self, keep_read: bool) -> Result<usize> {
+        let conn = self.conn();
+        let n = conn.execute(
+            "DELETE FROM novels WHERE favorite = 0
+               AND id NOT IN (SELECT novel_id FROM chapters WHERE download_path IS NOT NULL)
+               AND (?1 = 0 OR id NOT IN (
+                 SELECT c.novel_id FROM chapters c LEFT JOIN history h ON h.chapter_id = c.id
+                 WHERE c.read = 1 OR h.chapter_id IS NOT NULL))",
+            params![keep_read],
+        )?;
+        Ok(n)
+    }
+
     /// Last read time per chapter of one title.
     pub fn history_of(&self, novel_id: i64) -> Result<std::collections::HashMap<i64, i64>> {
         let conn = self.conn();

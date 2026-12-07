@@ -188,6 +188,10 @@ export const api = {
   libraryList: () => invoke<LibraryItem[]>("library_list"),
   /** Whole library, or one category (-1 = titles without a category). */
   libraryUpdate: (category?: number) => invoke<LibraryUpdateResult>("library_update", { category: category ?? null }),
+  /** Forgets titles that aren't in the library (keeps downloads; with keepRead, read ones). */
+  databaseClearUnlisted: (keepRead: boolean) => invoke<number>("database_clear_unlisted", { keepRead }),
+  imageCacheSize: () => invoke<number>("image_cache_size"),
+  imageCacheClear: () => invoke<void>("image_cache_clear"),
   /** Moves (removeOld) or copies a library title to another source's entry `to`. */
   novelMigrate: (from: number, to: number, o: { chapters: boolean; categories: boolean; removeOld: boolean; deleteDownloads: boolean }) =>
     invoke<{ read: number; bookmarks: number; history: number }>("novel_migrate", { from, to, ...o }),

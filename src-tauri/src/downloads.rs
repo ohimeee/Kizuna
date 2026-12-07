@@ -317,20 +317,7 @@ impl Downloads {
 
     /// Total bytes used by downloads.
     pub fn size(&self) -> u64 {
-        fn walk(p: &Path) -> u64 {
-            std::fs::read_dir(p)
-                .map(|it| {
-                    it.flatten()
-                        .map(|e| match e.metadata() {
-                            Ok(m) if m.is_dir() => walk(&e.path()),
-                            Ok(m) => m.len(),
-                            Err(_) => 0,
-                        })
-                        .sum()
-                })
-                .unwrap_or(0)
-        }
-        walk(&self.dir())
+        dir_size(&self.dir())
     }
 
     pub fn enqueue(&self, db: &Db, items: Vec<QueueItem>, app: &AppHandle) {
@@ -684,4 +671,19 @@ mod tests {
         drop(db);
         let _ = std::fs::remove_dir_all(root);
     }
+}
+
+/// Bytes used by the files under `p` (0 when it doesn't exist).
+pub fn dir_size(p: &Path) -> u64 {
+    std::fs::read_dir(p)
+        .map(|it| {
+            it.flatten()
+                .map(|e| match e.metadata() {
+                    Ok(m) if m.is_dir() => dir_size(&e.path()),
+                    Ok(m) => m.len(),
+                    Err(_) => 0,
+                })
+                .sum()
+        })
+        .unwrap_or(0)
 }

@@ -118,6 +118,34 @@
     }
   }
 
+  // Image cache, Clear database, per-series reset (More -> Data and storage).
+  let cacheBytes = $state<number | null>(null);
+  $effect(() => {
+    if (shows("data")) untrack(() => api.imageCacheSize().then((b) => (cacheBytes = b)).catch(() => {}));
+  });
+  const sizeText = (b: number) => (b < 1048576 ? `${Math.max(0, Math.round(b / 1024))} KB` : `${(b / 1048576).toFixed(b < 10485760 ? 1 : 0)} MB`);
+  async function clearImageCache() {
+    await api.imageCacheClear().catch((e) => toast(`Couldn't clear the cache: ${e}`));
+    cacheBytes = await api.imageCacheSize().catch(() => 0);
+    toast("Image cache cleared");
+  }
+  let clearDbOpen = $state(false);
+  let clearDbKeepRead = $state(true);
+  async function clearDatabase() {
+    clearDbOpen = false;
+    try {
+      const n = await api.databaseClearUnlisted(clearDbKeepRead);
+      toast(n ? `Removed ${n} title${n === 1 ? "" : "s"} that weren't in your library` : "Nothing to clear");
+    } catch (e) {
+      toast(`Couldn't clear: ${e}`);
+    }
+  }
+  function resetSeriesSettings() {
+    settings.set("mangaModeBySeries", {});
+    settings.set("excludedScanlators", {});
+    toast("Per-series reader modes and hidden groups reset");
+  }
+
   let feedbackOpen = $state(false);
   let feedbackKind = $state<"bug" | "idea">("bug");
   let env = $state("");
@@ -405,6 +433,18 @@
           <Icon name="manage_search" />
           <span class="two-line"><span>{reindexing ? "Reindexing…" : "Reindex downloads"}</span><span class="body-small muted">Matches the download marks to the files in the downloads folder</span></span>
         </button>
+        <button class="row link btn-row" onclick={clearImageCache}>
+          <Icon name="delete" />
+          <span class="two-line"><span>Clear image cache</span><span class="body-small muted">Covers and pages kept for quick loading{cacheBytes !== null ? ` · ${sizeText(cacheBytes)}` : ""}</span></span>
+        </button>
+        <button class="row link btn-row" onclick={() => (clearDbOpen = true)}>
+          <Icon name="storage" />
+          <span class="two-line"><span>Clear database</span><span class="body-small muted">Forget titles you browsed but didn't add to your library</span></span>
+        </button>
+        <button class="row link btn-row" onclick={resetSeriesSettings}>
+          <Icon name="restart_alt" />
+          <span class="two-line"><span>Reset per-series settings</span><span class="body-small muted">Reader modes picked for single series, and hidden scanlator groups</span></span>
+        </button>
         <button class="row link btn-row" disabled={backupImport.importing} onclick={() => backupImport.pick()}>
           <Icon name="settings_backup_restore" /><span>{backupImport.importing ? "Importing…" : "Import backup from the phone app"}</span>
         </button>
@@ -564,6 +604,15 @@
   {/snippet}
 </Dialog>
 
+<Dialog bind:open={clearDbOpen} title="Clear database?">
+  <p>Titles that aren't in your library are forgotten. Titles with downloaded chapters always stay.</p>
+  <label class="opt-row"><input type="checkbox" bind:checked={clearDbKeepRead} /> Keep titles you've read (their history stays)</label>
+  {#snippet actions()}
+    <button class="btn text" onclick={() => (clearDbOpen = false)}>Cancel</button>
+    <button class="btn" onclick={clearDatabase}>Clear</button>
+  {/snippet}
+</Dialog>
+
 <Dialog bind:open={removeDialog} title="Remove the manga engine?">
   Your extensions and manga library stay, but manga won't open until you enable the engine again.
   {#snippet actions()}
@@ -581,6 +630,7 @@
   .auto-cats .chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .auto-cats .chip { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--outline); background: none; color: var(--on-surface-variant); font: inherit; font-size: 14px; font-weight: 500; }
   .auto-cats .chip.on { background: var(--secondary-container); border-color: transparent; color: var(--on-secondary-container); }
+  .opt-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
   .interval { margin-left: auto; height: 36px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--outline); background: var(--surface); color: var(--on-surface); font: inherit; font-size: 14px; }
   .link { justify-content: flex-start; padding: 0 8px; border-radius: var(--radius-m); }
   .btn-row { width: 100%; border: none; background: none; text-align: left; }

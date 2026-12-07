@@ -640,6 +640,33 @@ pub async fn downloads_enqueue(state: Shared<'_>, app: tauri::AppHandle, chapter
     .await
 }
 
+/// More -> Data and storage -> Clear database (titles not in the library). Returns how many went.
+#[tauri::command]
+pub async fn database_clear_unlisted(state: Shared<'_>, keep_read: bool) -> CmdResult<usize> {
+    blocking(&state, move |s| s.db.clear_unlisted(keep_read)).await
+}
+
+/// Bytes in the cover / page image cache.
+#[tauri::command]
+pub async fn image_cache_size(state: Shared<'_>) -> CmdResult<u64> {
+    blocking(&state, |s| Ok(crate::downloads::dir_size(&s.image_cache))).await
+}
+
+/// Empties the cover / page image cache (pictures are fetched again when needed).
+#[tauri::command]
+pub async fn image_cache_clear(state: Shared<'_>) -> CmdResult<()> {
+    blocking(&state, |s| {
+        if s.image_cache.exists() {
+            for e in std::fs::read_dir(&s.image_cache)?.flatten() {
+                let p = e.path();
+                let _ = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
+            }
+        }
+        Ok(())
+    })
+    .await
+}
+
 /// More -> Data and storage -> Reindex downloads: (forgotten, found).
 #[tauri::command]
 pub async fn downloads_reindex(state: Shared<'_>) -> CmdResult<(usize, usize)> {

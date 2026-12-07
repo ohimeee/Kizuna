@@ -240,6 +240,34 @@ mod tests {
     }
 
     #[test]
+    fn clear_unlisted_keeps_library_downloads_and_read() {
+        use crate::plugins::ChapterItem;
+        let dir = std::env::temp_dir().join(format!("kizuna-clear-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("t.db");
+        let _ = std::fs::remove_file(&path);
+        let db = Db::open(&path).unwrap();
+        let item = |n: &str| ChapterItem { name: n.into(), url: format!("/{n}"), chapter_number: -1.0, date_upload: 0, locked: false, memo: None, scanlator: None };
+        let lib = db.upsert_listed("s", "/lib", "Lib", None, "novel").unwrap();
+        db.set_favorite(lib, true).unwrap();
+        let read = db.upsert_listed("s", "/read", "Read", None, "novel").unwrap();
+        db.sync_chapters(read, &[item("c1")]).unwrap();
+        db.save_progress(db.chapters(read).unwrap()[0].id, 0, 10, false).unwrap();
+        let dl = db.upsert_listed("s", "/dl", "Dl", None, "novel").unwrap();
+        db.sync_chapters(dl, &[item("c1")]).unwrap();
+        db.set_download_path(db.chapters(dl).unwrap()[0].id, Some("x/y")).unwrap();
+        let _junk = db.upsert_listed("s", "/junk", "Junk", None, "novel").unwrap();
+
+        assert_eq!(db.clear_unlisted(true).unwrap(), 1);
+        assert!(db.novel(read).is_ok());
+        assert_eq!(db.clear_unlisted(false).unwrap(), 1);
+        assert!(db.novel(read).is_err());
+        assert!(db.novel(lib).is_ok() && db.novel(dl).is_ok());
+        drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn nothing_read_marks_nothing() {
         let old = vec![ch(1, "Chapter 1", -1.0, false, false)];
         let target = vec![ch(10, "Chapter 1", -1.0, false, false)];
