@@ -103,7 +103,7 @@ export interface NovelView {
 }
 
 export interface QueueItem { chapterId: number; novelId: number; chapterName: string; novelTitle: string }
-export interface DownloadState { active: QueueItem | null; queue: QueueItem[]; paused: boolean; waitingWifi?: boolean }
+export interface DownloadState { active: QueueItem[]; queue: QueueItem[]; paused: boolean; waitingWifi?: boolean }
 export type DownloadProgress =
   | { state: "queued"; chapterId: number }
   | { state: "downloading"; chapterId: number }

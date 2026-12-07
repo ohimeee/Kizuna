@@ -65,15 +65,15 @@
       <div class="empty"><div class="face">(・ω・)</div><div>No downloads</div></div>
     {:else}
       <ul>
-        {#if downloads.active}
+        {#each downloads.active as a (a.chapterId)}
           <li class="active">
             <span class="mini-spin"></span>
             <div class="text">
-              <div class="body-medium ellipsis">{downloads.active.chapterName}</div>
-              <div class="body-small muted ellipsis">{downloads.active.novelTitle}</div>
+              <div class="body-medium ellipsis">{a.chapterName}</div>
+              <div class="body-small muted ellipsis">{a.novelTitle}</div>
             </div>
           </li>
-        {/if}
+        {/each}
         {#each downloads.queue as q (q.chapterId)}
           <li>
             <Icon name="schedule" size={20} />

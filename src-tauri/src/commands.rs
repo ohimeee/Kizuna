@@ -638,7 +638,7 @@ pub async fn library_update(
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadState {
-    active: Option<QueueItem>,
+    active: Vec<QueueItem>,
     queue: Vec<QueueItem>,
     paused: bool,
     waiting_wifi: bool,

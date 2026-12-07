@@ -14,7 +14,8 @@ class DownloadsStore {
   errors = $state<Record<number, string>>({});
   /** 0..1 while a chapter downloads page by page (manga); absent = unknown. */
   progress = $state<Record<number, number>>({});
-  active = $state<QueueItem | null>(null);
+  /** Chapters downloading now (one per source, up to "Parallel source downloads"). */
+  active = $state<QueueItem[]>([]);
   queue = $state<QueueItem[]>([]);
   paused = $state(false);
   /** "Download only on Wi-Fi" is holding the queue (the phone is on mobile data). */
@@ -36,12 +37,12 @@ class DownloadsStore {
   // queue pauses when it's hidden and resumes on return (only if it was running, so a pause
   // the user chose stays). The chapter cut off by the suspension is queued again, not failed.
   private autoPaused = false;
-  private interrupted: number | null = null;
+  private interrupted = new Set<number>();
   private resumedAt = 0;
 
   private onVisibility() {
     if (document.visibilityState === "hidden") {
-      this.interrupted = this.active?.chapterId ?? null;
+      this.interrupted = new Set(this.active.map((a) => a.chapterId));
       if (!this.paused && this.count) {
         this.autoPaused = true;
         this.paused = true;
@@ -59,9 +60,9 @@ class DownloadsStore {
 
   /** A failure of the chapter that was downloading when the app was hidden: queue it again. */
   private requeueIfInterrupted(chapterId: number): boolean {
-    if (chapterId !== this.interrupted) return false;
+    if (!this.interrupted.has(chapterId)) return false;
     if (document.visibilityState !== "hidden" && Date.now() - this.resumedAt > RESUME_GRACE_MS) return false;
-    this.interrupted = null;
+    this.interrupted.delete(chapterId);
     api.downloadsEnqueue([chapterId]).catch(console.error);
     return true;
   }
@@ -74,7 +75,7 @@ class DownloadsStore {
     this.waitingWifi = !!s.waitingWifi;
     const status: Record<number, ChapterDl> = {};
     for (const q of s.queue) status[q.chapterId] = "queued";
-    if (s.active) status[s.active.chapterId] = "downloading";
+    for (const a of s.active) status[a.chapterId] = "downloading";
     this.status = status;
   }
 
@@ -123,7 +124,7 @@ class DownloadsStore {
   }
 
   get count() {
-    return this.queue.length + (this.active ? 1 : 0);
+    return this.queue.length + this.active.length;
   }
 }
 

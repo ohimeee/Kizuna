@@ -87,6 +87,10 @@ export const defaults = {
   deleteAfterRead: false,
   /** Android: downloads wait while the phone is on mobile data. */
   downloadOnlyWifi: false,
+  /** Chapters from this many sources download at once (one chapter per source), and this many
+   *  pages of a manga chapter at once. 1..5. */
+  downloadParallelSources: 1,
+  downloadParallelPages: 1,
 
   /** Automatic backups (More -> Data): every N hours (0 = off), keeping the newest few. */
   autoBackupHours: 168,

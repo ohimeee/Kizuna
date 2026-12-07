@@ -1,5 +1,6 @@
-//! Offline chapter downloads: a single background worker fetching chapters one at a time
-//! (politely, with a short pause between chapters), saved under readable names:
+//! Offline chapter downloads: a small pool of background workers, never more than one chapter
+//! per source at a time (politely, with a short pause between chapters), and as many sources at
+//! once as "Parallel source downloads" allows. Saved under readable names:
 //!
 //!   <app data>/downloads/<title>/<chapter name>.txt       novels
 //!   <app data>/downloads/<title>/<chapter name>/000.webp   manga (one image per page)
@@ -11,8 +12,9 @@
 //!
 //! Progress is pushed to the UI as `download-progress` events.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
@@ -31,6 +33,8 @@ const PAGE_RETRIES: u32 = 2;
 const PAGE_RETRY_WAIT: Duration = Duration::from_millis(1500);
 /// Folder and file name length limit, so paths stay well under Windows' 260 characters.
 const MAX_NAME: usize = 80;
+/// Upper bound for both parallel settings (sources at once, pages per chapter at once).
+pub const MAX_PARALLEL: usize = 5;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -58,7 +62,10 @@ pub enum Progress {
 #[derive(Default)]
 struct Inner {
     queue: VecDeque<QueueItem>,
-    active: Option<QueueItem>,
+    /// Chapters downloading now (one per source).
+    active: Vec<QueueItem>,
+    /// Source of each queued or active title (novel id -> source id), for the one-per-source rule.
+    sources: HashMap<i64, String>,
     paused: bool,
     /// "Download only on Wi-Fi" is on and the phone is on mobile data: the queue waits.
     waiting_wifi: bool,
@@ -115,7 +122,7 @@ impl Downloads {
     pub fn move_to(&self, new: &Path) -> Result<()> {
         {
             let inner = self.inner.lock().unwrap();
-            anyhow::ensure!(inner.active.is_none() && inner.queue.is_empty(), "Wait for the download queue to finish first");
+            anyhow::ensure!(inner.active.is_empty() && inner.queue.is_empty(), "Wait for the download queue to finish first");
         }
         let old = self.dir();
         std::fs::create_dir_all(new).with_context(|| format!("couldn't create {}", new.display()))?;
@@ -324,9 +331,13 @@ impl Downloads {
         let mut inner = self.inner.lock().unwrap();
         for it in items {
             let dup = inner.queue.iter().any(|q| q.chapter_id == it.chapter_id)
-                || inner.active.as_ref().is_some_and(|a| a.chapter_id == it.chapter_id)
+                || inner.active.iter().any(|a| a.chapter_id == it.chapter_id)
                 || self.is_downloaded(db, it.chapter_id);
             if !dup {
+                if !inner.sources.contains_key(&it.novel_id) {
+                    let source = db.novel(it.novel_id).map(|n| n.source_id).unwrap_or_default();
+                    inner.sources.insert(it.novel_id, source);
+                }
                 let _ = app.emit("download-progress", Progress::Queued { chapter_id: it.chapter_id });
                 inner.queue.push_back(it);
             }
@@ -363,63 +374,107 @@ impl Downloads {
         self.wake.notify_all();
     }
 
-    pub fn snapshot(&self) -> (Option<QueueItem>, Vec<QueueItem>, bool, bool) {
+    pub fn snapshot(&self) -> (Vec<QueueItem>, Vec<QueueItem>, bool, bool) {
         let inner = self.inner.lock().unwrap();
         (inner.active.clone(), inner.queue.iter().cloned().collect(), inner.paused, inner.waiting_wifi)
     }
 
-    /// Starts the worker thread. Call once, after the state is managed by Tauri.
+    /// The next queued chapter a worker may take: the first whose source has nothing downloading,
+    /// while fewer than `limit` chapters are downloading.
+    fn take_next(inner: &mut Inner, limit: usize) -> Option<QueueItem> {
+        if inner.active.len() >= limit {
+            return None;
+        }
+        let busy = |inner: &Inner, novel_id: i64| {
+            let src = inner.sources.get(&novel_id);
+            inner.active.iter().any(|a| a.novel_id == novel_id || (src.is_some() && inner.sources.get(&a.novel_id) == src))
+        };
+        let pos = (0..inner.queue.len()).find(|&i| !busy(inner, inner.queue[i].novel_id))?;
+        let item = inner.queue.remove(pos)?;
+        inner.active.push(item.clone());
+        Some(item)
+    }
+
+    /// Starts the worker threads. Call once, after the state is managed by Tauri.
     pub fn start(app: AppHandle) {
-        std::thread::Builder::new()
-            .name("downloads".into())
-            .spawn(move || {
-                let state = app.state::<Arc<AppState>>().inner().clone();
-                let dl = &state.downloads;
-                let set_waiting = |inner: &mut Inner, on: bool| {
-                    if inner.waiting_wifi != on {
-                        inner.waiting_wifi = on;
-                        let _ = app.emit("download-waiting", on);
+        for n in 0..MAX_PARALLEL {
+            let app = app.clone();
+            std::thread::Builder::new()
+                .name(format!("downloads-{n}"))
+                .spawn(move || Self::worker(app))
+                .expect("spawning download worker");
+        }
+    }
+
+    fn worker(app: AppHandle) {
+        let state = app.state::<Arc<AppState>>().inner().clone();
+        let dl = &state.downloads;
+        let set_waiting = |inner: &mut Inner, on: bool| {
+            if inner.waiting_wifi != on {
+                inner.waiting_wifi = on;
+                let _ = app.emit("download-waiting", on);
+            }
+        };
+        loop {
+            {
+                let mut inner = dl.inner.lock().unwrap();
+                while inner.paused || inner.queue.is_empty() {
+                    if inner.active.is_empty() {
+                        set_waiting(&mut inner, false);
                     }
-                };
-                loop {
-                    {
-                        let mut inner = dl.inner.lock().unwrap();
-                        while inner.paused || inner.queue.is_empty() {
-                            set_waiting(&mut inner, false);
-                            inner = dl.wake.wait(inner).unwrap();
-                        }
-                    }
-                    // Mobile data with "Download only on Wi-Fi": look again every few seconds.
-                    if !network_allowed(&state) {
-                        let mut inner = dl.inner.lock().unwrap();
-                        set_waiting(&mut inner, true);
+                    inner = dl.wake.wait(inner).unwrap();
+                }
+            }
+            // Mobile data with "Download only on Wi-Fi": look again every few seconds.
+            if !network_allowed(&state) {
+                let mut inner = dl.inner.lock().unwrap();
+                set_waiting(&mut inner, true);
+                let _ = dl.wake.wait_timeout(inner, WIFI_RECHECK).unwrap();
+                continue;
+            }
+            let limit = parallel_setting(&state, "downloadParallelSources");
+            let item = {
+                let mut inner = dl.inner.lock().unwrap();
+                set_waiting(&mut inner, false);
+                match Self::take_next(&mut inner, limit) {
+                    Some(item) => item,
+                    None => {
+                        // Every free source is busy or the limit is reached: wait for a change.
                         let _ = dl.wake.wait_timeout(inner, WIFI_RECHECK).unwrap();
                         continue;
                     }
-                    let item = {
-                        let mut inner = dl.inner.lock().unwrap();
-                        set_waiting(&mut inner, false);
-                        let Some(item) = inner.queue.pop_front() else { continue };
-                        inner.active = Some(item.clone());
-                        item
-                    };
-                    let _ = app.emit("download-progress", Progress::Downloading { chapter_id: item.chapter_id });
-                    let chapter_id = item.chapter_id;
-                    let progress = |done: usize, total: usize| {
-                        let _ = app.emit("download-progress", Progress::Progress { chapter_id, done, total });
-                    };
-                    let result = fetch_and_save(&state, &item, &progress);
-                    dl.inner.lock().unwrap().active = None;
-                    let event = match result {
-                        Ok(()) => Progress::Done { chapter_id: item.chapter_id, novel_id: item.novel_id },
-                        Err(e) => Progress::Failed { chapter_id: item.chapter_id, error: format!("{e:#}") },
-                    };
-                    let _ = app.emit("download-progress", event);
-                    std::thread::sleep(PAUSE_BETWEEN_CHAPTERS);
                 }
-            })
-            .expect("spawning download worker");
+            };
+            let _ = app.emit("download-progress", Progress::Downloading { chapter_id: item.chapter_id });
+            let chapter_id = item.chapter_id;
+            let progress = |done: usize, total: usize| {
+                let _ = app.emit("download-progress", Progress::Progress { chapter_id, done, total });
+            };
+            let result = fetch_and_save(&state, &item, &progress);
+            {
+                let mut inner = dl.inner.lock().unwrap();
+                inner.active.retain(|a| a.chapter_id != chapter_id);
+                let novel_id = item.novel_id;
+                let still_used = inner.queue.iter().chain(inner.active.iter()).any(|q| q.novel_id == novel_id);
+                if !still_used {
+                    inner.sources.remove(&novel_id);
+                }
+            }
+            let event = match result {
+                Ok(()) => Progress::Done { chapter_id: item.chapter_id, novel_id: item.novel_id },
+                Err(e) => Progress::Failed { chapter_id: item.chapter_id, error: format!("{e:#}") },
+            };
+            let _ = app.emit("download-progress", event);
+            std::thread::sleep(PAUSE_BETWEEN_CHAPTERS);
+            dl.wake.notify_all();
+        }
     }
+}
+
+/// A 1..=MAX_PARALLEL setting (default 1).
+fn parallel_setting(state: &AppState, key: &str) -> usize {
+    let n = state.db.settings().ok().and_then(|s| s.get(key).and_then(|v| v.as_u64())).unwrap_or(1) as usize;
+    n.clamp(1, MAX_PARALLEL)
 }
 
 const WIFI_RECHECK: Duration = Duration::from_secs(5);
@@ -463,7 +518,7 @@ fn part_path(p: &Path) -> PathBuf {
     PathBuf::from(s)
 }
 
-pub(crate) fn fetch_and_save(state: &AppState, item: &QueueItem, progress: &dyn Fn(usize, usize)) -> Result<()> {
+pub(crate) fn fetch_and_save(state: &AppState, item: &QueueItem, progress: &(dyn Fn(usize, usize) + Sync)) -> Result<()> {
     let chapter = state.db.chapter(item.chapter_id)?;
     let novel = state.db.novel(chapter.novel_id)?;
     if novel.kind == "manga" {
@@ -493,7 +548,7 @@ enum PageSource {
 
 /// Saves every page of a manga chapter: JS plugins fetch directly (with the plugin's Referer and
 /// image headers, as the reader does), Mihon extensions through the extension host.
-fn save_manga_chapter(state: &AppState, novel: &Novel, chapter: &Chapter, progress: &dyn Fn(usize, usize)) -> Result<()> {
+fn save_manga_chapter(state: &AppState, novel: &Novel, chapter: &Chapter, progress: &(dyn Fn(usize, usize) + Sync)) -> Result<()> {
     let plugin = state.plugins.path_for(&novel.source_id).ok();
     let pages: Vec<PageSource> = match &plugin {
         Some(path) => plugins::pages(path, &chapter.url)?.into_iter().map(PageSource::Plugin).collect(),
@@ -512,7 +567,7 @@ fn save_manga_chapter(state: &AppState, novel: &Novel, chapter: &Chapter, progre
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp)?;
     progress(0, pages.len());
-    for (i, p) in pages.iter().enumerate() {
+    let save_page = |i: usize, p: &PageSource| -> Result<()> {
         let raw = tmp.join(format!("{i:03}.img"));
         let fetch = || -> Result<()> {
             match p {
@@ -541,8 +596,31 @@ fn save_manga_chapter(state: &AppState, novel: &Novel, chapter: &Chapter, progre
         saved.with_context(|| format!("page {} of {}", i + 1, pages.len()))?;
         let ext = crate::manga::images::extension(&std::fs::read(&raw)?);
         std::fs::rename(&raw, tmp.join(format!("{i:03}.{ext}")))?;
-        progress(i + 1, pages.len());
-        std::thread::sleep(PAUSE_BETWEEN_PAGES);
+        Ok(())
+    };
+    // "Parallel page downloads": that many pages at once, each worker taking the next page.
+    let workers = parallel_setting(state, "downloadParallelPages").min(pages.len());
+    let (next, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let failed: Mutex<Option<anyhow::Error>> = Mutex::new(None);
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| loop {
+                if failed.lock().unwrap().is_some() {
+                    return;
+                }
+                let i = next.fetch_add(1, Ordering::SeqCst);
+                let Some(p) = pages.get(i) else { return };
+                if let Err(e) = save_page(i, p) {
+                    failed.lock().unwrap().get_or_insert(e);
+                    return;
+                }
+                progress(done.fetch_add(1, Ordering::SeqCst) + 1, pages.len());
+                std::thread::sleep(PAUSE_BETWEEN_PAGES);
+            });
+        }
+    });
+    if let Some(e) = failed.into_inner().unwrap() {
+        return Err(e);
     }
     let _ = std::fs::remove_dir_all(&out);
     std::fs::rename(&tmp, &out)?;
@@ -592,6 +670,25 @@ mod tests {
         d.reorder(&[3, 1]);
         let ids: Vec<i64> = d.snapshot().1.iter().map(|q| q.chapter_id).collect();
         assert_eq!(ids, [3, 1, 2, 4]);
+    }
+
+    #[test]
+    fn take_next_runs_one_chapter_per_source_up_to_the_limit() {
+        let item = |id: i64, novel: i64| QueueItem { chapter_id: id, novel_id: novel, chapter_name: String::new(), novel_title: String::new() };
+        let mut inner = Inner::default();
+        // Titles 1 and 2 share source "a"; title 3 is on "b"; title 4 on "c".
+        for (n, s) in [(1, "a"), (2, "a"), (3, "b"), (4, "c")] {
+            inner.sources.insert(n, s.into());
+        }
+        inner.queue.extend([item(10, 1), item(11, 1), item(20, 2), item(30, 3), item(40, 4)]);
+        assert_eq!(Downloads::take_next(&mut inner, 2).map(|q| q.chapter_id), Some(10));
+        // Source "a" is busy (title 2 too), so title 3's chapter goes next.
+        assert_eq!(Downloads::take_next(&mut inner, 2).map(|q| q.chapter_id), Some(30));
+        assert!(Downloads::take_next(&mut inner, 2).is_none(), "limit reached");
+        assert_eq!(Downloads::take_next(&mut inner, 3).map(|q| q.chapter_id), Some(40));
+        assert!(Downloads::take_next(&mut inner, 5).is_none(), "every queued source is busy");
+        inner.active.retain(|a| a.chapter_id != 10);
+        assert_eq!(Downloads::take_next(&mut inner, 5).map(|q| q.chapter_id), Some(11));
     }
 
     #[test]

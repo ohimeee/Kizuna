@@ -130,7 +130,7 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
     novels: library.map((n) => ({ id: n.id, title: n.title, url: n.url, cover: n.cover, favorite: n.id % 2 === 0 })),
     hasNextPage: false,
   }),
-  downloads_state: () => ({ active: null, queue: [], paused: false }),
+  downloads_state: () => ({ active: [], queue: [], paused: false }),
   downloads_size: () => 0,
   downloads_location: () => ({ path: "/preview/downloads", isDefault: true }),
   library_stats: () => ({

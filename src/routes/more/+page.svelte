@@ -528,6 +528,20 @@
           </select>
         </label>
         <h3 class="group label-medium">Network and storage</h3>
+        <label class="row link">
+          <Icon name="call_split" />
+          <span class="two-line"><span>Parallel source downloads</span><span class="body-small muted">Chapters from different sources at once; one at a time per source</span></span>
+          <select class="interval" value={settings.values.downloadParallelSources} onchange={(e) => settings.set("downloadParallelSources", Number((e.target as HTMLSelectElement).value))}>
+            {#each [1, 2, 3, 4, 5] as n}<option value={n}>{n}</option>{/each}
+          </select>
+        </label>
+        <label class="row link">
+          <Icon name="burst_mode" />
+          <span class="two-line"><span>Parallel page downloads</span><span class="body-small muted">Pages of a manga chapter at once</span></span>
+          <select class="interval" value={settings.values.downloadParallelPages} onchange={(e) => settings.set("downloadParallelPages", Number((e.target as HTMLSelectElement).value))}>
+            {#each [1, 2, 3, 4, 5] as n}<option value={n}>{n}</option>{/each}
+          </select>
+        </label>
         <label class="row link toggle">
           <Icon name="delete" />
           <span class="two-line"><span>Delete after reading</span><span class="body-small muted">Removes a chapter's download once it's read and you leave it; bookmarked chapters stay</span></span>
