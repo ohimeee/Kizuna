@@ -24,7 +24,12 @@ object MihonBridge {
     @JvmStatic
     fun call(method: String, params: String): String = try {
         val ctx = context ?: error("Manga extensions aren't set up yet")
+        val t0 = System.nanoTime()
         val result = runBlocking { handle(MihonExtensions.registry(ctx), method, Json.parseToJsonElement(params).jsonObject) }
+        // Page loading speed shows in logcat (adb logcat -s <TAG>): how long the source took.
+        if (method == "image" || method == "imageUrl") {
+            Log.i(MihonExtensions.TAG, "$method ${(System.nanoTime() - t0) / 1_000_000} ms")
+        }
         buildJsonObject { put("ok", result) }.toString()
     } catch (e: Throwable) {
         Log.w(MihonExtensions.TAG, "$method failed", e)

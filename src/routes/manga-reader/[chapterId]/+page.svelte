@@ -127,6 +127,7 @@
       }
       const list = await mangaApi.pages(id);
       if (gen !== loadGen) return;
+      resetPageQueue();
       pages = list;
       crops = {};
       wide = {};
@@ -817,14 +818,65 @@
     return failed[i] ? `${base}&r=${failed[i]}` : base;
   };
 
-  // Paged preloading: warm the next few pages.
-  $effect(() => {
-    if (!paged || !pages.length) return;
-    for (let i = current + 1; i <= Math.min(pages.length - 1, current + PRELOAD_AHEAD); i++) {
-      const img = new Image();
-      img.onload = () => (wide[i] = img.naturalWidth > img.naturalHeight);
-      img.src = src(pages[i], i);
+  // ---- page loading order -----------------------------------------------------------------
+  // Pages are fetched in reading order, a few at a time: the page on screen first, then the next
+  // ones, then the one before. Letting the webview pick (lazy images in 200 px slots) started 15-20
+  // downloads at once, and with a source's rate limit page 1 could wait behind page 18. Paged
+  // mode preloads only once the page on screen has arrived. Fetched pages stay in the image cache,
+  // so the <img> that shows one later gets it from disk.
+  const MAX_PAGE_FETCHES = 3;
+  let requested = $state<Record<number, true>>({});
+  let settled = new Set<number>(); // loaded, or given up on
+  let preloads: HTMLImageElement[] = [];
+  function resetPageQueue() {
+    requested = {};
+    settled = new Set();
+    for (const img of preloads) {
+      img.onload = img.onerror = null; // a late answer mustn't count for the next chapter
+      img.src = "";
     }
+    preloads = [];
+  }
+  function pageSettled(i: number) {
+    settled.add(i);
+    pumpPages();
+  }
+  function pumpPages() {
+    if (!pages.length || loading) return;
+    const last = pages.length - 1;
+    const order: number[] = [];
+    if (!paged) order.push(current);
+    else if (!pageReady) return; // the page on screen comes first
+    // Webtoon pages are often short slices of one long strip: look further ahead.
+    const ahead = paged ? PRELOAD_AHEAD : PRELOAD_AHEAD * 2;
+    for (let i = current + 1; i <= Math.min(last, current + ahead); i++) order.push(i);
+    if (current > 0) order.push(current - 1);
+    let inFlight = Object.keys(requested).filter((k) => !settled.has(+k)).length;
+    for (const i of order) {
+      if (inFlight >= MAX_PAGE_FETCHES) break;
+      if (requested[i] || (paged && i === current)) continue;
+      requested[i] = true;
+      inFlight++;
+      if (paged) {
+        // Paged: an off-screen Image warms the cache (and says whether the page is a wide spread).
+        const img = new Image();
+        img.onload = () => {
+          wide[i] = img.naturalWidth > img.naturalHeight;
+          pageSettled(i);
+        };
+        img.onerror = () => pageSettled(i);
+        img.src = src(pages[i], i);
+        preloads.push(img);
+      }
+    }
+  }
+  $effect(() => {
+    void current;
+    void pages;
+    void pageReady;
+    void paged;
+    void loading;
+    untrack(pumpPages);
   });
 
   $effect(() => {
@@ -927,13 +979,13 @@
           <div class="slot" data-p={i}>
             <img
               class="page"
-              src={src(p, i)}
+              src={requested[i] ? src(p, i) : undefined}
               alt="Page {i + 1}"
-              loading={Math.abs(i - current) <= PRELOAD_AHEAD ? "eager" : "lazy"}
               decoding="async"
               draggable="false"
               style:zoom={fit === "width" ? 1 : zoom * wz}
-              onerror={() => (failed[i] ?? 0) < 2 && retry(i)}
+              onload={() => pageSettled(i)}
+              onerror={() => ((failed[i] ?? 0) < 2 ? retry(i) : pageSettled(i))}
             />
           </div>
         {/each}
@@ -1159,6 +1211,7 @@
   .slot { width: 100%; min-height: 200px; display: flex; justify-content: center; }
   .page { display: block; max-width: 100%; background: #1a1a1a; }
   .fit-width .strip .page { width: 100%; height: auto; }
+  .strip .page:not([src]) { width: 100%; min-height: 200px; color: transparent; } /* not fetched yet */
   .fit-height .strip .page { height: 100vh; height: 100cqh; width: auto; max-width: none; } /* cqh: the reader's own height (iOS 16+) */
   .fit-original .strip .page { max-width: none; }
   .page-wrap { transform-origin: center center; transition: transform 180ms var(--ease); will-change: transform; }
