@@ -11,13 +11,15 @@ export const longpress: Action<HTMLElement, () => void> = (node, handler) => {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let start = { x: 0, y: 0 };
   let fired = false;
+  let touch = false;
 
   const cancel = () => {
     if (timer) clearTimeout(timer);
     timer = null;
   };
   const down = (e: PointerEvent) => {
-    if (e.pointerType === "mouse") return;
+    touch = e.pointerType !== "mouse";
+    if (!touch) return;
     fired = false;
     start = { x: e.clientX, y: e.clientY };
     cancel();
@@ -36,12 +38,27 @@ export const longpress: Action<HTMLElement, () => void> = (node, handler) => {
     e.preventDefault();
     e.stopImmediatePropagation();
   };
-  // iOS shows its own link preview/menu on a long hold; the hold is ours here.
+  // iOS shows its own link preview/menu on a long hold; the hold is ours here. Android fires
+  // contextmenu at its own touch-and-hold delay (a system setting, often shorter than HOLD_MS) and
+  // cancels the pointer first, so the timer never ran and the text got selected instead: treat
+  // that contextmenu as the long-press.
   const contextmenu = (e: Event) => {
     if (fired || timer) e.preventDefault();
+    if (touch && !fired) {
+      e.preventDefault();
+      cancel();
+      fired = true;
+      fire();
+    }
+  };
+  const selectstart = (e: Event) => {
+    if (touch) e.preventDefault();
   };
 
   node.style.setProperty("-webkit-touch-callout", "none");
+  node.style.setProperty("-webkit-user-select", "none");
+  node.style.setProperty("user-select", "none");
+  node.addEventListener("selectstart", selectstart);
   node.addEventListener("pointerdown", down);
   node.addEventListener("pointermove", move);
   node.addEventListener("pointerup", cancel);
@@ -60,6 +77,7 @@ export const longpress: Action<HTMLElement, () => void> = (node, handler) => {
       node.removeEventListener("pointercancel", cancel);
       node.removeEventListener("click", click, true);
       node.removeEventListener("contextmenu", contextmenu);
+      node.removeEventListener("selectstart", selectstart);
     },
   };
 };
