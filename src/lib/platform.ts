@@ -9,5 +9,9 @@ export const isAndroid = /Android/.test(ua);
 /** Mobile shells have no self-updater, window fullscreen or manga engine download. */
 export const isMobile = isIOS || isAndroid;
 
+// Phones: `html.mobile` hides keyboard and mouse hints (.desktop-only). The touch media query alone
+// isn't enough: some Android phones report hover support.
+if (isMobile && typeof document !== "undefined") document.documentElement.classList.add("mobile");
+
 /** Manga from Mihon extensions: desktop (the engine) and Android (inside the app). iOS uses JS manga sources. */
 export const hasMihon = !isIOS;

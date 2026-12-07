@@ -67,7 +67,7 @@
   // `slideX` is the swipe offset along the paging axis (vertical in paged vertical mode).
   // Touch (phones/tablets): pinch and double-tap zoom, swipe to turn pages. `pan` and `slideX`
   // move the paged page (zoom panning / the swipe); `wz` is the webtoon strip's zoom.
-  const isTouch = typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
+  const isTouch = isMobile || (typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches);
   let pan = $state({ x: 0, y: 0 });
   let slideX = $state(0);
   let live = $state(false); // a finger is driving the transform: no transition

@@ -587,7 +587,7 @@
 {#if !isMobile}
             <button class="icon-btn" title="Fullscreen (F11)" onclick={() => settings.set("fullscreen", !s.fullscreen)}><Icon name={s.fullscreen ? "fullscreen_exit" : "fullscreen"} /></button>
       {/if}
-      <button class="icon-btn" title="Search in chapter (Ctrl+F)" onclick={openSearch}><Icon name="search" /></button>
+      <button class="icon-btn" title={isMobile ? "Search in chapter" : "Search in chapter (Ctrl+F)"} onclick={openSearch}><Icon name="search" /></button>
       <button class="icon-btn" title="Settings (S)" onclick={() => (showSettings = true)}><Icon name="tune" /></button>
     </header>
 

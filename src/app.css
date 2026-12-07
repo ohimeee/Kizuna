@@ -275,6 +275,10 @@ html {
   -webkit-tap-highlight-color: transparent;
 }
 
+html.mobile .desktop-only {
+  display: none !important;
+}
+
 /* Touch screens: keyboard/mouse hints mean nothing, controls get Apple's 44 px minimum, and
    hover tints don't stick after a tap (WebKit keeps :hover on the last tapped element). */
 @media (hover: none) and (pointer: coarse) {
