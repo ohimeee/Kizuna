@@ -144,7 +144,7 @@ pub fn run() {
             let state = ctx.app_handle().state::<Arc<AppState>>().inner().clone();
             let uri = request.uri().to_string();
             std::thread::spawn(move || {
-                responder.respond(manga::images::handle(&state.manga, &state.plugins, &state.image_cache, &state.downloads, &state.db, &uri));
+                responder.respond(manga::images::handle(&state.manga, &state.plugins, &state.image_cache, &state.covers, &state.downloads, &state.db, &uri));
             });
         })
         .invoke_handler(tauri::generate_handler![
@@ -199,6 +199,11 @@ pub fn run() {
             commands::keep_screen_on,
             commands::secure_screen,
             commands::manga_page_save,
+            commands::novel_custom_get,
+            commands::novel_custom_set,
+            commands::novel_cover_set_bytes,
+            commands::novel_cover_set_page,
+            commands::novel_cover_reset,
             commands::manga_page_share,
             commands::volume_keys,
             commands::screen_orientation,

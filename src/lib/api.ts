@@ -87,6 +87,9 @@ export interface Chapter {
   scanlator?: string | null;
 }
 
+/** Edit: the user's own title / cover / notes (null = the source's). */
+export interface NovelCustom { title: string | null; cover: string | null; notes: string | null; sourceTitle: string }
+
 export interface NovelView {
   novel: Novel;
   chapters: Chapter[];
@@ -171,6 +174,11 @@ export const api = {
     invoke<BrowsePage>("source_browse", { sourceId, query, page }),
 
   novelGet: (id: number) => invoke<NovelView>("novel_get", { id }),
+  novelCustomGet: (id: number) => invoke<NovelCustom>("novel_custom_get", { id }),
+  novelCustomSet: (id: number, title: string, notes: string) => invoke<void>("novel_custom_set", { id, title, notes }),
+  novelCoverSetBytes: (id: number, bytes: Uint8Array) => invoke<void>("novel_cover_set_bytes", { id, bytes: Array.from(bytes) }),
+  novelCoverSetPage: (id: number, uri: string) => invoke<void>("novel_cover_set_page", { id, uri }),
+  novelCoverReset: (id: number) => invoke<void>("novel_cover_reset", { id }),
   novelRefresh: (id: number, details = true, chapters = true) =>
     invoke<NovelView>("novel_refresh", { id, details, chapters }),
   novelSetFavorite: (id: number, favorite: boolean, categoryIds?: number[]) =>

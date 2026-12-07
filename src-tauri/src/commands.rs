@@ -19,6 +19,8 @@ pub struct AppState {
     /// `<app data>/downloads`, used when the user hasn't picked another folder.
     pub default_downloads: std::path::PathBuf,
     pub image_cache: std::path::PathBuf,
+    /// `<app data>/covers`: covers the user set (Edit, or a manga page's "Set as cover").
+    pub covers: std::path::PathBuf,
 }
 
 impl AppState {
@@ -51,6 +53,7 @@ impl AppState {
             manga_tmp: data_dir.join("manga-tmp"),
             default_downloads,
             image_cache,
+            covers: data_dir.join("covers"),
         })
     }
 }
@@ -903,7 +906,7 @@ fn file_stem(stem: &str) -> String {
 
 /// The image behind a reader page's `kimg` URL, written to the cache as `<stem>.<ext>`.
 fn page_to_cache(s: &AppState, uri: &str, stem: &str) -> anyhow::Result<(std::path::PathBuf, &'static str, String)> {
-    let (bytes, mime) = crate::manga::images::fetch(&s.manga, &s.plugins, &s.image_cache, &s.downloads, &s.db, uri)?;
+    let (bytes, mime) = crate::manga::images::fetch(&s.manga, &s.plugins, &s.image_cache, &s.covers, &s.downloads, &s.db, uri)?;
     let name = format!("{}.{}", file_stem(stem), crate::manga::images::extension(&bytes));
     let dir = s.image_cache.join("shared");
     std::fs::create_dir_all(&dir)?;
@@ -916,6 +919,67 @@ fn page_to_cache(s: &AppState, uri: &str, stem: &str) -> anyhow::Result<(std::pa
     let path = dir.join(&name);
     std::fs::write(&path, &bytes)?;
     Ok((path, mime, name))
+}
+
+// ---- Edit: custom title, cover, notes --------------------------------------------------
+
+const COVER_PREFIX: &str = "kizuna-cover:";
+
+/// Stores `bytes` as a title's cover (a new file name each time, so the webview doesn't show a
+/// cached old one) and removes the cover it replaces.
+fn store_cover(s: &AppState, id: i64, bytes: &[u8]) -> anyhow::Result<String> {
+    let ext = crate::manga::images::extension(bytes);
+    anyhow::ensure!(ext != "bin", "that file isn't a picture Kizuna can show");
+    std::fs::create_dir_all(&s.covers)?;
+    let name = format!("{id}-{}.{ext}", db::now_ms());
+    std::fs::write(s.covers.join(&name), bytes)?;
+    let old = s.db.set_novel_cover(id, Some(&format!("{COVER_PREFIX}{name}")))?;
+    remove_cover_file(s, old);
+    Ok(name)
+}
+
+fn remove_cover_file(s: &AppState, old: Option<String>) {
+    if let Some(file) = old.as_deref().and_then(|o| o.strip_prefix(COVER_PREFIX)) {
+        let _ = std::fs::remove_file(s.covers.join(file));
+    }
+}
+
+#[tauri::command]
+pub async fn novel_custom_get(state: Shared<'_>, id: i64) -> CmdResult<db::NovelCustom> {
+    blocking(&state, move |s| s.db.novel_custom(id)).await
+}
+
+/// Edit → Save: the title shown instead of the source's (blank = the source's) and notes.
+#[tauri::command]
+pub async fn novel_custom_set(state: Shared<'_>, id: i64, title: Option<String>, notes: Option<String>) -> CmdResult<()> {
+    blocking(&state, move |s| s.db.set_novel_custom(id, title.as_deref(), notes.as_deref())).await
+}
+
+/// Edit → Change cover: a picture the user picked.
+#[tauri::command]
+pub async fn novel_cover_set_bytes(state: Shared<'_>, id: i64, bytes: Vec<u8>) -> CmdResult<()> {
+    blocking(&state, move |s| store_cover(s, id, &bytes).map(|_| ())).await
+}
+
+/// Manga reader long-press → Set as cover: the page behind a `kimg` URL.
+#[tauri::command]
+pub async fn novel_cover_set_page(state: Shared<'_>, id: i64, uri: String) -> CmdResult<()> {
+    blocking(&state, move |s| {
+        let (bytes, _) = crate::manga::images::fetch(&s.manga, &s.plugins, &s.image_cache, &s.covers, &s.downloads, &s.db, &uri)?;
+        store_cover(s, id, &bytes).map(|_| ())
+    })
+    .await
+}
+
+/// Edit → Reset cover: back to the source's.
+#[tauri::command]
+pub async fn novel_cover_reset(state: Shared<'_>, id: i64) -> CmdResult<()> {
+    blocking(&state, move |s| {
+        let old = s.db.set_novel_cover(id, None)?;
+        remove_cover_file(s, old);
+        Ok(())
+    })
+    .await
 }
 
 /// Manga reader long-press → Save: Android puts the page in Pictures/Kizuna (older Android: the

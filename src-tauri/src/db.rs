@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::plugins::{ChapterItem, NovelDetails};
 
-const SCHEMA_VERSION: i64 = 5;
+const SCHEMA_VERSION: i64 = 6;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS novels (
@@ -241,7 +241,20 @@ pub struct UpdateItem {
     pub downloaded: bool,
 }
 
-const NOVEL_COLS: &str = "n.id, n.source_id, n.url, n.title, n.cover, n.author, n.description, n.genres, \
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct NovelCustom {
+    pub title: Option<String>,
+    /// `kizuna-cover:<file>` (a file under <app data>/covers).
+    pub cover: Option<String>,
+    pub notes: Option<String>,
+    /// The source's own title, shown as the placeholder while editing.
+    pub source_title: String,
+}
+
+/// A title the user renamed or gave their own cover (Edit) shows that everywhere: custom_title /
+/// custom_cover win over the source's title / cover, which stay stored for "Reset".
+const NOVEL_COLS: &str = "n.id, n.source_id, n.url, COALESCE(n.custom_title, n.title), COALESCE(n.custom_cover, n.cover), n.author, n.description, n.genres, \
      n.status, n.favorite, n.initialized, n.date_added, n.last_update, n.kind";
 
 const CHAPTER_COLS: &str = "c.id, c.novel_id, c.url, c.name, c.chapter_number, c.date_upload, c.source_order, \
@@ -321,6 +334,15 @@ impl Db {
                 conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN memo TEXT NOT NULL DEFAULT '{{}}';"))?;
             }
         }
+        // v6: the user's own title, cover (a file under <app data>/covers) and notes (Edit).
+        for col in ["custom_title", "custom_cover", "notes"] {
+            let has: bool = conn
+                .prepare(&format!("SELECT 1 FROM pragma_table_info('novels') WHERE name = '{col}'"))?
+                .exists([])?;
+            if !has {
+                conn.execute_batch(&format!("ALTER TABLE novels ADD COLUMN {col} TEXT;"))?;
+            }
+        }
         conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         Ok(Self { conn: Mutex::new(conn) })
     }
@@ -366,6 +388,33 @@ impl Db {
         let conn = self.conn();
         conn.query_row(&format!("SELECT {NOVEL_COLS} FROM novels n WHERE n.id = ?1"), [id], |r| novel_from(r, 0))
             .with_context(|| format!("novel {id} not found"))
+    }
+
+    /// The user's own title / cover / notes for a title (None = the source's).
+    pub fn novel_custom(&self, id: i64) -> Result<NovelCustom> {
+        Ok(self.conn().query_row(
+            "SELECT custom_title, custom_cover, notes, title FROM novels WHERE id = ?1",
+            [id],
+            |r| Ok(NovelCustom { title: r.get(0)?, cover: r.get(1)?, notes: r.get(2)?, source_title: r.get(3)? }),
+        )?)
+    }
+
+    /// Edit: a blank title or notes clears it (back to the source's title / no notes).
+    pub fn set_novel_custom(&self, id: i64, title: Option<&str>, notes: Option<&str>) -> Result<()> {
+        let blank = |v: Option<&str>| v.map(str::trim).filter(|v| !v.is_empty()).map(str::to_string);
+        self.conn().execute(
+            "UPDATE novels SET custom_title = ?2, notes = ?3 WHERE id = ?1",
+            params![id, blank(title), blank(notes)],
+        )?;
+        Ok(())
+    }
+
+    /// Sets (Some) or clears (None) the custom cover; returns the one it replaced.
+    pub fn set_novel_cover(&self, id: i64, cover: Option<&str>) -> Result<Option<String>> {
+        let conn = self.conn();
+        let old: Option<String> = conn.query_row("SELECT custom_cover FROM novels WHERE id = ?1", [id], |r| r.get(0))?;
+        conn.execute("UPDATE novels SET custom_cover = ?2 WHERE id = ?1", params![id, cover])?;
+        Ok(old)
     }
 
     /// Favorite flags for a page of source results, keyed by url.
@@ -686,7 +735,7 @@ impl Db {
         let conn = self.conn();
         // One row per novel: its most recently read chapter (like Mihon's History).
         let mut stmt = conn.prepare_cached(&format!(
-            "SELECT {CHAPTER_COLS}, n.title, n.cover, h.last_read, n.kind, n.source_id
+            "SELECT {CHAPTER_COLS}, COALESCE(n.custom_title, n.title), COALESCE(n.custom_cover, n.cover), h.last_read, n.kind, n.source_id
              FROM history h
              JOIN chapters c ON c.id = h.chapter_id
              JOIN novels n ON n.id = c.novel_id
@@ -800,7 +849,7 @@ impl Db {
         let mut stmt = conn.prepare_cached("SELECT last_read FROM history WHERE last_read >= ?1")?;
         s.activity = stmt.query_map([since_ms], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
         let mut stmt = conn.prepare_cached(
-            "SELECT n.id, n.title, n.cover, n.kind, COUNT(*) FROM chapters c JOIN novels n ON n.id = c.novel_id
+            "SELECT n.id, COALESCE(n.custom_title, n.title), COALESCE(n.custom_cover, n.cover), n.kind, COUNT(*) FROM chapters c JOIN novels n ON n.id = c.novel_id
              WHERE n.favorite = 1 AND c.read = 1 GROUP BY n.id ORDER BY COUNT(*) DESC, n.title LIMIT 5",
         )?;
         s.top_titles = stmt
@@ -835,7 +884,7 @@ impl Db {
     pub fn updates(&self, limit: i64) -> Result<Vec<UpdateItem>> {
         let conn = self.conn();
         let mut stmt = conn.prepare_cached(&format!(
-            "SELECT {CHAPTER_COLS}, n.title, n.cover, n.kind, n.source_id, c.download_path IS NOT NULL
+            "SELECT {CHAPTER_COLS}, COALESCE(n.custom_title, n.title), COALESCE(n.custom_cover, n.cover), n.kind, n.source_id, c.download_path IS NOT NULL
              FROM chapters c JOIN novels n ON n.id = c.novel_id
              WHERE n.favorite = 1 AND c.date_fetch > 0
              ORDER BY c.date_fetch DESC, c.source_order DESC LIMIT ?1"
@@ -889,6 +938,30 @@ mod tests {
 
     fn ch(url: &str) -> ChapterItem {
         ChapterItem { name: url.into(), url: url.into(), chapter_number: -1.0, date_upload: 0, locked: false, memo: None, scanlator: None }
+    }
+
+    #[test]
+    fn custom_title_and_cover_win_and_reset() {
+        let dir = std::env::temp_dir().join(format!("kizuna-test-custom-{}.db", now_ms()));
+        let db = Db::open(&dir).unwrap();
+        let id = db.upsert_listed("9", "/m", "Source Title", Some("http://c/1.jpg"), "manga").unwrap();
+        db.set_novel_custom(id, Some("  My Title "), Some("great so far")).unwrap();
+        db.set_novel_cover(id, Some("kizuna-cover:1.png")).unwrap();
+        let n = db.novel(id).unwrap();
+        assert_eq!(n.title, "My Title");
+        assert_eq!(n.cover.as_deref(), Some("kizuna-cover:1.png"));
+        let c = db.novel_custom(id).unwrap();
+        assert_eq!((c.notes.as_deref(), c.source_title.as_str()), (Some("great so far"), "Source Title"));
+        // A source refresh changes the stored title, not what's shown.
+        db.apply_details(id, &NovelDetails { title: Some("Renamed At Source".into()), ..Default::default() }).unwrap();
+        assert_eq!(db.novel(id).unwrap().title, "My Title");
+        // Blank = back to the source's; reset cover returns the old one for deletion.
+        db.set_novel_custom(id, Some(" "), None).unwrap();
+        assert_eq!(db.set_novel_cover(id, None).unwrap().as_deref(), Some("kizuna-cover:1.png"));
+        let n = db.novel(id).unwrap();
+        assert_eq!((n.title.as_str(), n.cover.as_deref()), ("Renamed At Source", Some("http://c/1.jpg")));
+        drop(db);
+        let _ = std::fs::remove_file(dir);
     }
 
     #[test]

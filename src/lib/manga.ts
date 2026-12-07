@@ -95,6 +95,8 @@ export function mangaPageImage(sourceId: string, page: MangaPageRef): string {
 
 /** Cover src for a library/browse item of either kind. */
 export function coverSrc(kind: string | undefined, sourceId: string, cover: string | null): string | null {
+  // A cover the user set (Edit / "Set as cover"): a file in the app's covers folder.
+  if (cover?.startsWith("kizuna-cover:")) return `${KIMG}?c=${encodeURIComponent(cover.slice(13))}`;
   return kind === "manga" ? mangaImage(sourceId, cover) : cover;
 }
 

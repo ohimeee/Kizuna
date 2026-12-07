@@ -5,7 +5,7 @@
   // Chapters default to chapter-1-first, like the Android app does for novels.
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
-  import { api, errorText, readerHref, type Category, type Chapter, type NovelView } from "$lib/api";
+  import { api, errorText, readerHref, type Category, type Chapter, type NovelCustom, type NovelView } from "$lib/api";
   import { coverSrc } from "$lib/manga";
   import Dialog from "$lib/components/Dialog.svelte";
   import DownloadCircle from "$lib/components/DownloadCircle.svelte";
@@ -86,12 +86,60 @@
     untrack(() => load(novelId));
   });
 
+  // ---- Edit: the user's own title, cover and notes ----
+  let custom = $state<NovelCustom | null>(null);
+  let editOpen = $state(false);
+  let editTitle = $state("");
+  let editNotes = $state("");
+  let coverInput = $state<HTMLInputElement | null>(null);
+  function openEdit() {
+    editTitle = custom?.title ?? "";
+    editNotes = custom?.notes ?? "";
+    editOpen = true;
+  }
+  async function reloadView() {
+    if (!view) return;
+    const id = view.novel.id;
+    view = await api.novelGet(id);
+    custom = await api.novelCustomGet(id).catch(() => null);
+    coverFailed = false;
+  }
+  async function saveEdit() {
+    if (!view) return;
+    try {
+      await api.novelCustomSet(view.novel.id, editTitle, editNotes);
+      editOpen = false;
+      await reloadView();
+    } catch (e) {
+      toast(`Couldn't save: ${errorText(e)}`);
+    }
+  }
+  async function pickCover(e: Event) {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file || !view) return;
+    try {
+      await api.novelCoverSetBytes(view.novel.id, new Uint8Array(await file.arrayBuffer()));
+      await reloadView();
+      toast("Cover changed");
+    } catch (err) {
+      toast(`Couldn't change the cover: ${errorText(err)}`);
+    }
+  }
+  async function resetCover() {
+    if (!view) return;
+    await api.novelCoverReset(view.novel.id).catch((e) => toast(errorText(e)));
+    await reloadView();
+  }
+
   async function load(novelId: number) {
     error = null;
     view = null;
     selected = new Set();
     try {
       view = await api.novelGet(novelId);
+      custom = await api.novelCustomGet(novelId).catch(() => null);
       if (!view.novel.initialized || view.chapters.length === 0) await refresh();
     } catch (e) {
       error = errorText(e);
@@ -375,6 +423,9 @@
             <a class="action" href="/browse/search?kind={n.kind === 'manga' ? 'manga' : 'novels'}&q={encodeURIComponent(n.title)}&migrate={n.id}">
               <Icon name="sync" /><span class="label-medium">Migrate</span>
             </a>
+            <button class="action" onclick={openEdit}>
+              <Icon name="edit" /><span class="label-medium">Edit</span>
+            </button>
           {/if}
         </div>
 
@@ -386,6 +437,9 @@
           <button class="more-btn" onclick={() => (descExpanded = !descExpanded)} title={descExpanded ? "Show less" : "Show more"}>
             <Icon name={descExpanded ? "keyboard_arrow_up" : "keyboard_arrow_down"} />
           </button>
+        {/if}
+        {#if custom?.notes}
+          <div class="notes body-medium"><Icon name="sticky_note_2" size={18} /><span>{custom.notes}</span></div>
         {/if}
         {#if n.genres.length}
           <div class="genres">{#each n.genres as g}<span class="chip">{g}</span>{/each}</div>
@@ -531,6 +585,34 @@
   {/snippet}
 </Dialog>
 
+<Dialog bind:open={editOpen} title="Edit">
+  <div class="edit">
+    <div class="edit-cover">
+      <div class="cover small">
+        {#if view?.novel.cover && !coverFailed}<img src={coverSrc(view.novel.kind, view.novel.sourceId, view.novel.cover)} alt="" referrerpolicy="no-referrer" />{:else}<div class="ph"><Icon name="menu_book" size={32} /></div>{/if}
+      </div>
+      <div class="edit-cover-btns">
+        <button class="btn tonal" onclick={() => coverInput?.click()}><Icon name="image" size={18} />Change cover</button>
+        {#if custom?.cover}<button class="btn text" onclick={resetCover}>Use the source's cover</button>{/if}
+        <input bind:this={coverInput} type="file" accept="image/*" hidden onchange={pickCover} />
+      </div>
+    </div>
+    <label class="field">
+      <span class="label-medium">Title</span>
+      <input class="input" bind:value={editTitle} placeholder={custom?.sourceTitle ?? ""} />
+      <span class="body-small muted">Leave empty for the source's title</span>
+    </label>
+    <label class="field">
+      <span class="label-medium">Notes</span>
+      <textarea class="input" rows="4" bind:value={editNotes} placeholder="Only you see these"></textarea>
+    </label>
+  </div>
+  {#snippet actions()}
+    <button class="btn text" onclick={() => (editOpen = false)}>Cancel</button>
+    <button class="btn" onclick={saveEdit}>Save</button>
+  {/snippet}
+</Dialog>
+
 <Dialog bind:open={catDialog} title="Set categories">
   {#each categories as c (c.id)}
     <label class="cat">
@@ -616,6 +698,13 @@
     color: var(--on-surface-variant);
   }
   .desc.expanded { display: block; }
+  .notes { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0; padding: 10px 12px; border-radius: var(--radius-m); background: var(--surface-container); white-space: pre-line; }
+  .edit { display: flex; flex-direction: column; gap: 16px; }
+  .edit-cover { display: flex; gap: 16px; align-items: center; }
+  .cover.small { width: 72px; height: 104px; flex: none; }
+  .edit-cover-btns { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .input { padding: 10px 12px; border-radius: 8px; border: 1px solid var(--outline); background: var(--surface); color: var(--on-surface); font: inherit; resize: vertical; }
   .more-btn {
     display: flex;
     justify-content: center;

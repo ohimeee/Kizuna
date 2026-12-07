@@ -444,19 +444,23 @@
     menuOpenedAt = performance.now();
   }
   const pageStem = (i: number) => `${title} - ${chapter?.name ?? "Chapter"} - p${i + 1}`;
-  async function pageAction(action: "save" | "share") {
+  async function pageAction(action: "save" | "share" | "cover") {
     const i = pageMenu;
     pageMenu = null;
     if (i === null || !pages[i]) return;
     try {
       const args = { uri: src(pages[i], i), stem: pageStem(i) };
-      if (action === "share") await invoke("manga_page_share", args);
+      if (action === "cover") {
+        if (!chapter) return;
+        await api.novelCoverSetPage(chapter.novelId, args.uri);
+        toast("Cover changed");
+      } else if (action === "share") await invoke("manga_page_share", args);
       else {
         const where = await invoke<string>("manga_page_save", args);
         if (where) toast(`Page saved to ${where}`);
       }
     } catch (err) {
-      toast(`Couldn't ${action} the page: ${errorText(err)}`);
+      toast(`Couldn't ${action === "cover" ? "set the cover" : `${action} the page`}: ${errorText(err)}`);
     }
   }
   function onContextMenu(e: MouseEvent) {
@@ -1036,6 +1040,7 @@
         <div class="label-large menu-title">Page {pageMenu + 1}</div>
         <button class="menu-row" role="menuitem" onclick={() => pageAction("save")}><Icon name="download" />Save</button>
         {#if isMobile}<button class="menu-row" role="menuitem" onclick={() => pageAction("share")}><Icon name="share" />Share</button>{/if}
+        <button class="menu-row" role="menuitem" onclick={() => pageAction("cover")}><Icon name="wallpaper" />Set as cover</button>
       </div>
     </div>
   {/if}

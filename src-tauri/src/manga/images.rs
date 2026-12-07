@@ -7,6 +7,8 @@
 //!   kimg://localhost/i?s=<source id>&u=<image>&p=<page url>   a reader page with both (cached by
 //!                                                       image URL; the page URL goes to the source)
 //!
+//!   kimg://localhost/i?c=<file>                       a cover the user set (<app data>/covers)
+//!
 //! (On Windows the webview addresses it as http://kimg.localhost/...)
 
 use std::collections::HashMap;
@@ -21,11 +23,12 @@ pub fn handle(
     host: &ExtHost,
     plugins: &crate::plugins::PluginStore,
     cache_dir: &Path,
+    covers: &Path,
     downloads: &crate::downloads::Downloads,
     db: &crate::db::Db,
     uri: &str,
 ) -> Response<Vec<u8>> {
-    match serve(host, plugins, cache_dir, downloads, db, uri) {
+    match serve(host, plugins, cache_dir, covers, downloads, db, uri) {
         Ok((bytes, mime)) => Response::builder()
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, mime)
@@ -47,22 +50,33 @@ pub fn fetch(
     host: &ExtHost,
     plugins: &crate::plugins::PluginStore,
     cache_dir: &Path,
+    covers: &Path,
     downloads: &crate::downloads::Downloads,
     db: &crate::db::Db,
     uri: &str,
 ) -> Result<(Vec<u8>, &'static str)> {
-    serve(host, plugins, cache_dir, downloads, db, uri)
+    serve(host, plugins, cache_dir, covers, downloads, db, uri)
 }
 
 fn serve(
     host: &ExtHost,
     plugins: &crate::plugins::PluginStore,
     cache_dir: &Path,
+    covers: &Path,
     downloads: &crate::downloads::Downloads,
     db: &crate::db::Db,
     uri: &str,
 ) -> Result<(Vec<u8>, &'static str)> {
     let parsed = url::Url::parse(uri).with_context(|| format!("bad image url {uri}"))?;
+    // A cover the user set: a bare file name in the covers folder, nothing else.
+    if let Some((_, c)) = parsed.query_pairs().find(|(k, _)| k == "c") {
+        if c.is_empty() || c.contains(['/', '\\']) || c.contains("..") {
+            anyhow::bail!("bad cover {c}");
+        }
+        let bytes = std::fs::read(covers.join(c.as_ref())).with_context(|| format!("reading cover {c}"))?;
+        let mime = sniff(&bytes);
+        return Ok((bytes, mime));
+    }
     // A downloaded page: `?l=<chapter id>/<file>`, only ever a page of a downloaded chapter.
     if let Some((_, l)) = parsed.query_pairs().find(|(k, _)| k == "l") {
         let path = downloads.page_file(db, &l).ok_or_else(|| anyhow!("bad local page {l}"))?;
