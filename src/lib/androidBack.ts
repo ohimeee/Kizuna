@@ -11,8 +11,9 @@ export function handleAndroidBack() {
   onBackButtonPress(() => {
     // App lock up: back leaves the app instead of reaching anything behind the lock.
     if (document.querySelector('[aria-label="Kizuna is locked"]')) return void exit(0);
-    // Dialogs (Dialog.svelte and friends) close on Escape, as on desktop.
-    if (document.querySelector('[role="dialog"][aria-modal="true"]')) {
+    // Dialogs (Dialog.svelte and friends) and selections (library, chapter list: data-selecting)
+    // close on Escape, as on desktop.
+    if (document.querySelector('[role="dialog"][aria-modal="true"], [data-selecting]')) {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       return;
     }

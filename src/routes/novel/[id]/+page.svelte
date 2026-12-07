@@ -380,7 +380,7 @@
   const selectedList = $derived(view?.chapters.filter((c) => selected.has(c.id)) ?? []);
 
   function onKey(e: KeyboardEvent) {
-    if (e.key === "Escape" && selected.size) selected = new Set();
+    if (e.key === "Escape" && selected.size && !rangeDialog) selected = new Set();
     // e.code, not e.key: with Caps Lock on (or Shift held) e.key is "A", which fell through to
     // the browser's select-all-text
     if ((e.ctrlKey || e.metaKey) && e.code === "KeyA" && (e.target as HTMLElement).tagName !== "INPUT") {
@@ -437,7 +437,7 @@
 
 <svelte:window onkeydown={onKey} />
 
-<div class="screen detail">
+<div class="screen detail" data-selecting={selected.size > 0 || undefined}>
   {#if view?.novel.cover && !coverFailed}
     <!-- The cover again, blurred and faded, behind the top bar and header (as on Android). -->
     <div class="backdrop" aria-hidden="true" style:transform="translateY({-backdropShift}px)">

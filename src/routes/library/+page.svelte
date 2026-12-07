@@ -10,6 +10,9 @@
   import { settings, type LibrarySort } from "$lib/settings.svelte";
   import { filterLibrary, sortLibrary } from "$lib/librarySort";
   import { coverSrc } from "$lib/manga";
+  import Dialog from "$lib/components/Dialog.svelte";
+  import { longpress } from "$lib/longpress";
+  import * as haptics from "$lib/haptics";
 
   let items = $state<LibraryItem[]>([]);
   let categories = $state<Category[]>([]);
@@ -24,6 +27,77 @@
   async function load() {
     [items, categories] = await Promise.all([api.libraryList(), api.categoriesList()]);
     loaded = true;
+  }
+
+  // Selection (Android: long-press a title, then taps add or remove titles), as in Mihon.
+  let selected = $state<Set<number>>(new Set());
+  const selecting = $derived(selected.size > 0);
+  function toggle(id: number) {
+    const next = new Set(selected);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    selected = next;
+  }
+  function startSelection(id: number) {
+    if (!selected.has(id)) toggle(id);
+    haptics.selection();
+  }
+  /** While selecting, a tap on a title toggles it instead of opening it. */
+  function selectClick(e: MouseEvent, id: number) {
+    if (!selecting) return;
+    e.preventDefault();
+    e.stopPropagation();
+    toggle(id);
+  }
+  function selectAll() {
+    const ids = shown.map((n) => n.id);
+    selected = ids.every((i) => selected.has(i)) ? new Set() : new Set(ids);
+    haptics.selection();
+  }
+  async function forSelected(work: (id: number) => Promise<unknown>, done: string) {
+    const ids = [...selected];
+    selected = new Set();
+    try {
+      for (const id of ids) await work(id);
+      toast(done);
+    } catch (e) {
+      toast(errorText(e));
+    }
+    await load();
+  }
+  const markRead = (read: boolean) =>
+    forSelected(async (id) => {
+      const v = await api.novelGet(id);
+      const ids = v.chapters.filter((c) => c.read !== read).map((c) => c.id);
+      if (ids.length) await api.chaptersSetRead(ids, read);
+    }, read ? "Marked as read" : "Marked as unread");
+  const downloadUnread = () =>
+    forSelected(async (id) => {
+      const v = await api.novelGet(id);
+      const have = new Set(v.downloaded);
+      const ids = v.chapters.filter((c) => !c.read && !have.has(c.id)).map((c) => c.id);
+      if (ids.length) await api.downloadsEnqueue(ids);
+    }, "Downloading unread chapters");
+  let removeOpen = $state(false);
+  const removeSelected = () => {
+    removeOpen = false;
+    return forSelected((id) => api.novelSetFavorite(id, false), "Removed from library");
+  };
+  let catOpen = $state(false);
+  let catChoice = $state<Set<number>>(new Set());
+  function openCategories() {
+    // Ticked: categories every selected title is in already.
+    const sel = items.filter((i) => selected.has(i.id));
+    catChoice = new Set(categories.filter((c) => sel.every((i) => i.categoryIds.includes(c.id))).map((c) => c.id));
+    catOpen = true;
+  }
+  const applyCategories = () => {
+    catOpen = false;
+    const ids = [...catChoice];
+    return forSelected((id) => api.novelSetCategories(id, ids), "Categories set");
+  };
+  function onKey(e: KeyboardEvent) {
+    if (e.key === "Escape" && selecting && !catOpen && !removeOpen) selected = new Set();
   }
 
   async function updateLibrary(category?: number) {
@@ -182,7 +256,17 @@
     items.filter((i) => (id === -1 ? (categories.length ? i.categoryIds.length === 0 : true) : i.categoryIds.includes(id))).length;
 </script>
 
-<div class="screen">
+<svelte:window onkeydown={onKey} />
+
+<div class="screen" data-selecting={selecting || undefined}>
+  {#if selecting}
+  <header class="top-bar">
+    <button class="icon-btn" title="Clear selection" onclick={() => (selected = new Set())}><Icon name="close" /></button>
+    <h1>{selected.size} selected</h1>
+    <button class="icon-btn" title="Select all" onclick={selectAll}><Icon name="select_all" /></button>
+    <div class="sel-actions top">{@render selActions()}</div>
+  </header>
+  {:else}
   <header class="top-bar">
     <h1>Library</h1>
     {#if items.some((i) => i.kind === "manga")}
@@ -197,6 +281,7 @@
     <button class="icon-btn" title="Update library" disabled={updating} onclick={() => updateLibrary()}><Icon name="refresh" class={updating ? "spin" : ""} /></button>
     <button class="icon-btn" class:active={menuOpen} title="More" onclick={() => (menuOpen = !menuOpen)}><Icon name="more_vert" /></button>
   </header>
+  {/if}
   {#if menuOpen}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="menu-scrim" onclick={() => (menuOpen = false)}></div>
@@ -279,7 +364,7 @@
       <div class="list">
         <VirtualList items={shown} estimate={72} overscan={8}>
           {#snippet row(n: LibraryItem)}
-            <a class="list-row" href="/novel/{n.id}">
+            <a class="list-row" class:sel={selected.has(n.id)} href="/novel/{n.id}" use:longpress={() => startSelection(n.id)} onclickcapture={(e) => selectClick(e, n.id)}>
               <span class="thumb">{#if n.cover}{#key n.cover}<img src={coverSrc(n.kind, n.sourceId, n.cover)} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={(e) => ((e.currentTarget as HTMLImageElement).style.visibility = "hidden")} />{/key}{/if}</span>
               <span class="list-text">
                 <span class="body-large ellipsis">{n.title}</span>
@@ -301,7 +386,10 @@
             {#snippet row(r: LibraryItem[])}
               <div class="grid-row" style="grid-template-columns: repeat({cols}, minmax(0, 1fr))">
                 {#each r as n}
-                  <CoverCard variant={display} href="/novel/{n.id}" title={n.title} cover={coverSrc(n.kind, n.sourceId, n.cover)} unread={settings.values.showUnreadBadge ? n.unread : 0} downloaded={settings.values.showDownloadBadge ? n.downloaded : 0} onContinue={settings.values.showContinueButton && n.unread > 0 ? () => continueReading(n) : undefined} />
+                  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+                  <div class="pick" class:sel={selected.has(n.id)} use:longpress={() => startSelection(n.id)} onclickcapture={(e) => selectClick(e, n.id)}>
+                  <CoverCard variant={display} href="/novel/{n.id}" title={n.title} cover={coverSrc(n.kind, n.sourceId, n.cover)} unread={settings.values.showUnreadBadge ? n.unread : 0} downloaded={settings.values.showDownloadBadge ? n.downloaded : 0} onContinue={!selecting && settings.values.showContinueButton && n.unread > 0 ? () => continueReading(n) : undefined} />
+                  </div>
                 {/each}
               </div>
             {/snippet}
@@ -310,9 +398,63 @@
       </div>
     {/if}
   </div>
+  {#if selecting}
+    <div class="sel-actions bottom">{@render selActions()}</div>
+  {/if}
 </div>
 
+{#snippet selActions()}
+  {#if categories.length}<button class="icon-btn" title="Set categories" onclick={openCategories}><Icon name="label" /></button>{/if}
+  <button class="icon-btn" title="Mark as read" onclick={() => markRead(true)}><Icon name="done_all" /></button>
+  <button class="icon-btn" title="Mark as unread" onclick={() => markRead(false)}><Icon name="remove_done" /></button>
+  <button class="icon-btn" title="Download unread chapters" onclick={downloadUnread}><Icon name="download" /></button>
+  <button class="icon-btn" title="Remove from library" onclick={() => (removeOpen = true)}><Icon name="delete" /></button>
+{/snippet}
+
+<Dialog bind:open={catOpen} title="Set categories">
+  {#each categories as c (c.id)}
+    <label class="cat">
+      <input type="checkbox" checked={catChoice.has(c.id)} onchange={(e) => {
+        const next = new Set(catChoice);
+        if ((e.target as HTMLInputElement).checked) next.add(c.id); else next.delete(c.id);
+        catChoice = next;
+      }} />
+      {c.name}
+    </label>
+  {/each}
+  {#snippet actions()}
+    <button class="btn text" onclick={() => (catOpen = false)}>Cancel</button>
+    <button class="btn" onclick={applyCategories}>OK</button>
+  {/snippet}
+</Dialog>
+
+<Dialog bind:open={removeOpen} title="Remove from library?">
+  <p>{selected.size === 1 ? "This title leaves" : `These ${selected.size} titles leave`} your library. Downloads and reading history stay.</p>
+  {#snippet actions()}
+    <button class="btn text" onclick={() => (removeOpen = false)}>Cancel</button>
+    <button class="btn" onclick={removeSelected}>Remove</button>
+  {/snippet}
+</Dialog>
+
 <style>
+  .pick { border-radius: var(--radius-s); transition: background 120ms; }
+  .pick.sel, .list-row.sel { background: color-mix(in srgb, var(--primary) 28%, transparent); }
+  .pick.sel :global(img) { opacity: 0.75; }
+  .cat { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+  .sel-actions { display: flex; align-items: center; margin-left: auto; }
+  .sel-actions.bottom { display: none; }
+  /* Phones: the actions sit in a bar at the bottom, where the thumb is. */
+  @media (max-width: 600px) {
+    .sel-actions.top { display: none; }
+    .sel-actions.bottom {
+      display: flex;
+      justify-content: space-around;
+      margin: 0;
+      padding: 4px 8px;
+      border-top: 1px solid var(--outline-variant);
+      background: var(--surface-container-high);
+    }
+  }
   .search { width: min(320px, 40vw); }
   .kinds { display: flex; gap: 6px; margin-right: 8px; }
   /* Phones: the kind chips get their own row under the title instead of squeezing it. */
