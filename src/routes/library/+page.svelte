@@ -129,7 +129,7 @@
     return sortLibrary(list, activeSort.sort, activeSort.desc, v.librarySeed);
   });
 
-  // The â‹® menu: update just the open category, or open a random title from what's shown.
+  // The ⋮ menu: update just the open category, or open a random title from what's shown.
   let menuOpen = $state(false);
   const tabName = $derived(tabs.find((t) => t.id === tab)?.name ?? "");
   function openRandom() {
@@ -202,7 +202,7 @@
     <div class="menu-scrim" onclick={() => (menuOpen = false)}></div>
     <div class="menu" role="menu">
       {#if categories.length}
-        <button role="menuitem" disabled={updating} onclick={() => updateLibrary(tab)}><Icon name="refresh" size={20} />Update â€œ{tabName}â€</button>
+        <button role="menuitem" disabled={updating} onclick={() => updateLibrary(tab)}><Icon name="refresh" size={20} />Update “{tabName}”</button>
       {/if}
       <button role="menuitem" onclick={openRandom}><Icon name="shuffle" size={20} />Open a random entry</button>
     </div>
@@ -261,13 +261,13 @@
   <div class="scroll">
     {#if loaded && items.length === 0}
       <div class="empty">
-        <div class="face">(Â´ï½¥Ï‰ï½¥`)</div>
+        <div class="face">(´･ω･`)</div>
         <div class="body-large">Your library is empty</div>
         <a class="btn tonal" href="/browse"><Icon name="explore" size={18} />Browse sources</a>
       </div>
     {:else if loaded && shown.length === 0}
       <div class="empty">
-        <div class="face">(ãƒ»_ãƒ»;)</div>
+        <div class="face">(・_・;)</div>
         {#if anyFilter}
           <div>No titles match the filters</div>
           <button class="btn tonal" onclick={clearFilters}><Icon name="filter_list" size={18} />Clear filters</button>
