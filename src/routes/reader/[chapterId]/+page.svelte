@@ -1,4 +1,6 @@
 <script lang="ts">
+  import PullHint from "$lib/reader/PullHint.svelte";
+  import { pullCommits, pullDistance } from "$lib/reader/chapterPull";
   import { isMobile } from "$lib/platform";
   import * as haptics from "$lib/haptics";
   // The novel reader. Behaviour follows the Android reader's regression log
@@ -250,33 +252,78 @@
     pullReset = setTimeout(() => (pull = 0), 700);
   }
 
-  // Touch version (Android's pull-down-past-the-top): a drag that starts at the top of the
-  // chapter fills the same meter; iOS's own bounce is the rubber band. Only finger movement
-  // counts, so momentum from a fling can't trigger it, and reaching the end is the confirmation.
-  const TOUCH_PULL_PX = 140;
-  let touchStartY: number | null = null;
-  function onTouchStart(e: TouchEvent) {
-    touchStartY = prev && scroller && scroller.scrollTop <= 0 && e.touches.length === 1 ? e.touches[0].clientY : null;
+  // Touch: pull past the top for the previous chapter or past the bottom for the next, with the
+  // same feel as the manga reader (chapterPull.ts): the page follows the finger with two-phase
+  // resistance, a hint names the chapter, and reaching the limit switches straight away. The pull
+  // starts where the drag reaches the edge, so only a finger on the screen counts, never a fling.
+  let touchPull = $state<{ dir: 1 | -1; px: number } | null>(null);
+  let tp: { lastY: number; base: number | null; dir: 1 | -1 } | null = null;
+  const atTop = (el: HTMLElement) => el.scrollTop <= 0;
+  const atBottom = (el: HTMLElement) => el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+  function followPull(px: number, animate: boolean) {
+    if (!scroller) return;
+    scroller.style.transition = animate ? "transform 180ms ease-out" : "none";
+    scroller.style.transform = px ? `translateY(${px}px)` : "";
   }
-  function onTouchMove(e: TouchEvent) {
-    if (touchStartY === null) return;
-    const dy = e.touches[0].clientY - touchStartY;
-    if (dy <= 0) {
-      pull = 0;
+  function onPullStart(e: TouchEvent) {
+    tp = e.touches.length === 1 ? { lastY: e.touches[0].clientY, base: null, dir: 1 } : null;
+  }
+  function onPullMove(e: TouchEvent) {
+    if (!tp || !scroller || e.touches.length !== 1 || searchOpen) return;
+    const y = e.touches[0].clientY;
+    const step = y - tp.lastY;
+    tp.lastY = y;
+    if (tp.base === null) {
+      // Moving on past an edge: the pull starts here.
+      if (step > 0 && atTop(scroller)) tp = { lastY: y, base: y - step, dir: -1 };
+      else if (step < 0 && atBottom(scroller)) tp = { lastY: y, base: y - step, dir: 1 };
+      else return;
+    }
+    const travel = tp.dir < 0 ? y - tp.base! : tp.base! - y;
+    if (travel <= 0) {
+      // Dragged back inside: an ordinary scroll again.
+      tp.base = null;
+      touchPull = null;
+      followPull(0, false);
       return;
     }
-    pull = Math.min(PULL_PREVIOUS_THRESHOLD, (dy / TOUCH_PULL_PX) * PULL_PREVIOUS_THRESHOLD);
-    if (pull >= PULL_PREVIOUS_THRESHOLD) {
-      touchStartY = null;
-      pull = 0;
+    if (e.cancelable) e.preventDefault();
+    const target = tp.dir > 0 ? next : prev;
+    const px = pullDistance(travel, !!target);
+    touchPull = { dir: tp.dir, px };
+    followPull(tp.dir < 0 ? px : -px, false);
+    if (pullCommits(px, !!target)) {
+      const dir = tp.dir;
+      tp = null;
+      touchPull = null;
+      followPull(0, false);
       haptics.impact("medium");
-      goChapter(prev);
+      if (dir > 0) finishAndNext();
+      else goChapter(prev);
     }
   }
-  function onTouchEnd() {
-    touchStartY = null;
-    pull = 0;
+  function onPullEnd() {
+    tp = null;
+    if (touchPull) {
+      touchPull = null;
+      followPull(0, true);
+    }
   }
+  // Not passive: a pull that starts at the edge must stop the native scroll and overscroll glow.
+  $effect(() => {
+    const el = scroller;
+    if (!el) return;
+    el.addEventListener("touchstart", onPullStart, { passive: true });
+    el.addEventListener("touchmove", onPullMove, { passive: false });
+    el.addEventListener("touchend", onPullEnd);
+    el.addEventListener("touchcancel", onPullEnd);
+    return () => {
+      el.removeEventListener("touchstart", onPullStart);
+      el.removeEventListener("touchmove", onPullMove);
+      el.removeEventListener("touchend", onPullEnd);
+      el.removeEventListener("touchcancel", onPullEnd);
+    };
+  });
 
   // ---- seekbar ----------------------------------------------------------------------------
   function seekTo(v: number) {
@@ -511,14 +558,11 @@
   style:--reader-font={fontCss}
 >
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="page" bind:this={scroller} onscroll={onScroll} onwheel={onWheel} onclick={onPageClick} ontouchstart={onTouchStart} ontouchmove={onTouchMove} ontouchend={onTouchEnd} ontouchcancel={onTouchEnd}>
+  <div class="page" bind:this={scroller} onscroll={onScroll} onwheel={onWheel} onclick={onPageClick}>
     {#if pull > 0}
+      <!-- desktop: the mouse wheel's stand-in for the pull -->
       <div class="pull-hint" style:opacity={Math.min(1, pull / 120)}>
-        {#if isMobile}
-          {pull > PULL_PREVIOUS_THRESHOLD * 0.6 ? "Keep pulling for previous chapter" : "Pull down for previous chapter"}
-        {:else}
-          {pull > PULL_PREVIOUS_THRESHOLD * 0.6 ? "Keep scrolling for previous chapter" : "Scroll up for previous chapter"}
-        {/if}
+        {pull > PULL_PREVIOUS_THRESHOLD * 0.6 ? "Keep scrolling for previous chapter" : "Scroll up for previous chapter"}
       </div>
     {/if}
 
@@ -563,6 +607,9 @@
       </article>
     {/if}
   </div>
+  {#if touchPull}
+    <PullHint side={touchPull.dir > 0 ? "bottom" : "top"} dir={touchPull.dir} px={touchPull.px} target={(touchPull.dir > 0 ? next : prev)?.name ?? null} />
+  {/if}
 
   <!-- Battery — progress — time strip: always on (gated only by its preference), solid page color, reader font. -->
   {#if s.showBatteryAndTime && !loading && !error}

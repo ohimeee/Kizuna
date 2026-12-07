@@ -2,6 +2,8 @@
   // Manga reader. Separate from the novel reader (as on Android). Modes: webtoon (continuous
   // vertical scroll), paged left-to-right, right-to-left or vertical. Progress is the page index,
   // stored in the same chapter fields the novel reader uses.
+  import PullHint from "$lib/reader/PullHint.svelte";
+  import { pullCommits, pullDistance } from "$lib/reader/chapterPull";
   import { saveProgress } from "$lib/progress";
   import { page } from "$app/state";
   import { afterNavigate, goto } from "$app/navigation";
@@ -109,7 +111,6 @@
     failed = {};
     showChapterList = false;
     pull = null;
-    pullArmed = false;
     try {
       const ch = await api.chapterGet(id);
       if (gen !== loadGen) return;
@@ -474,40 +475,42 @@
 
   // ---- pull to the next / previous chapter ------------------------------------------------
   // Past the end of a chapter (webtoon: drag up at the bottom; paged: swipe on from the last page)
-  // the strip or page follows the finger with resistance and a hint names the chapter; letting go
-  // past PULL_COMMIT opens it. The same at the start goes to the previous chapter.
-  const PULL_COMMIT = 70; // resisted px (about 140 px of finger travel)
+  // the strip or page follows the finger with the shared two-phase resistance (chapterPull.ts) and
+  // a hint names the chapter; reaching the hard limit opens it straight away, as in the novel
+  // reader. The same at the start goes to the previous chapter. Letting go early springs back.
   type PullSide = "top" | "bottom" | "left" | "right";
   let pull = $state<{ dir: 1 | -1; side: PullSide; px: number } | null>(null);
   const pullTarget = $derived(pull ? (pull.dir > 0 ? next : prev) : null);
-  const pullReady = $derived(!!pull && !!pullTarget && pull.px >= PULL_COMMIT);
-  let pullArmed = false; // haptic once per crossing of the threshold
 
-  /** Finger travel → resisted pull distance; much stiffer when there's no chapter that way. */
-  function setPull(dir: 1 | -1, side: PullSide, travel: number) {
+  /** Finger travel → how far the strip/page follows. True when it reached the limit and the
+   *  chapter is switching (the rest of this touch is then ignored). */
+  function setPull(dir: 1 | -1, side: PullSide, travel: number): boolean {
     const has = dir > 0 ? !!next : !!prev;
-    const px = has ? Math.min(travel * 0.5, PULL_COMMIT * 1.6) : Math.min(travel * 0.2, 36);
+    const px = pullDistance(travel, has);
     pull = { dir, side, px };
-    const ready = has && px >= PULL_COMMIT;
-    if (ready && !pullArmed) haptics.impact("light");
-    pullArmed = ready;
+    if (!pullCommits(px, has)) return false;
+    pull = null;
+    resetPullVisual(false);
+    g = { kind: "done" };
+    live = false;
+    haptics.impact("medium");
+    if (dir > 0) finishAndNext();
+    else goChapter(prev);
+    return true;
   }
 
-  /** Lets go of a pull: switches chapter past the threshold, otherwise springs back. */
-  function endPull(cancelled: boolean) {
-    const p = pull;
-    const go = !cancelled && pullReady;
-    pull = null;
-    pullArmed = false;
+  function resetPullVisual(animate: boolean) {
     if (paged) slideX = 0;
     else if (stripEl) {
-      stripEl.style.transition = "transform 180ms ease-out";
+      stripEl.style.transition = animate ? "transform 180ms ease-out" : "none";
       stripEl.style.transform = "";
     }
-    if (!go || !p) return;
-    haptics.impact("medium");
-    if (p.dir > 0) finishAndNext();
-    else goChapter(prev);
+  }
+
+  /** Lets go of a pull short of the limit: springs back. */
+  function endPull() {
+    pull = null;
+    resetPullVisual(true);
   }
 
   // ---- long-press a page: save / share it ------------------------------------------------
@@ -654,12 +657,11 @@
       // webtoon: the strip follows the finger; dy < 0 = up at the bottom = next chapter
       const dir = dy < 0 ? 1 : -1;
       if ((dir > 0 && g.atBottom) || (dir < 0 && g.atTop)) {
-        setPull(dir, dir > 0 ? "bottom" : "top", Math.abs(dy));
+        if (setPull(dir, dir > 0 ? "bottom" : "top", Math.abs(dy))) return;
         if (stripEl) stripEl.style.transform = `translateY(${-dir * pull!.px}px)`;
         return;
       }
       pull = null; // dragged back past where it started
-      pullArmed = false;
       if (stripEl) stripEl.style.transform = "";
     } else if (g.kind === "swipe") {
       // forward = towards the next page: a leftward drag in L→R, rightward in R→L, upward in vertical
@@ -667,11 +669,10 @@
       const delta = (da < 0 ? 1 : -1) * (rtl ? -1 : 1);
       if (canTurnPage(delta)) {
         pull = null;
-        pullArmed = false;
         slideX = da;
       } else {
         // past the first/last page: pull for the previous/next chapter from that side
-        setPull(delta as 1 | -1, vertical ? (da < 0 ? "bottom" : "top") : da < 0 ? "right" : "left", Math.abs(da));
+        if (setPull(delta as 1 | -1, vertical ? (da < 0 ? "bottom" : "top") : da < 0 ? "right" : "left", Math.abs(da))) return;
         slideX = Math.sign(da) * pull!.px;
       }
     } else if (g.kind === "pan") {
@@ -693,7 +694,7 @@
     }
     live = false;
     const cancelled = e.type === "touchcancel";
-    if (pull) endPull(cancelled);
+    if (pull) endPull();
     else if (g.kind === "pull" && stripEl) stripEl.style.transform = "";
     else if (g.kind === "pending" && !cancelled && performance.now() - g.t0 < 350) onTap(g.x0, g.y0);
     else if (g.kind === "swipe") {
@@ -952,15 +953,7 @@
   {/if}
 
   {#if pull}
-    {@const way = { bottom: "up", top: "down", right: "left", left: "right" }[pull.side]}
-    {@const which = pull.dir > 0 ? "next" : "previous"}
-    <div class="pull-hint {pull.side}" class:ready={pullReady} style:opacity={Math.min(1, pull.px / (PULL_COMMIT * 0.5))} role="status">
-      <Icon name={{ bottom: "arrow_upward", top: "arrow_downward", right: "chevron_left", left: "chevron_right" }[pull.side]} size={20} />
-      <div class="pull-text">
-        <div class="label-medium">{!pullTarget ? `No ${which} chapter` : pullReady ? `Release for the ${which} chapter` : `Pull ${way} for the ${which} chapter`}</div>
-        {#if pullTarget}<div class="body-small ellipsis">{pullTarget.name}</div>{/if}
-      </div>
-    </div>
+    <PullHint side={pull.side} dir={pull.dir} px={pull.px} target={pullTarget?.name ?? null} />
   {/if}
 
   {#if chromeVisible}
@@ -1190,14 +1183,6 @@
   .err .face { font-size: 40px; }
   .err .msg { max-width: 640px; white-space: pre-line; word-break: break-word; }
   .counter { position: absolute; bottom: calc(10px + var(--safe-bottom)); left: 50%; transform: translateX(-50%); padding: 3px 10px; border-radius: 10px; background: rgb(0 0 0 / 0.55); color: #fff; pointer-events: none; z-index: 5; }
-  .pull-hint { position: absolute; z-index: 6; display: flex; width: max-content; box-sizing: border-box; align-items: center; gap: 10px; max-width: min(78vw, 420px); padding: 8px 14px; border-radius: 18px; background: rgb(30 30 30 / 0.92); color: #eee; pointer-events: none; transition: background 120ms, color 120ms; }
-  .pull-hint.ready { background: var(--primary); color: var(--on-primary); }
-  .pull-hint.bottom { bottom: calc(18px + var(--safe-bottom)); left: 50%; transform: translateX(-50%); }
-  .pull-hint.top { top: calc(18px + var(--safe-top)); left: 50%; transform: translateX(-50%); }
-  .pull-hint.left, .pull-hint.right { top: 50%; transform: translateY(-50%); max-width: 60vw; }
-  .pull-hint.right { right: 12px; }
-  .pull-hint.left { left: 12px; }
-  .pull-text { min-width: 0; }
   .chrome { position: absolute; z-index: 20; color: var(--on-surface); background: color-mix(in srgb, var(--surface-container) 92%, transparent); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
   .chrome.top { top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 4px; height: calc(64px + var(--safe-top)); padding: var(--safe-top) 8px 0; box-sizing: border-box; animation: from-top 200ms var(--ease); }
   .titles { flex: 1; min-width: 0; margin-left: 4px; }
