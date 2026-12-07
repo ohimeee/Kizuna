@@ -2,6 +2,8 @@
 
 <img src="./docs/art/print.gif" width="100%" alt="A woodblock print being pulled: two books tied with a red cord to a phone, under a full moon"/>
 
+<img src="./assets/icon.png" width="104" alt="Kizuna icon"/>
+
 # Kizuna <sub><sup>絆</sup></sub>
 
 ### Light novels and manga, bound together in one Android app.
