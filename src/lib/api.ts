@@ -87,6 +87,9 @@ export interface Chapter {
   scanlator?: string | null;
 }
 
+/** An automatic backup in the app's backups folder. */
+export interface AutoBackup { name: string; date: number; size: number }
+
 /** Edit: the user's own title / cover / notes (null = the source's). */
 export interface NovelCustom { title: string | null; cover: string | null; notes: string | null; sourceTitle: string }
 
@@ -163,6 +166,10 @@ export const api = {
   backupImport: async (bytes: Uint8Array) =>
     invoke<BackupImportResult>("backup_import", isAndroid ? { base64: await toBase64(bytes) } : bytes),
   backupCreate: (path?: string) => invoke<BackupCreateResult>("backup_create", { path: path ?? null }),
+  backupAutoRun: (hours: number, keep: number, force = false) => invoke<string | null>("backup_auto_run", { hours, keep, force }),
+  backupAutoList: () => invoke<AutoBackup[]>("backup_auto_list"),
+  backupAutoRead: async (name: string) => new Uint8Array(await invoke<ArrayBuffer>("backup_auto_read", { name })),
+  backupAutoSave: (name: string, path?: string) => invoke<boolean>("backup_auto_save", { name, path: path ?? null }),
   backupFileName: () => invoke<string>("backup_file_name"),
   /** CSV of the library (title, author, source, categories…); false when the save was cancelled. */
   libraryExport: (path?: string) => invoke<boolean>("library_export", { path: path ?? null }),

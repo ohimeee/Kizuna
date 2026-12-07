@@ -8,6 +8,7 @@ pub mod downloads;
 pub mod library_csv;
 pub mod manga;
 pub mod migrate;
+pub mod autobackup;
 pub mod plugins;
 mod smoke;
 
@@ -216,6 +217,10 @@ pub fn run() {
             commands::log_breadcrumb,
             commands::backup_import,
             commands::backup_create,
+            commands::backup_auto_run,
+            commands::backup_auto_list,
+            commands::backup_auto_read,
+            commands::backup_auto_save,
             commands::library_export,
             commands::library_export_file_name,
             commands::app_arch,

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { getVersion } from "@tauri-apps/api/app";
-  import { api, type Category } from "$lib/api";
+  import { api, errorText, type AutoBackup, type Category } from "$lib/api";
+  import { formatDate, formatTime } from "$lib/format";
   import { iosUpdate } from "$lib/iosUpdate.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import ThemePicker from "$lib/components/ThemePicker.svelte";
@@ -130,6 +131,45 @@
     toast("Image cache cleared");
   }
   let clearDbOpen = $state(false);
+
+  // Automatic backups: the list (Save elsewhere / Restore).
+  let autoOpen = $state(false);
+  let autoList = $state<AutoBackup[]>([]);
+  async function openAutoBackups() {
+    autoList = await api.backupAutoList().catch(() => []);
+    autoOpen = true;
+  }
+  async function backupNow() {
+    try {
+      await api.backupAutoRun(settings.values.autoBackupHours, settings.values.autoBackupKeep, true);
+      toast("Backup made");
+    } catch (e) {
+      toast(`Couldn't back up: ${errorText(e)}`);
+    }
+    autoList = await api.backupAutoList().catch(() => []);
+  }
+  async function saveAuto(b: AutoBackup) {
+    try {
+      let path: string | undefined;
+      if (!isAndroid) {
+        const { save } = await import("@tauri-apps/plugin-dialog");
+        const chosen = await save({ defaultPath: b.name, filters: [{ name: "Kizuna backup", extensions: ["tachibk"] }] });
+        if (!chosen) return;
+        path = chosen;
+      }
+      if (await api.backupAutoSave(b.name, path)) toast("Backup saved");
+    } catch (e) {
+      toast(`Couldn't save: ${errorText(e)}`);
+    }
+  }
+  async function restoreAuto(b: AutoBackup) {
+    autoOpen = false;
+    try {
+      await backupImport.runBytes(await api.backupAutoRead(b.name));
+    } catch (e) {
+      toast(`Couldn't restore: ${errorText(e)}`);
+    }
+  }
   let clearDbKeepRead = $state(true);
   async function clearDatabase() {
     clearDbOpen = false;
@@ -487,6 +527,20 @@
         <button class="row link btn-row" disabled={backupCreate.creating} onclick={() => backupCreate.run()}>
           <Icon name="upload" /><span>{backupCreate.creating ? "Creating backup…" : "Create backup"}</span>
         </button>
+        <label class="row link">
+          <Icon name="schedule" />
+          <span class="two-line"><span>Automatic backups</span><span class="body-small muted">Kept in the app; save one elsewhere to survive an uninstall</span></span>
+          <select class="interval" value={settings.values.autoBackupHours} onchange={(e) => settings.set("autoBackupHours", Number((e.target as HTMLSelectElement).value))}>
+            <option value={0}>Off</option>
+            <option value={12}>Every 12 hours</option>
+            <option value={24}>Daily</option>
+            <option value={48}>Every 2 days</option>
+            <option value={168}>Weekly</option>
+          </select>
+        </label>
+        <button class="row link btn-row" onclick={openAutoBackups}>
+          <Icon name="history" /><span>Automatic backups…</span>
+        </button>
         <button class="row link btn-row" disabled={libraryExport.exporting} onclick={() => libraryExport.run()}>
           <Icon name="list" />
           <span class="two-line"><span>{libraryExport.exporting ? "Exporting…" : "Export library list"}</span><span class="body-small muted">A CSV of your titles, authors, sources and categories</span></span>
@@ -640,6 +694,31 @@
   {/snippet}
 </Dialog>
 
+<Dialog bind:open={autoOpen} title="Automatic backups" width={460}>
+  {#if autoList.length === 0}
+    <p class="muted">None yet. {settings.values.autoBackupHours ? "The first one is made shortly after the app starts." : "Automatic backups are off."}</p>
+  {:else}
+    <div class="auto-list">
+      {#each autoList as b (b.name)}
+        <div class="auto-row">
+          <span class="two-line"><span>{formatDate(b.date)} {formatTime(b.date)}</span><span class="body-small muted">{Math.max(1, Math.round(b.size / 1024))} KB</span></span>
+          <button class="btn text" onclick={() => saveAuto(b)}>Save</button>
+          <button class="btn text" onclick={() => restoreAuto(b)}>Restore</button>
+        </div>
+      {/each}
+    </div>
+  {/if}
+  <label class="opt-row">Keep the newest
+    <select class="interval" value={settings.values.autoBackupKeep} onchange={(e) => settings.set("autoBackupKeep", Number((e.target as HTMLSelectElement).value))}>
+      {#each [2, 3, 5, 10] as n}<option value={n}>{n}</option>{/each}
+    </select>
+  </label>
+  {#snippet actions()}
+    <button class="btn text" onclick={backupNow}>Back up now</button>
+    <button class="btn" onclick={() => (autoOpen = false)}>Done</button>
+  {/snippet}
+</Dialog>
+
 <Dialog bind:open={clearDbOpen} title="Clear database?">
   <p>Titles that aren't in your library are forgotten. Titles with downloaded chapters always stay.</p>
   <label class="opt-row"><input type="checkbox" bind:checked={clearDbKeepRead} /> Keep titles you've read (their history stays)</label>
@@ -667,6 +746,10 @@
   .auto-cats .chip { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--outline); background: none; color: var(--on-surface-variant); font: inherit; font-size: 14px; font-weight: 500; }
   .auto-cats .chip.on { background: var(--secondary-container); border-color: transparent; color: var(--on-secondary-container); }
   .opt-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
+  .auto-list { display: flex; flex-direction: column; margin-bottom: 8px; }
+  .auto-row { display: flex; align-items: center; gap: 4px; min-height: 52px; }
+  .auto-row .two-line { flex: 1; display: flex; flex-direction: column; }
+  .opt-row .interval { margin-left: auto; }
   .interval { margin-left: auto; height: 36px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--outline); background: var(--surface); color: var(--on-surface); font: inherit; font-size: 14px; }
   .link { justify-content: flex-start; padding: 0 8px; border-radius: var(--radius-m); }
   .btn-row { width: 100%; border: none; background: none; text-align: left; }

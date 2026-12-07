@@ -86,6 +86,9 @@ export const defaults = {
   /** Android: downloads wait while the phone is on mobile data. */
   downloadOnlyWifi: false,
 
+  /** Automatic backups (More -> Data): every N hours (0 = off), keeping the newest few. */
+  autoBackupHours: 168,
+  autoBackupKeep: 5,
   /** A count of unread updates on the Updates tab. */
   showUpdatesBadge: true,
   /** Android: block screenshots / screen recording and blank the app in Recents. */

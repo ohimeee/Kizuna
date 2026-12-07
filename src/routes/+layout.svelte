@@ -88,9 +88,22 @@
   // The Updates tab's unread count: after each navigation and when the app comes back to the front.
   afterNavigate(() => updatesBadge.refresh());
   onMount(() => {
-    const onVisible = () => document.visibilityState === "visible" && updatesBadge.refresh();
+    const autoBackup = () => {
+      const v = settings.values;
+      if (settings.loaded && v.autoBackupHours > 0) api.backupAutoRun(v.autoBackupHours, v.autoBackupKeep).catch(() => {});
+    };
+    // Settings load asynchronously: give them a moment before the first check.
+    const first = setTimeout(autoBackup, 15000);
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      updatesBadge.refresh();
+      autoBackup();
+    };
     document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
+    return () => {
+      clearTimeout(first);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   });
 
   // Android: More -> Secure screen (FLAG_SECURE on the activity window).

@@ -162,6 +162,8 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
   manga_page_save: () => "Pictures/Kizuna",
   manga_page_share: () => null,
   updates_unread_count: () => 12,
+  backup_auto_run: () => null,
+  backup_auto_list: () => [{ name: "kizuna_auto_1796600000000.tachibk", date: 1796600000000, size: 48213 }, { name: "kizuna_auto_1796000000000.tachibk", date: 1796000000000, size: 47100 }],
   novel_custom_get: () => ({ title: null, cover: null, notes: "Picked up from the forum thread.", sourceTitle: "Shadow Slave" }),
   novel_custom_set: () => null,
   novel_cover_set_bytes: () => null,

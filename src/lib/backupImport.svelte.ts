@@ -27,9 +27,15 @@ class BackupImportStore {
   }
 
   private async run(file: File) {
+    await this.runBytes(new Uint8Array(await file.arrayBuffer()));
+  }
+
+  /** Imports a backup's bytes (a picked file, or an automatic backup being restored). */
+  async runBytes(bytes: Uint8Array) {
+    if (this.importing) return;
     this.importing = true;
     try {
-      const result = await api.backupImport(new Uint8Array(await file.arrayBuffer()));
+      const result = await api.backupImport(bytes);
       const known = new Set(settings.values.mangaRepos);
       const fresh = [...new Set(result.repos.map((r) => r.trim()))].filter((r) => r && !known.has(r));
       if (fresh.length) settings.set("mangaRepos", [...settings.values.mangaRepos, ...fresh]);

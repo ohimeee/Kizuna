@@ -21,6 +21,8 @@ pub struct AppState {
     pub image_cache: std::path::PathBuf,
     /// `<app data>/covers`: covers the user set (Edit, or a manga page's "Set as cover").
     pub covers: std::path::PathBuf,
+    /// `<app data>/backups`: automatic backups.
+    pub backups: std::path::PathBuf,
 }
 
 impl AppState {
@@ -54,6 +56,7 @@ impl AppState {
             default_downloads,
             image_cache,
             covers: data_dir.join("covers"),
+            backups: data_dir.join("backups"),
         })
     }
 }
@@ -1426,20 +1429,58 @@ pub fn backup_file_name() -> String {
 /// picker copies it where the user wants it (`path` is ignored).
 #[tauri::command]
 pub async fn backup_create(app: tauri::AppHandle, state: Shared<'_>, path: Option<String>) -> CmdResult<BackupCreateResult> {
-    let (bytes, summary) = blocking(&state, |s| {
-        let names = source_names(s)?;
-        let repos: Vec<String> = s
-            .db
-            .settings()?
-            .get("mangaRepos")
-            .and_then(|v| v.as_array())
-            .map(|a| a.iter().filter_map(|r| r.as_str().map(str::to_string)).collect())
-            .unwrap_or_default();
-        crate::backup::export(&s.db, &names, &repos)
-    })
-    .await?;
+    let (bytes, summary) = blocking(&state, backup_bytes).await?;
     let saved = save_bytes(&app, bytes, &backup_file_name(), "application/octet-stream", path).await?;
     Ok(BackupCreateResult { summary, saved })
+}
+
+fn backup_bytes(s: &AppState) -> anyhow::Result<(Vec<u8>, crate::backup::ExportSummary)> {
+    let names = source_names(s)?;
+    let repos: Vec<String> = s
+        .db
+        .settings()?
+        .get("mangaRepos")
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|r| r.as_str().map(str::to_string)).collect())
+        .unwrap_or_default();
+    crate::backup::export(&s.db, &names, &repos)
+}
+
+/// Automatic backups: makes one when the newest is `hours` old (0 = off; `force`: right now),
+/// keeping `keep`.
+/// Returns the new backup's name, or null when none was due.
+#[tauri::command]
+pub async fn backup_auto_run(state: Shared<'_>, hours: u32, keep: usize, force: Option<bool>) -> CmdResult<Option<String>> {
+    blocking(&state, move |s| {
+        let now = db::now_ms();
+        if force != Some(true) && !crate::autobackup::due(&crate::autobackup::list(&s.backups), hours, now) {
+            return Ok(None);
+        }
+        let (bytes, _) = backup_bytes(s)?;
+        let path = crate::autobackup::write(&s.backups, &bytes, now, keep)?;
+        Ok(path.file_name().map(|n| n.to_string_lossy().into_owned()))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn backup_auto_list(state: Shared<'_>) -> CmdResult<Vec<crate::autobackup::AutoBackup>> {
+    blocking(&state, |s| Ok(crate::autobackup::list(&s.backups))).await
+}
+
+/// An automatic backup's bytes (restore hands them to the import).
+#[tauri::command]
+pub async fn backup_auto_read(state: Shared<'_>, name: String) -> CmdResult<tauri::ipc::Response> {
+    let bytes = blocking(&state, move |s| Ok(std::fs::read(crate::autobackup::file(&s.backups, &name)?)?)).await?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// Copies an automatic backup somewhere the user picks (Android: "Save to…"; desktop: `path`).
+#[tauri::command]
+pub async fn backup_auto_save(app: tauri::AppHandle, state: Shared<'_>, name: String, path: Option<String>) -> CmdResult<bool> {
+    let n = name.clone();
+    let bytes = blocking(&state, move |s| Ok(std::fs::read(crate::autobackup::file(&s.backups, &n)?)?)).await?;
+    save_bytes(&app, bytes, &name, "application/octet-stream", path).await
 }
 
 /// Source id -> name, for installed novel plugins and every manga source seen.
