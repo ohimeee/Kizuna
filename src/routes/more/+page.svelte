@@ -2,6 +2,7 @@
   import { getVersion } from "@tauri-apps/api/app";
   import { api, errorText, type AutoBackup, type Category } from "$lib/api";
   import { formatDate, formatTime } from "$lib/format";
+  import { appLock } from "$lib/appLock.svelte";
   import { iosUpdate } from "$lib/iosUpdate.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import ThemePicker from "$lib/components/ThemePicker.svelte";
@@ -131,6 +132,22 @@
     toast("Image cache cleared");
   }
   let clearDbOpen = $state(false);
+
+  /** App lock: turning it on needs a screen lock on the phone and one successful unlock. */
+  async function toggleAppLock(e: Event) {
+    const box = e.target as HTMLInputElement;
+    const on = box.checked;
+    box.checked = settings.values.appLock; // until confirmed
+    if (!on) {
+      if (await appLock.authenticate()) settings.set("appLock", false);
+      return;
+    }
+    if (!(await invoke<boolean>("app_lock_available").catch(() => false))) {
+      toast("Set a screen lock (PIN, pattern or password) in Android settings first");
+      return;
+    }
+    if (await appLock.authenticate()) settings.set("appLock", true);
+  }
 
   // Automatic backups: the list (Save elsewhere / Restore).
   let autoOpen = $state(false);
@@ -394,6 +411,25 @@
         <h2 class="label-large">Security</h2>
         <label class="row link toggle">
           <Icon name="lock" />
+          <span class="two-line"><span>App lock</span><span class="body-small muted">Fingerprint, face or your screen lock to open Kizuna</span></span>
+          <input type="checkbox" checked={settings.values.appLock} onchange={toggleAppLock} />
+          <span class="switch"></span>
+        </label>
+        {#if settings.values.appLock}
+          <label class="row link">
+            <Icon name="schedule" />
+            <span class="two-line"><span>Lock after</span></span>
+            <select class="interval" value={settings.values.appLockAfter} onchange={(e) => settings.set("appLockAfter", Number((e.target as HTMLSelectElement).value))}>
+              <option value={0}>Every time</option>
+              <option value={1}>1 minute away</option>
+              <option value={5}>5 minutes away</option>
+              <option value={10}>10 minutes away</option>
+              <option value={30}>30 minutes away</option>
+            </select>
+          </label>
+        {/if}
+        <label class="row link toggle">
+          <Icon name="security" />
           <span class="two-line"><span>Secure screen</span><span class="body-small muted">No screenshots, and the app shows blank in recent apps</span></span>
           <input type="checkbox" checked={settings.values.secureScreen} onchange={(e) => settings.set("secureScreen", (e.target as HTMLInputElement).checked)} />
           <span class="switch"></span>

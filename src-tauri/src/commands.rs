@@ -845,6 +845,43 @@ pub async fn cookies_clear(app: tauri::AppHandle) -> CmdResult<()> {
     Ok(())
 }
 
+/// App lock: whether this device can confirm the user (Android: a screen lock is set). False on
+/// desktop, where App lock isn't offered.
+#[tauri::command]
+pub async fn app_lock_available(app: tauri::AppHandle) -> bool {
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        if let Some(b) = app.try_state::<tauri_plugin_kizuna_browser::Browser<tauri::Wry>>() {
+            return b.can_authenticate().unwrap_or(false);
+        }
+    }
+    let _ = app;
+    false
+}
+
+/// App lock: fingerprint / face / screen lock. True when the user confirmed.
+#[tauri::command]
+pub async fn app_lock_authenticate(app: tauri::AppHandle) -> CmdResult<bool> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        return tauri::async_runtime::spawn_blocking(move || {
+            let b = app
+                .try_state::<tauri_plugin_kizuna_browser::Browser<tauri::Wry>>()
+                .ok_or_else(|| "App lock isn't available".to_string())?;
+            b.authenticate("Unlock Kizuna")
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok(true)
+    }
+}
+
 /// Android: whether battery optimisation still applies (it can stop background updates).
 /// Always false elsewhere.
 #[tauri::command]

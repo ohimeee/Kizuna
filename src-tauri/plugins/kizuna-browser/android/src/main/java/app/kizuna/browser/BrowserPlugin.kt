@@ -48,6 +48,7 @@ import org.json.JSONTokener
 @InvokeArg class PathArgs { lateinit var path: String }
 @InvokeArg class OnArgs { var on: Boolean = false }
 @InvokeArg class OrientationArgs { var mode: String = "free" }
+@InvokeArg class AuthArgs { var title: String = "Unlock Kizuna" }
 @InvokeArg class ShareFileArgs { lateinit var path: String; var mime: String = "image/*"; var title: String? = null }
 @InvokeArg class SaveFileArgs { lateinit var path: String; lateinit var name: String; var mime: String = "application/octet-stream" }
 
@@ -303,6 +304,58 @@ class BrowserPlugin(private val activity: Activity) : Plugin(activity) {
       activity.startActivity(Intent.createChooser(send, args.title))
       invoke.resolve()
     }
+  }
+
+  /** App lock: whether the phone has a screen lock (PIN, pattern, password) to confirm with. */
+  @Command fun canAuthenticate(invoke: Invoke) {
+    val km = activity.getSystemService(android.content.Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
+    invoke.resolve(JSObject().put("ok", km.isDeviceSecure))
+  }
+
+  /**
+   * App lock: asks for a fingerprint / face or the phone's screen lock. Resolves `{ ok }`, with
+   * `error` when it was cancelled or failed. Android 10+: the system biometric prompt (screen
+   * lock allowed); Android 8-9: the "confirm your screen lock" screen.
+   */
+  @Command fun authenticate(invoke: Invoke) {
+    val args = invoke.parseArgs(AuthArgs::class.java)
+    activity.runOnUiThread {
+      val sdk = android.os.Build.VERSION.SDK_INT
+      if (sdk >= android.os.Build.VERSION_CODES.Q) {
+        val b = android.hardware.biometrics.BiometricPrompt.Builder(activity).setTitle(args.title)
+        if (sdk >= android.os.Build.VERSION_CODES.R) {
+          b.setAllowedAuthenticators(
+            android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or
+              android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+          )
+        } else {
+          @Suppress("DEPRECATION") b.setDeviceCredentialAllowed(true)
+        }
+        b.build().authenticate(
+          android.os.CancellationSignal(),
+          activity.mainExecutor,
+          object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) {
+              invoke.resolve(JSObject().put("ok", true))
+            }
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+              invoke.resolve(JSObject().put("ok", false).put("error", errString?.toString() ?: "cancelled"))
+            }
+          },
+        )
+      } else {
+        val km = activity.getSystemService(android.content.Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
+        @Suppress("DEPRECATION")
+        val intent = km.createConfirmDeviceCredentialIntent(args.title, null)
+        if (intent == null) invoke.resolve(JSObject().put("ok", true)) // no screen lock set
+        else startActivityForResult(invoke, intent, "authResult")
+      }
+    }
+  }
+
+  @ActivityCallback
+  private fun authResult(invoke: Invoke, result: ActivityResult) {
+    invoke.resolve(JSObject().put("ok", result.resultCode == Activity.RESULT_OK))
   }
 
   /** Shares a file in the app's cache (a manga page) through the app's FileProvider. */

@@ -83,6 +83,12 @@ struct SaveFileResult {
     saved: bool,
 }
 
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct AuthResult {
+    ok: bool,
+}
+
 #[derive(Serialize)]
 struct ShareFileArgs<'a> {
     path: &'a str,
@@ -150,6 +156,21 @@ impl<R: Runtime> Browser<R> {
     /// Android: clears the WebView's cookies (shared with Mihon extensions).
     pub fn clear_cookies(&self) -> Result<(), String> {
         self.call::<serde_json::Value>("clearCookies", ()).map(|_| ())
+    }
+
+    /// Android: whether the phone has a screen lock (App lock needs one).
+    pub fn can_authenticate(&self) -> Result<bool, String> {
+        self.call::<AuthResult>("canAuthenticate", ()).map(|r| r.ok)
+    }
+
+    /// Android: fingerprint / face / screen lock. Ok(true) when confirmed. Blocks until the
+    /// prompt closes: call it off the main thread.
+    pub fn authenticate(&self, title: &str) -> Result<bool, String> {
+        #[derive(Serialize)]
+        struct A<'a> {
+            title: &'a str,
+        }
+        self.call::<AuthResult>("authenticate", A { title }).map(|r| r.ok)
     }
 
     /// Android: true while battery optimisation applies to the app.

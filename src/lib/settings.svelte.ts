@@ -91,6 +91,10 @@ export const defaults = {
   autoBackupKeep: 5,
   /** A count of unread updates on the Updates tab. */
   showUpdatesBadge: true,
+  /** Android: App lock (fingerprint / screen lock) and how long the app may sit in the
+   *  background before it locks again (minutes; 0 = every time). */
+  appLock: false,
+  appLockAfter: 1,
   /** Android: block screenshots / screen recording and blank the app in Recents. */
   secureScreen: false,
   /** Android: the background update's notification gives counts only, no titles. */

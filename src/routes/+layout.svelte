@@ -23,6 +23,8 @@
   import { onMount, tick, untrack } from "svelte";
   import { afterNavigate, goto, onNavigate } from "$app/navigation";
   import { updatesBadge } from "$lib/updatesBadge.svelte";
+  import { appLock } from "$lib/appLock.svelte";
+  import AppLock from "$lib/components/AppLock.svelte";
   import { startUsageTracking } from "$lib/usage.svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { handleAndroidBack } from "$lib/androidBack";
@@ -42,6 +44,7 @@
     const shownAt = performance.now();
     settings.load().then(async () => {
       api.logBreadcrumb("settings loaded");
+      appLock.start();
       onboarding.checkFirstRun();
       await tick();
       // Startup is quicker than a blink, so hold the splash long enough to be seen (asked
@@ -95,7 +98,8 @@
     // Settings load asynchronously: give them a moment before the first check.
     const first = setTimeout(autoBackup, 15000);
     const onVisible = () => {
-      if (document.visibilityState !== "visible") return;
+      if (document.visibilityState !== "visible") return appLock.onHidden();
+      appLock.onVisible();
       updatesBadge.refresh();
       autoBackup();
     };
@@ -178,6 +182,7 @@
   </div>
 {/if}
 {#if settings.loaded && onboarding.open}<Onboarding />{/if}
+{#if settings.loaded && appLock.locked}<AppLock />{/if}
 <BackupImportDialog />
 <Toasts />
 <UpdateDialog />
