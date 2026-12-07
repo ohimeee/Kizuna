@@ -22,6 +22,11 @@
     gap: 4px;
     padding: 0 20px 20px;
   }
+  /* The same 4 px inset as CoverCard's .card, so each grey tile is exactly the size of the
+     cover that replaces it. */
+  .sk-card {
+    padding: 4px;
+  }
   .sk-cover {
     position: relative;
     aspect-ratio: 2 / 3;
