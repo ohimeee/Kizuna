@@ -35,7 +35,7 @@
     settings.set(key, Math.min(max, Math.max(min, next)));
   }
 
-  type BoolKey = "fullscreen" | "showBatteryAndTime" | "showVerticalSeekbar" | "removeExtraSpacing" | "bionicReading" | "autoScroll" | "volumeKeys" | "volumeKeysInverted";
+  type BoolKey = "fullscreen" | "showBatteryAndTime" | "showVerticalSeekbar" | "removeExtraSpacing" | "bionicReading" | "autoScroll" | "volumeKeys" | "volumeKeysInverted" | "readerSkipRead" | "readerSkipFiltered" | "readerSkipDuplicates";
   const allToggles: { key: BoolKey; label: string; sub?: string; android?: boolean }[] = [
     { key: "fullscreen", label: "Fullscreen", sub: "F11 also toggles it" },
     { key: "showBatteryAndTime", label: "Battery & time", sub: "Battery, progress and clock strip at the bottom" },
@@ -45,6 +45,9 @@
     { key: "autoScroll", label: "Auto-scroll", sub: "Space pauses and resumes" },
     { key: "volumeKeys", label: "Volume keys scroll", sub: "Volume down goes down a screen", android: true },
     { key: "volumeKeysInverted", label: "Invert volume keys", android: true },
+    { key: "readerSkipRead", label: "Skip read chapters", sub: "Next and previous pass over chapters you've read" },
+    { key: "readerSkipFiltered", label: "Skip filtered chapters", sub: "Pass over chapters the title's chapter filters hide" },
+    { key: "readerSkipDuplicates", label: "Skip duplicate chapters", sub: "Pass over other releases of the same chapter number" },
   ];
   const toggles = $derived(allToggles.filter((t) => (!t.android || isAndroid) && (t.key !== "volumeKeysInverted" || v.volumeKeys)));
 </script>

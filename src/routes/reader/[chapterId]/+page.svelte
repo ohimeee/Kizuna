@@ -7,6 +7,8 @@
   import { page } from "$app/state";
   import { afterNavigate, goto } from "$app/navigation";
   import { api, errorText, type Chapter } from "$lib/api";
+  import { missingBetween, neighbour } from "$lib/reader/chapterNav";
+  import { hiddenByPrefs, prefsFor } from "$lib/chapterPrefs";
   import Icon from "$lib/components/Icon.svelte";
   import ChapterListPanel from "$lib/reader/ChapterListPanel.svelte";
   import ReaderSettingsPanel from "$lib/reader/ReaderSettingsPanel.svelte";
@@ -58,8 +60,15 @@
   let pull = $state(0);
 
   const index = $derived(chapters.findIndex((c) => c.id === chapterId));
-  const prev = $derived(index > 0 ? chapters[index - 1] : null);
-  const next = $derived(index >= 0 && index < chapters.length - 1 ? chapters[index + 1] : null);
+  let downloadedIds = $state<Set<number>>(new Set());
+  const skipRules = $derived({ skipRead: s.readerSkipRead, skipFiltered: s.readerSkipFiltered, skipDuplicates: s.readerSkipDuplicates });
+  const isHidden = $derived.by(() => {
+    const p = prefsFor(s.chapterPrefsBySeries, s.chapterPrefsDefault, chapter?.novelId ?? 0);
+    return (c: Chapter) => hiddenByPrefs(c, p, downloadedIds);
+  });
+  const prev = $derived(index >= 0 ? neighbour(chapters, chapterId, -1, skipRules, isHidden) : null);
+  const next = $derived(index >= 0 ? neighbour(chapters, chapterId, 1, skipRules, isHidden) : null);
+  const missing = $derived(chapter && next ? missingBetween(chapter, next) : 0);
   const percent = $derived(progressPercent(firstVisible, paragraphs.length, atEnd));
 
   // ---- theme ------------------------------------------------------------------------------
@@ -99,6 +108,7 @@
         const view = await api.novelGet(ch.novelId);
         if (gen !== loadGen) return;
         chapters = view.chapters;
+        downloadedIds = new Set(view.downloaded ?? []);
         novelTitle = view.novel.title;
       }
       const text = await api.chapterContent(id);
@@ -532,6 +542,7 @@
         <div class="end">
           <div class="body-medium finished">Finished: {chapter?.name}</div>
           {#if next}
+            {#if missing}<div class="body-small missing"><Icon name="warning" size={16} />{missing} {missing === 1 ? "chapter" : "chapters"} missing before the next one</div>{/if}
             <button class="btn next-pill" onclick={finishAndNext}>Next: {next.name}<Icon name="chevron_right" size={18} /></button>
           {:else}
             <div class="body-small finished">No more chapters</div>
@@ -712,6 +723,7 @@
   article :global(b.bionic) {
     font-weight: 700;
   }
+  .missing { display: flex; align-items: center; gap: 6px; color: var(--error); }
   .end {
     display: flex;
     flex-direction: column;

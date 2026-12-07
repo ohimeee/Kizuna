@@ -30,6 +30,16 @@ type Row = { id: number; read: boolean; bookmark: boolean; chapterNumber: number
 
 const passes = (t: TriState, has: boolean) => t === "off" || (t === "only" ? has : !has);
 
+/** Whether the filters hide one chapter (the readers' "skip filtered chapters"). */
+export function hiddenByPrefs(c: { id: number; read: boolean; bookmark: boolean }, p: ChapterPrefs, downloaded: ReadonlySet<number>): boolean {
+  return !(passes(p.unread, !c.read) && passes(p.bookmarked, c.bookmark) && passes(p.downloaded, downloaded.has(c.id)));
+}
+
+/** The prefs in force for a title: its own, else the saved default. */
+export function prefsFor(bySeries: Record<string, ChapterPrefs>, fallback: Partial<ChapterPrefs>, novelId: number): ChapterPrefs {
+  return bySeries[String(novelId)] || { ...DEFAULT_CHAPTER_PREFS, ...fallback };
+}
+
 /** The rows to show. `chapters` comes in reading order (source order, oldest first). */
 export function applyChapterPrefs<T extends Row>(chapters: T[], p: ChapterPrefs, downloaded: ReadonlySet<number>): T[] {
   let list = chapters.filter(

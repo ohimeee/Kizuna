@@ -37,6 +37,11 @@ export const defaults = {
   /** Chapter list options per title (details page sheet) and the "Set as default" choice. */
   chapterPrefsBySeries: {} as Record<string, ChapterPrefs>,
   chapterPrefsDefault: { ...DEFAULT_CHAPTER_PREFS } as ChapterPrefs,
+  /** Readers' next / previous chapter passes over chapters already read, chapters the title's
+   *  chapter-list filters hide, and other releases of the same chapter number. */
+  readerSkipRead: false,
+  readerSkipFiltered: true,
+  readerSkipDuplicates: false,
   libraryUnreadOnly: false,
   /** Library filters (Mihon's started / bookmarked / completed), each "only these" when on. */
   libraryStartedOnly: false,

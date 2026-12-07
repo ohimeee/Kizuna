@@ -6,6 +6,8 @@
   import { page } from "$app/state";
   import { afterNavigate, goto } from "$app/navigation";
   import { api, errorText, type Chapter } from "$lib/api";
+  import { missingBetween, neighbour } from "$lib/reader/chapterNav";
+  import { hiddenByPrefs, prefsFor } from "$lib/chapterPrefs";
   import Icon from "$lib/components/Icon.svelte";
   import ChapterListPanel from "$lib/reader/ChapterListPanel.svelte";
   import { mangaApi, mangaPageImage, type MangaPageRef } from "$lib/manga";
@@ -69,8 +71,15 @@
   // Next / previous skip the groups hidden on the details page (Groups chip).
   const order = $derived(readingOrder(chapters, (chapter && s.excludedScanlators[String(chapter.novelId)]) || [], chapterId));
   const index = $derived(order.findIndex((c) => c.id === chapterId));
-  const prev = $derived(index > 0 ? order[index - 1] : null);
-  const next = $derived(index >= 0 && index < order.length - 1 ? order[index + 1] : null);
+  let downloadedIds = $state<Set<number>>(new Set());
+  const skipRules = $derived({ skipRead: s.readerSkipRead, skipFiltered: s.readerSkipFiltered, skipDuplicates: s.readerSkipDuplicates });
+  const isHidden = $derived.by(() => {
+    const p = prefsFor(s.chapterPrefsBySeries, s.chapterPrefsDefault, chapter?.novelId ?? 0);
+    return (c: Chapter) => hiddenByPrefs(c, p, downloadedIds);
+  });
+  const prev = $derived(index >= 0 ? neighbour(order, chapterId, -1, skipRules, isHidden) : null);
+  const next = $derived(index >= 0 ? neighbour(order, chapterId, 1, skipRules, isHidden) : null);
+  const missing = $derived(chapter && next ? missingBetween(chapter, next) : 0);
   const percent = $derived(progressPercent(current, pages.length, atEnd));
 
   let loadGen = 0;
@@ -95,6 +104,7 @@
         const view = await api.novelGet(ch.novelId);
         if (gen !== loadGen) return;
         chapters = view.chapters;
+        downloadedIds = new Set(view.downloaded ?? []);
         title = view.novel.title;
         sourceId = view.novel.sourceId;
         baseUrl = view.source?.baseUrl ?? null;
@@ -746,6 +756,7 @@
         <div class="end">
           <div class="body-medium">Finished: {chapter?.name}</div>
           {#if next}
+            {#if missing}<div class="body-small missing"><Icon name="warning" size={16} />{missing} {missing === 1 ? "chapter" : "chapters"} missing before the next one</div>{/if}
             <button class="btn" onclick={finishAndNext}>Next: {next.name}<Icon name="chevron_right" size={18} /></button>
           {:else}<div class="body-small muted">No more chapters</div>{/if}
         </div>
@@ -871,6 +882,10 @@
           </select>
         </div>
       {/if}
+      <div class="label-large">Chapters</div>
+      <label class="row-s"><span>Skip read chapters</span><input type="checkbox" checked={s.readerSkipRead} onchange={(e) => settings.set("readerSkipRead", (e.target as HTMLInputElement).checked)} /></label>
+      <label class="row-s"><span>Skip filtered chapters</span><input type="checkbox" checked={s.readerSkipFiltered} onchange={(e) => settings.set("readerSkipFiltered", (e.target as HTMLInputElement).checked)} /></label>
+      <label class="row-s"><span>Skip duplicate chapters</span><input type="checkbox" checked={s.readerSkipDuplicates} onchange={(e) => settings.set("readerSkipDuplicates", (e.target as HTMLInputElement).checked)} /></label>
       {#if isAndroid}
         <div class="label-large">Orientation</div>
         <div class="seg">
@@ -949,6 +964,7 @@
   /* Screen: the whole page, scaled up or down; Stretch: fills the screen, ignoring the shape. */
   .paged.fit-screen .page, .paged.fit-stretch .page { width: 100vw; height: 100vh; height: 100cqh; max-width: none; object-fit: contain; background: none; }
   .paged.fit-stretch .page { object-fit: fill; }
+  .missing { display: flex; align-items: center; gap: 6px; color: var(--error); }
   .end { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 48px 0 64px; }
   .center { display: grid; place-items: center; align-content: center; gap: 12px; height: 100%; text-align: center; padding: 32px; }
   .err .face { font-size: 40px; }
