@@ -465,7 +465,7 @@
         </div>
         {#if nextChapter}
           <a class="btn resume" href={readerHref(n.kind, nextChapter.id)}>
-            <Icon name="play_arrow" fill />{anyRead ? "Continue" : "Start"} · {nextChapter.name}
+            <Icon name="play_arrow" fill /><span class="btn-label">{anyRead ? "Continue" : "Start"} · {nextChapter.name}</span>
           </a>
         {/if}
         <div class="scroll">

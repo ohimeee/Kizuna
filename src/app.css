@@ -126,6 +126,15 @@ img {
 .icon-btn:disabled { opacity: 0.38; cursor: default; background: transparent; }
 .icon-btn.active { color: var(--primary); }
 
+/* A long label (a chapter name) inside a .btn: one line, cut with an ellipsis inside the pill. */
+.btn-label {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.btn:has(.btn-label) { max-width: 100%; }
+.btn:has(.btn-label) > :not(.btn-label) { flex-shrink: 0; }
 .btn {
   display: inline-flex;
   align-items: center;

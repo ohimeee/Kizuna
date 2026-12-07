@@ -940,7 +940,7 @@
           <div class="body-medium">Finished: {chapter?.name}</div>
           {#if next}
             {#if missing}<div class="body-small missing"><Icon name="warning" size={16} />{missing} {missing === 1 ? "chapter" : "chapters"} missing before the next one</div>{/if}
-            <button class="btn" onclick={finishAndNext}>Next: {next.name}<Icon name="chevron_right" size={18} /></button>
+            <button class="btn next-pill" onclick={finishAndNext}><span class="btn-label">Next: {next.name}</span><Icon name="chevron_right" size={18} /></button>
           {:else}<div class="body-small muted">No more chapters</div>{/if}
         </div>
       </div>
