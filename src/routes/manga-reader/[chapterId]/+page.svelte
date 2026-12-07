@@ -360,6 +360,25 @@
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   };
   const panOf = (v: { x: number; y: number }) => ({ x: v.x, y: v.y });
+  /** How far a page wider than the screen can pan each way at the current zoom (0 = it fits). */
+  const overflowX = () => Math.max(0, (pageSize().w * zoom - viewSize().w) / 2);
+
+  /** Paged: a page loaded. Smart fit learns whether it's a spread; a page wider than the screen
+   *  starts at the zoom start side (auto: the left edge for L→R, the right edge for R→L). */
+  function onPageLoad(img: HTMLImageElement) {
+    spread = img.naturalWidth > img.naturalHeight;
+    applyZoomStart();
+  }
+  async function applyZoomStart() {
+    await tick();
+    if (!isTouch || !paged || zoom > 1.01 || g) return;
+    const mx = overflowX();
+    if (!mx) return;
+    const side = s.mangaZoomStart === "auto" ? (rtl ? "right" : "left") : s.mangaZoomStart;
+    live = true;
+    pan = { x: side === "left" ? mx : side === "right" ? -mx : 0, y: 0 };
+    requestAnimationFrame(() => (live = false));
+  }
   /** Is there a page in this chapter that way? delta -1 = back, +1 = forward. */
   const canTurnPage = (delta: number) => (delta > 0 ? current < pages.length - 1 : current > 0);
 
@@ -477,7 +496,11 @@
       } else {
         if (Math.hypot(dx, dy) < 10) return;
         const alongAxis = vertical ? Math.abs(dy) > Math.abs(dx) : Math.abs(dx) > Math.abs(dy);
-        g.kind = zoom > 1.01 ? "pan" : alongAxis ? "swipe" : "none";
+        // A page wider than the screen (smart fit spreads, fit height) pans at 100 % too, until its
+        // edge: dragging on past the edge it already shows turns the page instead.
+        const mx = !vertical && zoom <= 1.01 ? overflowX() : 0;
+        const atEdge = (dx < 0 && g.pan0.x <= -mx + 1) || (dx > 0 && g.pan0.x >= mx - 1);
+        g.kind = zoom > 1.01 || (mx > 0 && !(alongAxis && atEdge)) ? "pan" : alongAxis ? "swipe" : "none";
         live = true;
       }
     }
@@ -694,8 +717,19 @@
   /** Grayscale / invert as one CSS filter on the page images (none when both are off). */
   const pageFilter = $derived([s.mangaGrayscale && "grayscale(1)", s.mangaInvert && "invert(1)"].filter(Boolean).join(" ") || "none");
   /** The fit in effect: the strip has no screen/stretch fit (they mean width there). */
-  const fit = $derived(paged || (s.mangaFit !== "screen" && s.mangaFit !== "stretch") ? s.mangaFit : "width");
-  const fitClass = $derived(`fit-${fit}`);
+  const fit = $derived(paged || (s.mangaFit !== "screen" && s.mangaFit !== "stretch" && s.mangaFit !== "smart") ? s.mangaFit : "width");
+  /** Smart fit, per page: spreads fill the height (and pan), other pages fit the screen. */
+  let spread = $state(false);
+  const fitClass = $derived(`fit-${fit === "smart" ? (spread ? "height" : "screen") : fit}`);
+  // A new fit can make the page wider or narrower than the screen: start it over.
+  $effect(() => {
+    void fitClass;
+    void s.mangaZoomStart;
+    untrack(() => {
+      if (zoom <= 1.01) pan = { x: 0, y: 0 };
+      applyZoomStart();
+    });
+  });
 </script>
 
 <svelte:window onkeydown={onKey} />
@@ -730,7 +764,7 @@
       {#if p}
         <div class="page-wrap" class:live bind:this={wrapEl} style:transform={vertical ? `translate(${pan.x}px, ${pan.y + slideX}px) scale(${zoom})` : `translate(${pan.x + slideX}px, ${pan.y}px) scale(${zoom})`}>
           {#key `${current}-${failed[current] ?? 0}`}
-            <img class="page" src={src(p, current)} alt="Page {current + 1}" draggable="false" onerror={() => retry(current)} />
+            <img class="page" src={src(p, current)} alt="Page {current + 1}" draggable="false" onload={(e) => onPageLoad(e.currentTarget as HTMLImageElement)} onerror={() => retry(current)} />
           {/key}
         </div>
       {/if}
@@ -821,12 +855,27 @@
           Also the default for others.
         {/if}
       </div>
-      <div class="label-large">Fit</div>
-      <div class="seg">
-        {#each paged ? [["screen", "Screen"], ["width", "Width"], ["height", "Height"], ["original", "Original"], ["stretch", "Stretch"]] : [["width", "Width"], ["height", "Height"], ["original", "Original"]] as [f, label]}
-          <button class:on={fit === f} onclick={() => settings.set("mangaFit", f as typeof s.mangaFit)}>{label}</button>
-        {/each}
-      </div>
+      {#if paged}
+        <div class="row-s"><span>Fit</span>
+          <select class="pick" value={fit} onchange={(e) => settings.set("mangaFit", (e.target as HTMLSelectElement).value as typeof s.mangaFit)}>
+            {#each [["screen", "Fit screen"], ["smart", "Smart fit"], ["width", "Fit width"], ["height", "Fit height"], ["original", "Original size"], ["stretch", "Stretch"]] as [f, label]}<option value={f}>{label}</option>{/each}
+          </select>
+        </div>
+        {#if !vertical}
+          <div class="row-s"><span>Wide pages start at</span>
+            <select class="pick" value={s.mangaZoomStart} onchange={(e) => settings.set("mangaZoomStart", (e.target as HTMLSelectElement).value as typeof s.mangaZoomStart)}>
+              {#each [["auto", "Automatic"], ["left", "Left"], ["right", "Right"], ["center", "Centre"]] as [v, label]}<option value={v}>{label}</option>{/each}
+            </select>
+          </div>
+        {/if}
+      {:else}
+        <div class="label-large">Fit</div>
+        <div class="seg">
+          {#each [["width", "Width"], ["height", "Height"], ["original", "Original"]] as [f, label]}
+            <button class:on={fit === f} onclick={() => settings.set("mangaFit", f as typeof s.mangaFit)}>{label}</button>
+          {/each}
+        </div>
+      {/if}
       {#if !paged && fit === "width"}
         <div class="row-s"><span>Strip width</span>
           <span class="stepper">
@@ -946,7 +995,7 @@
   .swatch.custom { background: none; overflow: hidden; }
   .dim-slider { margin: 0 12px; }
   .dim-val { width: 40px; text-align: right; font-variant-numeric: tabular-nums; }
-  .stage.paged { display: grid; place-items: center; overflow: hidden; }
+  .stage.paged { display: grid; place-items: center; grid-template: minmax(0, 1fr) / minmax(0, 1fr); overflow: hidden; }
   .strip { margin: 0 auto; display: flex; flex-direction: column; align-items: center; }
   .slot { width: 100%; min-height: 200px; display: flex; justify-content: center; }
   .page { display: block; max-width: 100%; background: #1a1a1a; }
@@ -959,7 +1008,7 @@
   .stage.touch:not(.paged) { touch-action: pan-x pan-y; }
   .hidden { display: none; }
   .paged.fit-width .page { width: 100vw; max-height: none; height: auto; }
-  .paged.fit-height .page { height: 100vh; height: 100cqh; width: auto; }
+  .paged.fit-height .page { height: 100vh; height: 100cqh; width: auto; max-width: none; }
   .paged.fit-original .page { max-width: none; }
   /* Screen: the whole page, scaled up or down; Stretch: fills the screen, ignoring the shape. */
   .paged.fit-screen .page, .paged.fit-stretch .page { width: 100vw; height: 100vh; height: 100cqh; max-width: none; object-fit: contain; background: none; }

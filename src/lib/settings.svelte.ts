@@ -107,8 +107,11 @@ export const defaults = {
   mangaModeBySeries: {} as Record<string, MangaMode>,
   /** Scanlators hidden from a title's chapter list, by novel id. */
   excludedScanlators: {} as Record<string, string[]>,
-  /** "screen" and "stretch" are paged-only; the webtoon strip shows them as "width". */
-  mangaFit: "width" as "width" | "height" | "original" | "screen" | "stretch",
+  /** "screen", "stretch" and "smart" are paged-only; the webtoon strip shows them as "width".
+   *  Smart: a two-page spread (wider than tall) fills the height and pans; other pages fit the screen. */
+  mangaFit: "width" as "width" | "height" | "original" | "screen" | "stretch" | "smart",
+  /** Paged: which side of a page wider than the screen shows first (auto = the side reading starts from). */
+  mangaZoomStart: "auto" as "auto" | "left" | "right" | "center",
   mangaPageGap: false,
   /** Tap zones (Mihon's navigation layouts), per reading style; the defaults are the old fixed ones. */
   mangaTapPaged: "rightLeft" as TapLayout,
