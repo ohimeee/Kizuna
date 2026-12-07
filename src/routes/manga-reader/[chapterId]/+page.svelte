@@ -125,7 +125,9 @@
         sourceId = view.novel.sourceId;
         baseUrl = view.source?.baseUrl ?? null;
       }
-      const list = await mangaApi.pages(id);
+      // Fetched ahead while the previous chapter was ending (see prepareNext), or now.
+      const list = nextPages.get(id) ?? (await mangaApi.pages(id));
+      nextPages.delete(id);
       if (gen !== loadGen) return;
       resetPageQueue();
       pages = list;
@@ -818,6 +820,34 @@
     const base = mangaPageImage(sourceId, p);
     return failed[i] ? `${base}&r=${failed[i]}` : base;
   };
+
+  // ---- the next chapter, fetched ahead -----------------------------------------------------
+  // Near the end of a chapter the next one's page list and first pages are fetched, so the pull or
+  // the Next button opens it with its first page already in the image cache (as Mihon does).
+  const NEXT_PRELOAD_PAGES = 3;
+  const nextPages = new Map<number, MangaPageRef[]>();
+  let nextPreloads: HTMLImageElement[] = [];
+  let preparedFor: number | null = null;
+  $effect(() => {
+    const n = next;
+    const nearEnd = !loading && pages.length > 0 && current >= pages.length - 3;
+    if (!n || !nearEnd || preparedFor === n.id) return;
+    preparedFor = n.id;
+    untrack(() => prepareNext(n));
+  });
+  async function prepareNext(n: Chapter) {
+    try {
+      const list = nextPages.get(n.id) ?? (await mangaApi.pages(n.id));
+      nextPages.set(n.id, list);
+      nextPreloads = list.slice(0, NEXT_PRELOAD_PAGES).map((p) => {
+        const img = new Image();
+        img.src = mangaPageImage(sourceId, p);
+        return img;
+      });
+    } catch {
+      preparedFor = null; // try again later in the chapter
+    }
+  }
 
   // ---- page loading order -----------------------------------------------------------------
   // Pages are fetched in reading order, a few at a time: the page on screen first, then the next
