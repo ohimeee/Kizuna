@@ -17,7 +17,10 @@ export function handleAndroidBack() {
       return;
     }
     const path = location.pathname;
-    if (!TAB_ROOTS.includes(path)) history.back();
+    // More's phone sections (/more?section=settings, then ?section=appearance) are pages of their
+    // own: back goes up one level, not straight to Library.
+    const inSection = new URLSearchParams(location.search).has("section");
+    if (!TAB_ROOTS.includes(path) || inSection) history.back();
     else if (path !== "/library" && path !== "/") goto("/library");
     else void exit(0);
   }).catch((e) => console.warn("back button handler", e));
