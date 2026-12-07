@@ -175,6 +175,16 @@
         </span>
       </button>
     {/if}
+    {#if settings.values.libraryDownloadedOnly && !immersive}
+      <!-- Mihon's second strip: the library only shows titles with downloads. Stacks under incognito. -->
+      <button class="incognito-bar downloaded-bar" title="Click to turn off Downloaded only" onclick={() => settings.set("libraryDownloadedOnly", false)}>
+        <span class="inc-msg">
+          <Icon name="download" size={15} />
+          <b>Downloaded only</b>
+          <span class="inc-sub">The library shows titles with downloaded chapters</span>
+        </span>
+      </button>
+    {/if}
     <div class="app" class:immersive>
       {#if !immersive}<NavRail />{/if}
       <main use:swipeBack={{ enabled: canSwipeBack, onBack: swipedBack }}>{@render children()}</main>
@@ -233,6 +243,8 @@
     cursor: pointer;
   }
   .incognito-bar:hover { background: color-mix(in srgb, currentColor 10%, var(--tertiary-container, var(--secondary-container))); }
+  .downloaded-bar { background: var(--primary); color: var(--on-primary); }
+  .downloaded-bar:hover { background: color-mix(in srgb, currentColor 10%, var(--primary)); }
   .inc-msg { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
   .inc-msg b { font-weight: 600; white-space: nowrap; }
   .inc-sub { opacity: 0.8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
