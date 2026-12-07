@@ -9,6 +9,9 @@
 //!
 //!   kimg://localhost/i?c=<file>                       a cover the user set (<app data>/covers)
 //!
+//!   `&t=1` on a direct image: a cover thumbnail (at most THUMB_WIDTH wide, cached beside the
+//!   original), so a grid doesn't decode dozens of full-size covers.
+//!
 //! (On Windows the webview addresses it as http://kimg.localhost/...)
 
 use std::collections::HashMap;
@@ -116,9 +119,40 @@ fn serve(
         std::fs::create_dir_all(cache_dir)?;
         super::image(host, &source, &url, page.as_deref(), &path)?;
     }
+    let thumb = parsed.query_pairs().any(|(k, v)| k == "t" && v == "1");
+    if thumb && let Some(bytes) = thumbnail(&path) {
+        return Ok((bytes, "image/jpeg"));
+    }
     let bytes = std::fs::read(&path)?;
     let mime = sniff(&bytes);
     Ok((bytes, mime))
+}
+
+/// Cover thumbnails: about the size a grid tile shows on a phone screen (3 per row at ~2.6x).
+const THUMB_WIDTH: u32 = 360;
+
+/// A cached image's thumbnail (`<file>.thumb`), made on first use. None when the image can't be
+/// decoded (AVIF, JPEG XL), so the original is served instead. Small images are their own thumbnail.
+fn thumbnail(original: &Path) -> Option<Vec<u8>> {
+    let mut thumb_path = original.as_os_str().to_os_string();
+    thumb_path.push(".thumb");
+    let thumb_path = PathBuf::from(thumb_path);
+    if let Ok(b) = std::fs::read(&thumb_path) {
+        return Some(b);
+    }
+    let img = image::ImageReader::open(original).ok()?.with_guessed_format().ok()?.decode().ok()?;
+    if img.width() <= THUMB_WIDTH {
+        return None;
+    }
+    let h = ((img.height() as u64 * THUMB_WIDTH as u64) / img.width() as u64).max(1) as u32;
+    let small = img.resize_exact(THUMB_WIDTH, h, image::imageops::FilterType::Triangle).into_rgb8();
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85).encode_image(&small).ok()?;
+    let tmp = thumb_path.with_extension("thumb-part");
+    if std::fs::write(&tmp, &out).is_ok() {
+        let _ = std::fs::rename(&tmp, &thumb_path);
+    }
+    Some(out)
 }
 
 /// Downloads an image for a JS manga plugin (page URLs are already image URLs), sending the
@@ -215,6 +249,25 @@ pub fn cache_size(dir: &Path) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::sniff;
+
+    #[test]
+    fn thumbnails_shrink_big_covers_and_skip_small_ones() {
+        let dir = std::env::temp_dir().join(format!("kizuna-thumb-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let big = dir.join("big");
+        image::RgbImage::from_pixel(1000, 1500, image::Rgb([200, 30, 60])).save_with_format(&big, image::ImageFormat::Png).unwrap();
+        let out = super::thumbnail(&big).expect("a thumbnail");
+        assert_eq!(sniff(&out), "image/jpeg");
+        let t = image::load_from_memory(&out).unwrap();
+        assert_eq!((t.width(), t.height()), (super::THUMB_WIDTH, 540));
+        assert!(dir.join("big.thumb").is_file(), "cached");
+        assert_eq!(super::thumbnail(&big).unwrap(), out, "served from the cache");
+        let small = dir.join("small");
+        image::RgbImage::new(200, 300).save_with_format(&small, image::ImageFormat::Png).unwrap();
+        assert!(super::thumbnail(&small).is_none());
+        assert!(super::thumbnail(&dir.join("missing")).is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn sniffs_common_formats() {

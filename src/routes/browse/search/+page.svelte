@@ -14,7 +14,7 @@
   import Icon from "$lib/components/Icon.svelte";
   import { sources } from "$lib/sources.svelte";
   import { settings } from "$lib/settings.svelte";
-  import { mangaApi, mangaImage, mangaSourceFilter, type CachedSource } from "$lib/manga";
+  import { mangaApi, mangaCover, mangaSourceFilter, type CachedSource } from "$lib/manga";
   import { hasMihon } from "$lib/platform";
 
   /** At most this many sources are searched at once (some sites are slow). */
@@ -162,7 +162,7 @@
   const empty = $derived(rows.filter((r) => (r.state === "done" && r.items.length === 0) || r.state === "error"));
   const moreHref = (r: Row) =>
     (kind === "manga" && hasMihon ? `/browse/manga/${r.id}` : `/browse/${r.id}`) + `?q=${encodeURIComponent(searched)}`;
-  const cover = (r: Row, n: BrowseItem) => (kind === "manga" && hasMihon ? mangaImage(r.id, n.cover) : n.cover);
+  const cover = (r: Row, n: BrowseItem) => (kind === "manga" && hasMihon ? mangaCover(r.id, n.cover) : n.cover);
 </script>
 
 <div class="screen">

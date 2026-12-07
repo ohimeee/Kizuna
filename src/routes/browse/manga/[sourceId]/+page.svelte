@@ -5,7 +5,7 @@
   import CoverCard from "$lib/components/CoverCard.svelte";
   import { settings } from "$lib/settings.svelte";
   import Icon from "$lib/components/Icon.svelte";
-  import { mangaApi, mangaImage, type CachedSource } from "$lib/manga";
+  import { mangaApi, mangaCover, type CachedSource } from "$lib/manga";
   import { onMount, untrack } from "svelte";
 
   const sourceId = $derived(page.params.sourceId ?? "");
@@ -113,7 +113,7 @@
     {#if items.length}
       <div class="grid">
         {#each settings.values.browseHideInLibrary ? items.filter((n) => !n.favorite) : items as n (n.url)}
-          <CoverCard href="/novel/{n.id}" title={n.title} cover={mangaImage(sourceId, n.cover)} inLibrary={n.favorite} />
+          <CoverCard href="/novel/{n.id}" title={n.title} cover={mangaCover(sourceId, n.cover)} inLibrary={n.favorite} />
         {/each}
       </div>
     {/if}

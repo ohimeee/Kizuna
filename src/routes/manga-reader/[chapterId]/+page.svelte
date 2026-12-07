@@ -400,7 +400,17 @@
 
   /** Paged: a page loaded. Smart fit learns whether it's a spread; a page wider than the screen
    *  starts at the zoom start side (auto: the left edge for L→R, the right edge for R→L). */
+  // Paged: the page shows once it's fully decoded (a spinner until then), instead of painting in
+  // piece by piece.
+  let pageReady = $state(false);
+  $effect(() => {
+    void current;
+    void failed[current];
+    pageReady = false;
+  });
+
   function onPageLoad(img: HTMLImageElement) {
+    img.decode().catch(() => {}).then(() => (pageReady = true));
     const isWide = img.naturalWidth > img.naturalHeight;
     wide[current] = isWide;
     if (backHalf && splitting && isWide) half = 1;
@@ -901,9 +911,10 @@
       {#if p}
         <div class="page-wrap" class:live bind:this={wrapEl} style:transform={vertical ? `translate(${pan.x}px, ${pan.y + slideX}px) scale(${zoom})` : `translate(${pan.x + slideX}px, ${pan.y}px) scale(${zoom})`}>
           {#key `${current}-${failed[current] ?? 0}`}
-            <img class="page" class:rotated={rotating && wide[current]} src={src(p, current)} alt="Page {current + 1}" draggable="false" crossorigin={s.mangaCropBorders ? "anonymous" : undefined} style:object-view-box={pageBox(current)} onload={(e) => onPageLoad(e.currentTarget as HTMLImageElement)} onerror={() => retry(current)} />
+            <img class="page" class:ready={pageReady} class:rotated={rotating && wide[current]} decoding="async" src={src(p, current)} alt="Page {current + 1}" draggable="false" crossorigin={s.mangaCropBorders ? "anonymous" : undefined} style:object-view-box={pageBox(current)} onload={(e) => onPageLoad(e.currentTarget as HTMLImageElement)} onerror={() => retry(current)} />
           {/key}
         </div>
+        {#if !pageReady}<div class="page-spin"><div class="spinner"></div></div>{/if}
       {/if}
     {:else}
       <div
@@ -918,6 +929,7 @@
               src={src(p, i)}
               alt="Page {i + 1}"
               loading={Math.abs(i - current) <= PRELOAD_AHEAD ? "eager" : "lazy"}
+              decoding="async"
               draggable="false"
               style:zoom={fit === "width" ? 1 : zoom * wz}
               onerror={() => (failed[i] ?? 0) < 2 && retry(i)}
@@ -1167,6 +1179,9 @@
   /* Screen: the whole page, scaled up or down; Stretch: fills the screen, ignoring the shape. */
   .paged.fit-screen .page, .paged.fit-stretch .page { width: 100vw; height: 100vh; height: 100cqh; max-width: none; object-fit: contain; background: none; }
   .paged.fit-stretch .page { object-fit: fill; }
+  .paged .page { opacity: 0; transition: opacity 120ms; }
+  .paged .page.ready { opacity: 1; }
+  .page-spin { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
   /* Rotate wide pages: turned a quarter clockwise and fitted inside the screen. */
   .paged .page.rotated { position: absolute; left: 50%; top: 50%; width: 100cqh; height: 100cqw; max-width: none; max-height: none; object-fit: contain; background: none; transform: translate(-50%, -50%) rotate(90deg); }
   .missing { display: flex; align-items: center; gap: 6px; color: var(--error); }

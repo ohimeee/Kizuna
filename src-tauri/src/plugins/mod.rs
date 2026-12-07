@@ -289,12 +289,16 @@ pub fn pages(path: &Path, url: &str) -> Result<Vec<PageItem>> {
 
 pub struct PluginStore {
     dir: PathBuf,
+    /// Source id -> plugin file, with the folder's files and modification times it was built from.
+    /// Finding a plugin means running each script for its info, which the image route would
+    /// otherwise do for every cover it fetches.
+    ids: std::sync::Mutex<Option<(Vec<(PathBuf, Option<std::time::SystemTime>)>, std::collections::HashMap<String, PathBuf>)>>,
 }
 
 impl PluginStore {
     pub fn new(dir: PathBuf) -> Result<Self> {
         std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-        Ok(Self { dir })
+        Ok(Self { dir, ids: Default::default() })
     }
 
     pub fn dir(&self) -> &Path {
@@ -318,9 +322,29 @@ impl PluginStore {
 
     /// Path of the installed plugin with this numeric source id.
     pub fn path_for(&self, source_id: &str) -> Result<PathBuf> {
-        self.list()
-            .into_iter()
-            .find_map(|(p, info)| info.ok().filter(|i| i.id == source_id).map(|_| p))
+        let files: Vec<(PathBuf, Option<std::time::SystemTime>)> = {
+            let mut v: Vec<_> = std::fs::read_dir(&self.dir)
+                .map(|it| {
+                    it.flatten()
+                        .map(|e| e.path())
+                        .filter(|p| p.extension().is_some_and(|e| e == "js"))
+                        .map(|p| {
+                            let m = std::fs::metadata(&p).and_then(|m| m.modified()).ok();
+                            (p, m)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            v.sort();
+            v
+        };
+        let mut ids = self.ids.lock().unwrap();
+        if ids.as_ref().is_none_or(|(f, _)| *f != files) {
+            let map = self.list().into_iter().filter_map(|(p, info)| info.ok().map(|i| (i.id, p))).collect();
+            *ids = Some((files, map));
+        }
+        ids.as_ref()
+            .and_then(|(_, map)| map.get(source_id).cloned())
             .ok_or_else(|| anyhow!("source {source_id} is not installed"))
     }
 

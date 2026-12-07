@@ -84,6 +84,12 @@ export function mangaImage(sourceId: string, url: string | null | undefined): st
   return `${KIMG}?s=${encodeURIComponent(sourceId)}&u=${encodeURIComponent(url)}`;
 }
 
+/** A manga cover: the image route's thumbnail (covers are often far bigger than a grid tile). */
+export function mangaCover(sourceId: string, url: string | null | undefined): string | null {
+  const src = mangaImage(sourceId, url);
+  return src && `${src}&t=1`;
+}
+
 /** A reader page whose image URL the source resolves from the page URL. */
 export function mangaPageImage(sourceId: string, page: MangaPageRef): string {
   if (page.local) return `${KIMG}?l=${encodeURIComponent(page.local)}`;
@@ -97,7 +103,7 @@ export function mangaPageImage(sourceId: string, page: MangaPageRef): string {
 export function coverSrc(kind: string | undefined, sourceId: string, cover: string | null): string | null {
   // A cover the user set (Edit / "Set as cover"): a file in the app's covers folder.
   if (cover?.startsWith("kizuna-cover:")) return `${KIMG}?c=${encodeURIComponent(cover.slice(13))}`;
-  return kind === "manga" ? mangaImage(sourceId, cover) : cover;
+  return kind === "manga" ? mangaCover(sourceId, cover) : cover;
 }
 
 /** Semver-ish "is a newer than b". */

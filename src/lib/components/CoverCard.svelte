@@ -62,6 +62,15 @@
   // One retry after a short wait (a page of covers arrives at once and one may time out), then
   // the placeholder.
   const src = $derived(cover && retried ? cover + (cover.includes("?") ? "&" : "?") + "retry=1" : cover);
+  /** Shows a cover only once it's fully decoded (a short fade), instead of letting it paint in
+   *  piece by piece; one already in memory shows straight away. */
+  function reveal(img: HTMLImageElement) {
+    const show = () => img.classList.add("shown");
+    if (img.complete && img.naturalWidth) return show();
+    const onLoad = () => img.decode().catch(() => {}).then(show);
+    img.addEventListener("load", onLoad, { once: true });
+    return { destroy: () => img.removeEventListener("load", onLoad) };
+  }
   function onError() {
     if (!retried && cover?.includes("kimg")) {
       setTimeout(() => (retried = true), 1500);
@@ -75,7 +84,7 @@
 <a {href} class="card" class:dimmed title={title}>
   <div class="cover">
     {#if cover && !failed}
-      <img src={src} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={onError} />
+      {#key src}<img use:reveal src={src} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror={onError} />{/key}
     {:else}
       <div class="placeholder"><Icon name="menu_book" size={40} /></div>
     {/if}
@@ -126,6 +135,11 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
+    opacity: 0;
+    transition: opacity 160ms;
+  }
+  img:global(.shown) {
+    opacity: 1;
   }
   .placeholder {
     display: grid;
