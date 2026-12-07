@@ -3,6 +3,7 @@
   import { page } from "$app/state";
   import { api, errorText, type BrowseItem, type BrowseQuery } from "$lib/api";
   import CoverCard from "$lib/components/CoverCard.svelte";
+  import { settings } from "$lib/settings.svelte";
   import { coverSrc } from "$lib/manga";
   import Icon from "$lib/components/Icon.svelte";
   import { sources } from "$lib/sources.svelte";
@@ -145,7 +146,7 @@
   <div class="scroll">
     {#if items.length}
       <div class="grid">
-        {#each items as n (n.url)}
+        {#each settings.values.browseHideInLibrary ? items.filter((n) => !n.favorite) : items as n (n.url)}
           <CoverCard href="/novel/{n.id}" title={n.title} cover={coverSrc(source?.kind, sourceId, n.cover)} inLibrary={n.favorite} />
         {/each}
       </div>

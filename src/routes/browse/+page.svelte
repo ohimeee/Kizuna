@@ -10,6 +10,7 @@
   import { page } from "$app/state";
   import { hasMihon, isMobile } from "$lib/platform";
   import { settings } from "$lib/settings.svelte";
+  import { isPinned, splitPinned, togglePin } from "$lib/pins";
 
   // Novels and manga are separate lists. Desktop's Manga side is the Java engine (Mihon
   // extensions); phones can't run it, so there Manga lists the JS manga sources the same way
@@ -99,6 +100,7 @@
     ),
   ));
   const hiddenNsfw = $derived((index ?? []).filter((e) => ofKind(e.kind) && e.nsfw && installedVersion(e.id) === undefined).length);
+  const split = $derived(splitPinned(shownSources, settings.values.pinnedSources));
   const hasSources = $derived(sources.valid.some((s) => ofKind(s.kind)));
   const broken = $derived(sources.installed.filter((s) => s.error));
   const updates = $derived(
@@ -109,6 +111,36 @@
     }),
   );
 </script>
+
+{#snippet sourceRow(s: (typeof shownSources)[number])}
+            <li>
+              <a class="row" href="/browse/{s.id}">
+                <SourceIcon url={s.iconUrl} />
+                <div class="text">
+                  <div class="body-large">{s.name} {#if s.pluginId && nsfwIds.has(s.pluginId)}<span class="nsfw label-small">18+</span>{/if}</div>
+                  <div class="body-small muted">{s.lang.toUpperCase()}</div>
+                </div>
+                <div class="actions">
+                  <button
+                    class="icon-btn pin"
+                    class:on={isPinned(s.id)}
+                    title={isPinned(s.id) ? "Unpin" : "Pin to the top"}
+                    onclick={(e) => { e.preventDefault(); e.stopPropagation(); togglePin(s.id); }}
+                  ><Icon name="keep" size={20} fill={isPinned(s.id)} /></button>
+                  <button
+                    class="btn text popular"
+                    onclick={(e) => { e.preventDefault(); e.stopPropagation(); goto(`/browse/${s.id}?tab=popular`); }}
+                  >Popular</button>
+                  {#if s.supportsLatest}
+                    <button
+                      class="btn text"
+                      onclick={(e) => { e.preventDefault(); e.stopPropagation(); goto(`/browse/${s.id}?tab=latest`); }}
+                    >Latest</button>
+                  {/if}
+                </div>
+              </a>
+            </li>
+{/snippet}
 
 {#snippet kindSwitch()}
   <div class="seg">
@@ -148,30 +180,15 @@
           <button class="btn tonal" onclick={() => (tab = "extensions")}><Icon name="extension" size={18} />Get sources</button>
         </div>
       {:else}
+        {#if split.pinned.length}
+          <h2 class="section label-large">Pinned</h2>
+          <ul class="list">
+            {#each split.pinned as s (s.id)}{@render sourceRow(s)}{/each}
+          </ul>
+          <h2 class="section label-large">All sources</h2>
+        {/if}
         <ul class="list">
-          {#each shownSources as s (s.id)}
-            <li>
-              <a class="row" href="/browse/{s.id}">
-                <SourceIcon url={s.iconUrl} />
-                <div class="text">
-                  <div class="body-large">{s.name} {#if s.pluginId && nsfwIds.has(s.pluginId)}<span class="nsfw label-small">18+</span>{/if}</div>
-                  <div class="body-small muted">{s.lang.toUpperCase()}</div>
-                </div>
-                <div class="actions">
-                  <button
-                    class="btn text popular"
-                    onclick={(e) => { e.preventDefault(); e.stopPropagation(); goto(`/browse/${s.id}?tab=popular`); }}
-                  >Popular</button>
-                  {#if s.supportsLatest}
-                    <button
-                      class="btn text"
-                      onclick={(e) => { e.preventDefault(); e.stopPropagation(); goto(`/browse/${s.id}?tab=latest`); }}
-                    >Latest</button>
-                  {/if}
-                </div>
-              </a>
-            </li>
-          {/each}
+          {#each split.rest as s (s.id)}{@render sourceRow(s)}{/each}
         </ul>
       {/if}
       {#if broken.length}
@@ -281,6 +298,8 @@
     flex: 1;
     min-width: 0;
   }
+  .pin { color: var(--on-surface-variant); }
+  .pin.on { color: var(--primary); }
   .actions {
     display: flex;
     flex: none;

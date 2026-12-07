@@ -70,6 +70,11 @@ export const defaults = {
   /** Android: downloads wait while the phone is on mobile data. */
   downloadOnlyWifi: false,
 
+  /** Browse: sources pinned to the top of the list (novel source ids and manga source ids). */
+  pinnedSources: [] as string[],
+  /** Browse: leave titles already in the library out of source listings. */
+  browseHideInLibrary: false,
+
   // Manga
   mangaRepos: [] as string[],
   mangaShowNsfw: false,

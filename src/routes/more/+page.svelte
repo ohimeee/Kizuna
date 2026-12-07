@@ -306,6 +306,15 @@
           <span class="switch"></span>
         </label>
       </section>
+      <section>
+        <h2 class="label-large">Browse</h2>
+        <label class="row link toggle">
+          <Icon name="visibility_off" />
+          <span class="two-line"><span>Hide titles already in your library</span><span class="body-small muted">Source listings leave out what you've added</span></span>
+          <input type="checkbox" checked={settings.values.browseHideInLibrary} onchange={(e) => settings.set("browseHideInLibrary", (e.target as HTMLInputElement).checked)} />
+          <span class="switch"></span>
+        </label>
+      </section>
       {/if}
 
       {#if shows("data")}

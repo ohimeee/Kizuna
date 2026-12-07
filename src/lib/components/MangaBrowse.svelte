@@ -5,6 +5,7 @@
   import { errorText } from "$lib/api";
   import Icon from "$lib/components/Icon.svelte";
   import SourceIcon from "$lib/components/SourceIcon.svelte";
+  import { isPinned, splitPinned, togglePin } from "$lib/pins";
   import { toast } from "$lib/components/Toasts.svelte";
   import { mangaApi, mangaSourceFilter, newerVersion, type CachedSource, type InstalledExtension, type MangaEngineStatus, type RepoExtension } from "$lib/manga";
   import { settings } from "$lib/settings.svelte";
@@ -175,6 +176,7 @@
       .filter((s) => !q || s.name.toLowerCase().includes(q))
       .sort((a, b) => a.name.localeCompare(b.name) || a.lang.localeCompare(b.lang)),
   );
+  const split = $derived(splitPinned(sources, settings.values.pinnedSources));
   const installedByPkg = $derived(new Map((installed ?? []).map((e) => [e.pkgName, e])));
   const shownAvailable = $derived(
     (available ?? [])
@@ -191,6 +193,30 @@
   );
   const cleanName = (n: string) => n.replace(/^Tachiyomi:\s*/, "");
 </script>
+
+{#snippet sourceRow(s: (typeof sources)[number])}
+          <li>
+            <a class="row" href="/browse/manga/{s.id}">
+              <SourceIcon url={s.baseUrl ? `https://www.google.com/s2/favicons?sz=64&domain=${new URL(s.baseUrl).hostname}` : null} />
+              <div class="text">
+                <div class="body-large">{s.name}</div>
+                <div class="body-small muted">{s.lang.toUpperCase()}</div>
+              </div>
+              <div class="actions">
+                <button
+                  class="icon-btn pin"
+                  class:on={isPinned(s.id)}
+                  title={isPinned(s.id) ? "Unpin" : "Pin to the top"}
+                  onclick={(e) => { e.preventDefault(); e.stopPropagation(); togglePin(s.id); }}
+                ><Icon name="keep" size={20} fill={isPinned(s.id)} /></button>
+                <button class="btn text" onclick={(e) => { e.preventDefault(); e.stopPropagation(); goto(`/browse/manga/${s.id}?tab=popular`); }}>Popular</button>
+                {#if s.supportsLatest}
+                  <button class="btn text" onclick={(e) => { e.preventDefault(); e.stopPropagation(); goto(`/browse/manga/${s.id}?tab=latest`); }}>Latest</button>
+                {/if}
+              </div>
+            </a>
+          </li>
+{/snippet}
 
 <div class="tabs">
   <button class:on={tab === "sources"} onclick={() => (tab = "sources")}>Sources</button>
@@ -240,24 +266,15 @@
         <button class="btn tonal" onclick={() => (tab = "extensions")}><Icon name="extension" size={18} />Get extensions</button>
       </div>
     {:else}
+      {#if split.pinned.length}
+        <h2 class="section label-large">Pinned</h2>
+        <ul class="list">
+          {#each split.pinned as s (s.id)}{@render sourceRow(s)}{/each}
+        </ul>
+        <h2 class="section label-large">All sources</h2>
+      {/if}
       <ul class="list">
-        {#each sources as s (s.id)}
-          <li>
-            <a class="row" href="/browse/manga/{s.id}">
-              <SourceIcon url={s.baseUrl ? `https://www.google.com/s2/favicons?sz=64&domain=${new URL(s.baseUrl).hostname}` : null} />
-              <div class="text">
-                <div class="body-large">{s.name}</div>
-                <div class="body-small muted">{s.lang.toUpperCase()}</div>
-              </div>
-              <div class="actions">
-                <button class="btn text" onclick={(e) => { e.preventDefault(); e.stopPropagation(); goto(`/browse/manga/${s.id}?tab=popular`); }}>Popular</button>
-                {#if s.supportsLatest}
-                  <button class="btn text" onclick={(e) => { e.preventDefault(); e.stopPropagation(); goto(`/browse/manga/${s.id}?tab=latest`); }}>Latest</button>
-                {/if}
-              </div>
-            </a>
-          </li>
-        {/each}
+        {#each split.rest as s (s.id)}{@render sourceRow(s)}{/each}
       </ul>
     {/if}
   {:else}
@@ -371,7 +388,9 @@
   .row { display: flex; align-items: center; gap: 16px; padding: 10px 12px; border-radius: var(--radius-m); }
   a.row:hover { background: color-mix(in srgb, var(--on-surface) 6%, transparent); }
   .text { flex: 1; min-width: 0; }
-  .actions { display: flex; flex: none; gap: 4px; }
+  .actions { display: flex; flex: none; gap: 4px; align-items: center; }
+  .pin { color: var(--on-surface-variant); }
+  .pin.on { color: var(--primary); }
   .actions .btn { flex: none; width: auto; }
   .repos { margin: 16px 24px 0; padding: 16px; border-radius: var(--radius-l); background: var(--surface-container-low); }
   .repos h2 { margin: 0 0 4px; }
