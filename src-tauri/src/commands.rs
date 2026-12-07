@@ -227,21 +227,51 @@ pub async fn novel_get(state: Shared<'_>, id: i64) -> CmdResult<NovelView> {
 #[tauri::command]
 pub async fn novel_refresh(state: Shared<'_>, id: i64, details: bool, chapters: bool) -> CmdResult<NovelView> {
     blocking(&state, move |s| {
-        let novel = s.db.novel(id)?;
-        if novel.kind == "manga" && !is_js_source(s, &novel.source_id) {
-            manga_refresh(s, &novel, details, chapters)?;
-            return novel_view(s, id);
-        }
-        let path = s.plugins.path_for(&novel.source_id)?;
-        if details {
-            let d = plugins::details(&path, &novel.url)?;
-            s.db.apply_details(id, &d)?;
-        }
-        if chapters {
-            let list = plugins::chapters(&path, &novel.url)?;
-            s.db.sync_chapters(id, &list)?;
-        }
+        refresh_novel(s, id, details, chapters)?;
         novel_view(s, id)
+    })
+    .await
+}
+
+/// Fetches a title's details and/or chapter list from its source into the database.
+fn refresh_novel(s: &AppState, id: i64, details: bool, chapters: bool) -> anyhow::Result<()> {
+    let novel = s.db.novel(id)?;
+    if novel.kind == "manga" && !is_js_source(s, &novel.source_id) {
+        manga_refresh(s, &novel, details, chapters)?;
+        return Ok(());
+    }
+    let path = s.plugins.path_for(&novel.source_id)?;
+    if details {
+        let d = plugins::details(&path, &novel.url)?;
+        s.db.apply_details(id, &d)?;
+    }
+    if chapters {
+        let list = plugins::chapters(&path, &novel.url)?;
+        s.db.sync_chapters(id, &list)?;
+    }
+    Ok(())
+}
+
+/// Moves (or with `remove_old` false, copies) a library title to another source's entry `to`:
+/// fetches the target's details and chapters, then copies library state (migrate.rs).
+/// `delete_downloads` removes the old title's downloaded chapters.
+#[tauri::command]
+pub async fn novel_migrate(
+    state: Shared<'_>,
+    from: i64,
+    to: i64,
+    chapters: bool,
+    categories: bool,
+    remove_old: bool,
+    delete_downloads: bool,
+) -> CmdResult<crate::migrate::Outcome> {
+    blocking(&state, move |s| {
+        refresh_novel(s, to, true, true)?;
+        let out = crate::migrate::migrate(&s.db, from, to, crate::migrate::Options { chapters, categories, remove_old })?;
+        if delete_downloads {
+            s.downloads.delete_novel(&s.db, from)?;
+        }
+        Ok(out)
     })
     .await
 }

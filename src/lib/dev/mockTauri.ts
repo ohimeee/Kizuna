@@ -107,6 +107,7 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
   library_list: () => library,
   novel_get: (a) => novelView(a.id as number),
   novel_refresh: (a) => novelView(a.id as number),
+  novel_migrate: () => ({ read: 12, bookmarks: 1, history: 3 }),
   chapter_get: (a) => {
     const id = a.id as number;
     return chapters(Math.floor(id / 1000)).find((c) => c.id === id);

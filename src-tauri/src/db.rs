@@ -136,6 +136,28 @@ pub struct Chapter {
     pub scanlator: Option<String>,
 }
 
+#[cfg(test)]
+impl Chapter {
+    pub fn test(id: i64, novel_id: i64, name: &str) -> Self {
+        Self {
+            id,
+            novel_id,
+            url: format!("/c/{id}"),
+            name: name.into(),
+            chapter_number: -1.0,
+            date_upload: 0,
+            source_order: id,
+            read: false,
+            bookmark: false,
+            locked: false,
+            last_paragraph: 0,
+            progress: 0,
+            date_fetch: 0,
+            scanlator: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryItem {
@@ -682,6 +704,16 @@ impl Db {
                 source_id: r.get(CHAPTER_N + 4)?,
             })
         })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Last read time per chapter of one title.
+    pub fn history_of(&self, novel_id: i64) -> Result<std::collections::HashMap<i64, i64>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare_cached(
+            "SELECT h.chapter_id, h.last_read FROM history h JOIN chapters c ON c.id = h.chapter_id WHERE c.novel_id = ?1",
+        )?;
+        let rows = stmt.query_map([novel_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 

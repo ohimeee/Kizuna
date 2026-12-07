@@ -188,6 +188,9 @@ export const api = {
   libraryList: () => invoke<LibraryItem[]>("library_list"),
   /** Whole library, or one category (-1 = titles without a category). */
   libraryUpdate: (category?: number) => invoke<LibraryUpdateResult>("library_update", { category: category ?? null }),
+  /** Moves (removeOld) or copies a library title to another source's entry `to`. */
+  novelMigrate: (from: number, to: number, o: { chapters: boolean; categories: boolean; removeOld: boolean; deleteDownloads: boolean }) =>
+    invoke<{ read: number; bookmarks: number; history: number }>("novel_migrate", { from, to, ...o }),
   /** Android: background update every `hours` (0 = off), optionally only on Wi-Fi / while charging. */
   scheduleLibraryUpdates: (hours: number, wifiOnly = false, charging = false) =>
     invoke<void>("library_schedule_updates", { hours, wifiOnly, charging }),

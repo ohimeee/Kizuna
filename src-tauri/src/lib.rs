@@ -7,6 +7,7 @@ pub mod db;
 pub mod downloads;
 pub mod library_csv;
 pub mod manga;
+pub mod migrate;
 pub mod plugins;
 mod smoke;
 
@@ -154,6 +155,7 @@ pub fn run() {
             commands::source_browse,
             commands::novel_get,
             commands::novel_refresh,
+            commands::novel_migrate,
             commands::novel_set_favorite,
             commands::novel_set_categories,
             commands::chapter_get,

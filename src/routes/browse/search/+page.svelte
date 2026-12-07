@@ -2,10 +2,14 @@
   // Global search: one query sent to every installed source of a kind (novels or manga), results
   // in a row per source, like Mihon. Sources with results come first; ones without collapse into
   // a line at the bottom. A new search drops the old one's late answers.
+  // With ?migrate=<id> it picks where a library title moves to (Mihon's Migrate): the title's own
+  // source is left out, and tapping a result asks what to bring over instead of opening it.
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
   import { onMount, tick, untrack } from "svelte";
-  import { api, errorText, type BrowseItem } from "$lib/api";
+  import { api, errorText, type BrowseItem, type NovelView } from "$lib/api";
+  import Dialog from "$lib/components/Dialog.svelte";
+  import { toast } from "$lib/components/Toasts.svelte";
   import CoverCard from "$lib/components/CoverCard.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import { sources } from "$lib/sources.svelte";
@@ -26,7 +30,50 @@
   let generation = 0;
   let input: HTMLInputElement | undefined = $state();
 
+  // ---- migrate mode ----
+  const migrateId = Number(page.url.searchParams.get("migrate")) || null;
+  let from = $state<NovelView | null>(null);
+  let pick = $state<{ row: Row; item: BrowseItem } | null>(null);
+  let pickOpen = $state(false);
+  let migrating = $state(false);
+  let optChapters = $state(true);
+  let optCategories = $state(true);
+  let optDeleteDownloads = $state(false);
+
+  async function startMigrate(row: Row, item: BrowseItem) {
+    pick = { row, item };
+    pickOpen = true;
+  }
+
+  async function doMigrate(removeOld: boolean) {
+    if (!pick || !from || migrating) return;
+    migrating = true;
+    const to = pick.item.id;
+    const oldId = from.novel.id;
+    try {
+      const r = await api.novelMigrate(oldId, to, {
+        chapters: optChapters,
+        categories: optCategories,
+        removeOld,
+        deleteDownloads: removeOld && optDeleteDownloads,
+      });
+      // Per-title settings follow the title.
+      const v = settings.values;
+      if (v.mangaModeBySeries[oldId]) settings.set("mangaModeBySeries", { ...v.mangaModeBySeries, [to]: v.mangaModeBySeries[oldId] });
+      const groups = v.excludedScanlators[String(oldId)];
+      if (groups?.length) settings.set("excludedScanlators", { ...v.excludedScanlators, [String(to)]: groups });
+      toast(`${removeOld ? "Migrated" : "Copied"} to ${pick.row.name}${optChapters ? ` · ${r.read} chapter${r.read === 1 ? "" : "s"} marked read` : ""}`);
+      pickOpen = false;
+      goto(`/novel/${to}`, { replaceState: true });
+    } catch (e) {
+      toast(`Couldn't migrate: ${errorText(e)}`);
+    } finally {
+      migrating = false;
+    }
+  }
+
   onMount(async () => {
+    if (migrateId) from = await api.novelGet(migrateId).catch(() => null);
     if (!sources.loaded) await sources.refresh();
     if (hasMihon) cached = await mangaApi.sourcesCached().catch(() => ({}));
     // Opened without a kind (text shared from another app): search manga when that's all there is.
@@ -41,15 +88,16 @@
   /** The sources one search goes to, A-Z within the kind. */
   function targets(): { id: string; name: string; lang: string }[] {
     const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true });
+    const own = from?.novel.sourceId;
     if (kind === "manga" && hasMihon) {
       const shown = mangaSourceFilter(cached, settings.values.mangaLanguages);
       return Object.entries(cached)
-        .filter(([, s]) => shown(s))
+        .filter(([id, s]) => shown(s) && id !== own)
         .map(([id, s]) => ({ id, name: s.name, lang: s.lang }))
         .sort(byName);
     }
     const want = kind === "manga" ? "manga" : "novel";
-    return sources.valid.filter((s) => (s.kind ?? "novel") === want).map((s) => ({ id: s.id, name: s.name, lang: s.lang })).sort(byName);
+    return sources.valid.filter((s) => (s.kind ?? "novel") === want && s.id !== own).map((s) => ({ id: s.id, name: s.name, lang: s.lang })).sort(byName);
   }
 
   async function searchOne(row: Row, q: string, gen: number) {
@@ -76,7 +124,7 @@
     searched = q;
     rows = targets().map((t) => ({ ...t, state: "waiting", items: [] }));
     // Keep the URL in step, so going back to this page shows the same search.
-    goto(`?kind=${kind}&q=${encodeURIComponent(q)}`, { replaceState: true, keepFocus: true, noScroll: true });
+    goto(`?kind=${kind}&q=${encodeURIComponent(q)}${migrateId ? `&migrate=${migrateId}` : ""}`, { replaceState: true, keepFocus: true, noScroll: true });
     let next = 0;
     const worker = async () => {
       while (gen === generation && next < rows.length) await searchOne(rows[next++], q, gen);
@@ -121,12 +169,20 @@
   <header class="top-bar">
     <button class="icon-btn" title="Back" onclick={() => history.back()}><Icon name="arrow_back" /></button>
     <form class="search-form" onsubmit={submit}>
-      <input bind:this={input} class="text-field search" type="search" enterkeyhint="search" placeholder="Search all sources" bind:value={query} />
+      <input bind:this={input} class="text-field search" type="search" enterkeyhint="search" placeholder={migrateId ? "Search for the new source" : "Search all sources"} bind:value={query} />
     </form>
   </header>
+  {#if migrateId}
+    <div class="migrate-banner body-medium">
+      <Icon name="sync" size={18} />
+      <span>Migrating <b>{from?.novel.title ?? "…"}</b>{from?.sourceName ? ` from ${from.sourceName}` : ""}. Pick where it moves to.</span>
+    </div>
+  {/if}
   <div class="kinds">
-    <button class="chip" class:selected={kind === "novels"} onclick={() => (kind = "novels")}><Icon name="menu_book" size={16} />Novels</button>
-    <button class="chip" class:selected={kind === "manga"} onclick={() => (kind = "manga")}><Icon name="auto_stories" size={16} />Manga</button>
+    {#if !migrateId}
+      <button class="chip" class:selected={kind === "novels"} onclick={() => (kind = "novels")}><Icon name="menu_book" size={16} />Novels</button>
+      <button class="chip" class:selected={kind === "manga"} onclick={() => (kind = "manga")}><Icon name="auto_stories" size={16} />Manga</button>
+    {/if}
     {#if rows.length}
       <span class="progress body-small muted">{rows.length - pending.length} / {rows.length} sources</span>
     {/if}
@@ -152,7 +208,16 @@
           </a>
           <div class="strip">
             {#each r.items as n (n.url)}
-              <div class="cell"><CoverCard href="/novel/{n.id}" title={n.title} cover={cover(r, n)} inLibrary={n.favorite} /></div>
+              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+              <div
+                class="cell"
+                onclickcapture={(e) => {
+                  if (!migrateId) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  startMigrate(r, n);
+                }}
+              ><CoverCard href="/novel/{n.id}" title={n.title} cover={cover(r, n)} inLibrary={n.favorite} /></div>
             {/each}
           </div>
         </section>
@@ -172,7 +237,41 @@
   </div>
 </div>
 
+<Dialog bind:open={pickOpen} title="Migrate to {pick?.row.name ?? ''}?">
+  {#if pick && from}
+    <p class="pick-line"><b>{from.novel.title}</b> → <b>{pick.item.title}</b></p>
+    <label class="opt"><input type="checkbox" bind:checked={optChapters} /> Read chapters, bookmarks and history</label>
+    <label class="opt"><input type="checkbox" bind:checked={optCategories} /> Categories</label>
+    {#if from.downloaded.length}
+      <label class="opt"><input type="checkbox" bind:checked={optDeleteDownloads} /> Delete the old downloads ({from.downloaded.length}) when migrating</label>
+    {/if}
+    <p class="body-small muted">Migrate takes the old entry out of your library; Copy keeps both.</p>
+  {/if}
+  {#snippet actions()}
+    <button class="btn text" disabled={migrating} onclick={() => pick && goto(`/novel/${pick.item.id}`)}>View</button>
+    <span style="flex: 1"></span>
+    <button class="btn text" disabled={migrating} onclick={() => doMigrate(false)}>Copy</button>
+    <button class="btn" disabled={migrating} onclick={() => doMigrate(true)}>
+      {#if migrating}<span class="spinner tiny"></span>{/if}Migrate
+    </button>
+  {/snippet}
+</Dialog>
+
 <style>
+  .migrate-banner {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 16px 8px;
+    padding: 8px 12px;
+    border-radius: var(--radius-m);
+    background: var(--secondary-container);
+    color: var(--on-secondary-container);
+    flex: none;
+  }
+  .pick-line { margin: 0 0 12px; }
+  .opt { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+  .spinner.tiny { width: 14px; height: 14px; border-width: 2px; margin-right: 6px; }
   .search-form { flex: 1; display: flex; }
   .search { flex: 1; width: auto; }
   .kinds { display: flex; align-items: center; gap: 8px; padding: 0 16px 8px; flex: none; }

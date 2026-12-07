@@ -349,6 +349,12 @@
           <button class="action" onclick={() => openUrl(siteUrl)}>
             <Icon name="public" /><span class="label-medium">WebView</span>
           </button>
+          {#if n.favorite}
+            <!-- Move this title to another source (global search in migrate mode). -->
+            <a class="action" href="/browse/search?kind={n.kind === 'manga' ? 'manga' : 'novels'}&q={encodeURIComponent(n.title)}&migrate={n.id}">
+              <Icon name="sync" /><span class="label-medium">Migrate</span>
+            </a>
+          {/if}
         </div>
 
         {#if n.description}
