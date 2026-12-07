@@ -871,8 +871,11 @@
     for (let i = current + 1; i <= Math.min(last, current + ahead); i++) order.push(i);
     if (current > 0) order.push(current - 1);
     let inFlight = Object.keys(requested).filter((k) => !settled.has(+k)).length;
+    // The page on screen downloads alone first (sharing the connection, the first three pages of
+    // a chapter each took ~0.9 s on the emulator, against ~0.3 s for one alone), then a few at once.
+    const limit = paged || settled.has(current) ? MAX_PAGE_FETCHES : 1;
     for (const i of order) {
-      if (inFlight >= MAX_PAGE_FETCHES) break;
+      if (inFlight >= limit) break;
       if (requested[i] || (paged && i === current)) continue;
       requested[i] = true;
       inFlight++;
