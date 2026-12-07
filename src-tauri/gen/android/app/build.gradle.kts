@@ -47,7 +47,6 @@ android {
     }
     buildTypes {
         getByName("debug") {
-            applicationIdSuffix = ".beta"
             resValue("string", "app_name", "Kizuna Beta")
             manifestPlaceholders["usesCleartextTraffic"] = "true"
             isDebuggable = true
@@ -82,6 +81,7 @@ android {
     }
     buildFeatures {
         buildConfig = true
+        resValues = true
     }
 }
 

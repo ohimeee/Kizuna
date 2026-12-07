@@ -102,6 +102,7 @@ private fun ExtensionRegistry.catalogue(params: JsonObject): CatalogueSource =
 
 suspend fun handle(reg: ExtensionRegistry, method: String, p: JsonObject): JsonElement =
     if ((p["source"] as? JsonPrimitive)?.content == LocalSource.ID) LocalSource.handle(method, p)
+    else if (method.startsWith("legacy") || method == "freeSpace") LegacyDownloads.handle(method, p)
     else when (method) {
         "ping" -> JsonPrimitive("pong")
         "localFolder" -> LocalSource.folderName()?.let(::JsonPrimitive) ?: JsonNull

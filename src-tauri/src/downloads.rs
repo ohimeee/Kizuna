@@ -239,7 +239,7 @@ impl Downloads {
 
     /// Picks the paths for a new download: the novel's folder (reused if it already has
     /// downloads, so a renamed title keeps one folder) and a chapter name not already taken.
-    fn target(&self, db: &Db, novel: &Novel, chapter: &Chapter, ext: Option<&str>) -> Result<String> {
+    pub(crate) fn target(&self, db: &Db, novel: &Novel, chapter: &Chapter, ext: Option<&str>) -> Result<String> {
         let folder = match db.novel_download_folder(novel.id)? {
             Some(f) if is_plain_relative(&f) => f,
             _ => {

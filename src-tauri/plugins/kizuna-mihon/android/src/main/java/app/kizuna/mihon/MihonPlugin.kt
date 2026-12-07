@@ -63,6 +63,30 @@ class MihonPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    /** The system folder picker for the old app's folder (moving its downloads in); resolves `{uri}`. */
+    @Command
+    fun pickLegacyFolder(invoke: Invoke) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+        )
+        startActivityForResult(invoke, intent, "legacyFolderPicked")
+    }
+
+    @ActivityCallback
+    private fun legacyFolderPicked(invoke: Invoke, result: ActivityResult) {
+        val uri = result.data?.data
+        if (result.resultCode != Activity.RESULT_OK || uri == null) {
+            invoke.resolve(JSObject().apply { put("uri", null) })
+            return
+        }
+        try {
+            activity.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            invoke.resolve(JSObject().apply { put("uri", uri.toString()) })
+        } catch (e: Exception) {
+            invoke.reject(describe(e))
+        }
+    }
+
     @Command
     fun call(invoke: Invoke) {
         val args = invoke.parseArgs(CallArgs::class.java)

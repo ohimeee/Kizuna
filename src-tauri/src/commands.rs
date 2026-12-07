@@ -1576,6 +1576,127 @@ pub async fn legacy_import(app: tauri::AppHandle, state: Shared<'_>) -> CmdResul
     .await
 }
 
+/// Settings key set once the old app's downloads were moved (or the user skipped it).
+const LEGACY_DOWNLOADS_KEY: &str = "legacyDownloadsAt";
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LegacyDownloadsResult {
+    /// "needsFolder": no access to the old folder (the user picks it); "notFound": the picked
+    /// folder has no downloads; "tooBig": not enough free space; "done".
+    state: &'static str,
+    moved: usize,
+    failed: usize,
+    /// Bytes to copy ("tooBig") or copied ("done").
+    bytes: u64,
+    free: u64,
+    /// Set when the old folder became the local source's folder.
+    local_folder: Option<String>,
+}
+
+/// Moves the old Kotlin app's downloaded chapters in (see legacy_downloads.rs), after
+/// `legacy_import`. `tree` is a folder the user picked when the old one couldn't be opened;
+/// `skip` gives up on it. `None` when there's nothing to move. Progress: `legacy-downloads-progress`.
+#[tauri::command]
+pub async fn legacy_downloads(app: tauri::AppHandle, state: Shared<'_>, tree: Option<String>, skip: bool) -> CmdResult<Option<LegacyDownloadsResult>> {
+    use tauri::{Emitter, Manager};
+    let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let tmp = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("legacy-downloads");
+    blocking(&state, move |s| {
+        let done = |s: &AppState| s.db.set_setting(LEGACY_DOWNLOADS_KEY, &serde_json::json!(crate::db::now_ms()));
+        let Some(old) = crate::legacy::find_db(&data_dir) else { return Ok(None) };
+        if s.db.settings()?.get(LEGACY_DOWNLOADS_KEY).is_some_and(|v| !v.is_null()) {
+            return Ok(None);
+        }
+        let picked = tree.is_some();
+        let Some(tree) = tree.or_else(|| crate::legacy::storage_dir(&old)) else {
+            done(s)?;
+            return Ok(None);
+        };
+        if skip {
+            done(s)?;
+            return Ok(None);
+        }
+        let result = |state, moved, failed, bytes, free, local_folder| LegacyDownloadsResult { state, moved, failed, bytes, free, local_folder };
+        if !s.manga.call::<bool>("legacyAccess", serde_json::json!({ "tree": tree }))? {
+            return Ok(Some(result("needsFolder", 0, 0, 0, 0, None)));
+        }
+        let listing: crate::legacy_downloads::Listing = s.manga.call("legacyList", serde_json::json!({ "tree": tree }))?;
+        if !listing.found && picked {
+            return Ok(Some(result("notFound", 0, 0, 0, 0, None)));
+        }
+        let backup = crate::legacy::read(&old, &tmp)?.backup;
+        let _ = std::fs::remove_dir_all(&tmp);
+        let jobs = crate::legacy_downloads::plan(&backup, &listing, &s.db, |id| s.downloads.is_downloaded(&s.db, id))?;
+        let need: u64 = jobs.iter().map(|j| j.entry.size).sum();
+        let dir = s.downloads.dir();
+        let free: u64 = s.manga.call("freeSpace", serde_json::json!({ "path": dir.to_string_lossy() }))?;
+        if need + 200 * 1024 * 1024 > free {
+            return Ok(Some(result("tooBig", 0, 0, need, free, None)));
+        }
+        let (mut moved, mut failed, mut bytes) = (0, 0, 0u64);
+        for (i, job) in jobs.iter().enumerate() {
+            let _ = app.emit("legacy-downloads-progress", serde_json::json!({ "done": i, "total": jobs.len() }));
+            let attempt = || -> anyhow::Result<u64> {
+                let novel = s.db.novel(job.novel_id)?;
+                let chapter = s.db.chapter(job.chapter_id)?;
+                let is_novel = s.db.novel_kind(job.novel_id)?.as_deref() != Some("manga");
+                anyhow::ensure!(job.entry.dir || !is_novel, "a CBZ for a novel");
+                let ext = if !job.entry.dir { Some("cbz") } else if is_novel { Some("txt") } else { None };
+                let rel = s.downloads.target(&s.db, &novel, &chapter, ext)?;
+                let dest = dir.join(&rel);
+                let part = std::path::PathBuf::from(format!("{}.part", dest.display()));
+                let n: u64 = s.manga.call(
+                    "legacyCopy",
+                    serde_json::json!({ "tree": tree, "id": job.entry.id, "dir": job.entry.dir, "out": part.to_string_lossy() }),
+                )?;
+                if let Err(e) = crate::legacy_downloads::finish(&part, &dest, is_novel) {
+                    let _ = std::fs::remove_dir_all(&part);
+                    let _ = std::fs::remove_file(&part);
+                    return Err(e);
+                }
+                s.db.set_download_path(job.chapter_id, Some(&rel))?;
+                Ok(n)
+            };
+            match attempt() {
+                Ok(n) => {
+                    moved += 1;
+                    bytes += n;
+                }
+                Err(e) => {
+                    failed += 1;
+                    eprintln!("legacy downloads: {}: {e:#}", job.entry.name);
+                }
+            }
+        }
+        let _ = app.emit("legacy-downloads-progress", serde_json::json!({ "done": jobs.len(), "total": jobs.len() }));
+        let local_folder = s.manga.call::<Option<String>>("legacyAdoptLocal", serde_json::json!({ "tree": tree })).unwrap_or(None);
+        done(s)?;
+        Ok(Some(result("done", moved, failed, bytes, free, local_folder)))
+    })
+    .await
+}
+
+/// Android: the system folder picker, for the old Kizuna's folder. Returns its tree URI.
+#[tauri::command]
+pub async fn legacy_folder_pick(app: tauri::AppHandle) -> CmdResult<Option<String>> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        return tauri::async_runtime::spawn_blocking(move || {
+            let mihon = app.try_state::<tauri_plugin_kizuna_mihon::Mihon<tauri::Wry>>().ok_or("not available")?;
+            mihon.pick_legacy_folder()
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = app;
+        Err("Only on Android".into())
+    }
+}
+
 // ---- backup export -------------------------------------------------------------------------
 
 #[derive(Serialize)]

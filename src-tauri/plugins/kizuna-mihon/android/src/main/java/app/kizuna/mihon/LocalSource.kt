@@ -46,7 +46,7 @@ object LocalSource {
         this.context = context.applicationContext
     }
 
-    private val ctx: Context get() = context ?: error("Local source isn't set up yet")
+    internal val ctx: Context get() = context ?: error("Local source isn't set up yet")
 
     // ---- the picked folder ------------------------------------------------------------------
 

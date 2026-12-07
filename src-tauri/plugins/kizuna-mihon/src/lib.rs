@@ -48,6 +48,18 @@ impl<R: Runtime> Mihon<R> {
         let r: PickedFolder = self.0.run_mobile_plugin("pickLocalFolder", ()).map_err(|e| e.to_string())?;
         Ok(r.name)
     }
+
+    /// Opens the system folder picker for the old Kizuna's folder (to move its downloads in).
+    /// Returns the tree URI, read access kept (None when cancelled).
+    pub fn pick_legacy_folder(&self) -> Result<Option<String>, String> {
+        let r: PickedUri = self.0.run_mobile_plugin("pickLegacyFolder", ()).map_err(|e| e.to_string())?;
+        Ok(r.uri)
+    }
+}
+
+#[derive(Deserialize)]
+struct PickedUri {
+    uri: Option<String>,
 }
 
 /// Registers the plugin. On Android it manages a [`Mihon`]; elsewhere it does nothing.

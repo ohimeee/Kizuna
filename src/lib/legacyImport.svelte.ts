@@ -2,6 +2,7 @@
 // library, history and settings in (legacy.rs); this applies the settings the UI owns, installs
 // the manga extensions the library uses, and shows what moved in <LegacyImportDialog>.
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { errorText, type BackupImportResult } from "./api";
 import { mangaApi } from "./manga";
 import { isAndroid } from "./platform";
@@ -16,6 +17,15 @@ export interface LegacyImportResult extends BackupImportResult {
   storageDir: string | null;
 }
 
+export interface LegacyDownloadsResult {
+  state: "needsFolder" | "notFound" | "tooBig" | "done";
+  moved: number;
+  failed: number;
+  bytes: number;
+  free: number;
+  localFolder: string | null;
+}
+
 class LegacyImportStore {
   /** "moving" while Rust reads the old app, "extensions" while installing, then "done". */
   phase = $state<"idle" | "moving" | "extensions" | "done" | "failed">("idle");
@@ -27,6 +37,11 @@ class LegacyImportStore {
   open = $state(false);
   /** Bumped when the library changed, so open screens reload. */
   version = $state(0);
+  /** Moving the old app's downloaded chapters (after the library). */
+  downloads = $state<"idle" | "copying" | "failed" | LegacyDownloadsResult["state"]>("idle");
+  downloadsResult = $state<LegacyDownloadsResult | null>(null);
+  downloadsProgress = $state({ done: 0, total: 0 });
+  downloadsError = $state("");
 
   /** Returns true when there was an old app to move from. */
   async run(): Promise<boolean> {
@@ -48,6 +63,10 @@ class LegacyImportStore {
     if (!r) {
       this.phase = "idle";
       this.open = false;
+      // The library moved on an earlier launch, but the downloads may still be waiting (the
+      // dialog was closed while asking for the folder or for space).
+      await this.moveDownloads();
+      if (this.downloads !== "idle") this.open = true;
       return false;
     }
     this.open = true;
@@ -57,7 +76,38 @@ class LegacyImportStore {
     await this.installExtensions(r);
     this.phase = "done";
     this.version++;
+    await this.moveDownloads();
     return true;
+  }
+
+  /** Copies the old app's downloads in. `tree`: a folder the user picked; `skip`: give up on them. */
+  async moveDownloads(tree: string | null = null, skip = false) {
+    this.downloads = "copying";
+    this.downloadsProgress = { done: 0, total: 0 };
+    const stop = await listen<{ done: number; total: number }>("legacy-downloads-progress", (e) => (this.downloadsProgress = e.payload));
+    try {
+      const r = await invoke<LegacyDownloadsResult | null>("legacy_downloads", { tree, skip });
+      this.downloadsResult = r;
+      this.downloads = r?.state ?? "idle";
+      if (r?.state === "done") this.version++;
+    } catch (e) {
+      this.downloadsError = errorText(e);
+      this.downloads = "failed";
+    } finally {
+      stop();
+    }
+  }
+
+  async pickFolder() {
+    let tree: string | null = null;
+    try {
+      tree = await invoke<string | null>("legacy_folder_pick");
+    } catch (e) {
+      this.downloadsError = errorText(e);
+      this.downloads = "failed";
+      return;
+    }
+    if (tree) await this.moveDownloads(tree);
   }
 
   private applySettings(r: LegacyImportResult) {
