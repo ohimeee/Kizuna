@@ -617,7 +617,7 @@
           <Icon name="upload" /><span>{backupCreate.creating ? "Creating backup…" : "Create backup"}</span>
         </button>
         <button class="row link btn-row" disabled={backupImport.importing} onclick={() => backupImport.pick()}>
-          <Icon name="settings_backup_restore" /><span>{backupImport.importing ? "Importing…" : "Import backup from the phone app"}</span>
+          <Icon name="settings_backup_restore" /><span>{backupImport.importing ? "Restoring…" : isAndroid ? "Restore backup" : "Import backup from the phone app"}</span>
         </button>
         <Select variant="row" icon="schedule" title="Automatic backups" description="Kept in the app; save one elsewhere to survive an uninstall"
           value={settings.values.autoBackupHours} options={[[0, "Off"], [12, "Every 12 hours"], [24, "Daily"], [48, "Every 2 days"], [168, "Weekly"]]}
