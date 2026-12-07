@@ -173,9 +173,9 @@
   </header>
 
   <div class="chips">
-    <button class="chip" class:selected={tab === "popular"} onclick={() => (tab = "popular")}><Icon name="favorite" size={18} />Popular</button>
+    <button class="chip" class:selected={tab === "popular"} onclick={() => (tab = "popular")}><Icon name={isLocal ? "sort_by_alpha" : "favorite"} size={18} />{isLocal ? "A–Z" : "Popular"}</button>
     {#if source?.supportsLatest !== false}
-      <button class="chip" class:selected={tab === "latest"} onclick={() => (tab = "latest")}><Icon name="new_label" size={18} />Latest</button>
+      <button class="chip" class:selected={tab === "latest"} onclick={() => (tab = "latest")}><Icon name={isLocal ? "schedule" : "new_label"} size={18} />{isLocal ? "Recently added" : "Latest"}</button>
     {/if}
     {#if tab === "search"}<span class="chip selected"><Icon name="search" size={18} />{query}</span>{/if}
   </div>
