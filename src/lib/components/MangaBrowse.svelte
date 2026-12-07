@@ -197,6 +197,11 @@
   // The local source (Android) is special: always first, on its own, outside languages and pins.
   const local = $derived(sources.find((s) => s.id === LOCAL_SOURCE_ID));
   const others = $derived(sources.filter((s) => s.id !== LOCAL_SOURCE_ID));
+  // The chosen folder's name, shown on the local card ("" = none chosen yet, null = not loaded)
+  let localFolder = $state<string | null>(null);
+  onMount(() => {
+    mangaApi.localFolder().then((f) => (localFolder = f ?? "")).catch(() => (localFolder = ""));
+  });
   const hasExtensionSources = $derived(Object.keys(cached).some((id) => id !== LOCAL_SOURCE_ID));
   const split = $derived(splitPinned(others, settings.values.pinnedSources));
   const installedByPkg = $derived(new Map((installed ?? []).map((e) => [e.pkgName, e])));
@@ -278,7 +283,19 @@
       <a class="btn tonal" href="/more">Open More</a>
     </div>
   {:else if tab === "sources"}
-    {#if local}<ul class="list local-list">{@render sourceRow(local)}</ul>{/if}
+    {#if local}
+      <a class="local-card" href="/browse/manga/{local.id}">
+        <span class="local-tile"><Icon name="folder" size={26} fill /></span>
+        <span class="local-text">
+          <span class="label-small local-kicker">On this phone</span>
+          <span class="title-medium">{local.name}</span>
+          <span class="body-small muted local-sub">
+            {#if localFolder}<Icon name="folder_open" size={14} />{localFolder}{:else if localFolder === ""}Choose a folder with your manga files{:else}&nbsp;{/if}
+          </span>
+        </span>
+        <Icon name="chevron_right" size={24} />
+      </a>
+    {/if}
     {#if hasExtensionSources}{@render langBar()}{/if}
     {#if others.length === 0 && hasExtensionSources}
       <div class="empty">
@@ -453,5 +470,10 @@
   .empty.small { height: auto; padding: 24px; }
   .spinner.tiny { width: 24px; height: 24px; border-width: 3px; margin: 0 16px; }
   .local-icon { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--secondary-container); color: var(--on-secondary-container); }
-  .local-list { margin-top: 4px; border-bottom: 1px solid var(--outline-variant); padding-bottom: 4px; }
+  .local-card { display: flex; align-items: center; gap: 16px; margin: 12px 16px 4px; padding: 14px 12px 14px 14px; border-radius: var(--radius-l, 16px); background: var(--surface-container); color: var(--on-surface); text-decoration: none; }
+  .local-card:active { background: var(--surface-container-high); }
+  .local-tile { width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: 14px; background: var(--primary-container); color: var(--on-primary-container); }
+  .local-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .local-kicker { color: var(--primary); text-transform: uppercase; letter-spacing: 0.06em; }
+  .local-sub { display: flex; align-items: center; gap: 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 </style>
