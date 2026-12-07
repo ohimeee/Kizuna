@@ -139,6 +139,7 @@
       slideX = 0;
       const start = ch.read ? 0 : Math.min(ch.lastParagraph, Math.max(0, list.length - 1));
       current = start;
+      startPage = start;
       atEnd = false;
       await tick();
       if (!paged) scrollToPage(start, "instant");
@@ -828,7 +829,25 @@
   let requested = $state<Record<number, true>>({});
   let settled = new Set<number>(); // loaded, or given up on
   let preloads: HTMLImageElement[] = [];
+  // Webtoon pages show only once fully decoded (no dark box filling in piece by piece), and the
+  // chapter's spinner stays until the page it opens on is ready.
+  let shown = $state<Record<number, true>>({});
+  let stripReady = $state(false);
+  let startPage = 0;
+  function revealPage(img: HTMLImageElement, i: number) {
+    img.decode().catch(() => {}).then(() => {
+      shown[i] = true;
+      if (i === startPage || i === current) stripReady = true;
+      pageSettled(i);
+    });
+  }
+  function pageGaveUp(i: number) {
+    if (i === startPage || i === current) stripReady = true;
+    pageSettled(i);
+  }
   function resetPageQueue() {
+    shown = {};
+    stripReady = false;
     requested = {};
     settled = new Set();
     for (const img of preloads) {
@@ -984,8 +1003,9 @@
               decoding="async"
               draggable="false"
               style:zoom={fit === "width" ? 1 : zoom * wz}
-              onload={() => pageSettled(i)}
-              onerror={() => ((failed[i] ?? 0) < 2 ? retry(i) : pageSettled(i))}
+              class:shown={shown[i]}
+              onload={(e) => revealPage(e.currentTarget as HTMLImageElement, i)}
+              onerror={() => ((failed[i] ?? 0) < 2 ? retry(i) : pageGaveUp(i))}
             />
           </div>
         {/each}
@@ -999,6 +1019,10 @@
       </div>
     {/if}
   </div>
+
+  {#if !loading && !error && !paged && pages.length && !stripReady}
+    <div class="page-spin"><div class="spinner"></div></div>
+  {/if}
 
   {#if !loading && !error && pages.length && !chromeVisible && !pull}
     <div class="counter label-medium">{current + 1} / {pages.length}</div>
@@ -1211,6 +1235,8 @@
   .slot { width: 100%; min-height: 200px; display: flex; justify-content: center; }
   .page { display: block; max-width: 100%; background: #1a1a1a; }
   .fit-width .strip .page { width: 100%; height: auto; }
+  .strip .page { background: none; opacity: 0; }
+  .strip .page.shown { opacity: 1; }
   .strip .page:not([src]) { width: 100%; min-height: 200px; color: transparent; } /* not fetched yet */
   .fit-height .strip .page { height: 100vh; height: 100cqh; width: auto; max-width: none; } /* cqh: the reader's own height (iOS 16+) */
   .fit-original .strip .page { max-width: none; }
@@ -1225,7 +1251,7 @@
   /* Screen: the whole page, scaled up or down; Stretch: fills the screen, ignoring the shape. */
   .paged.fit-screen .page, .paged.fit-stretch .page { width: 100vw; height: 100vh; height: 100cqh; max-width: none; object-fit: contain; background: none; }
   .paged.fit-stretch .page { object-fit: fill; }
-  .paged .page { opacity: 0; transition: opacity 120ms; }
+  .paged .page { opacity: 0; }
   .paged .page.ready { opacity: 1; }
   .page-spin { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
   /* Rotate wide pages: turned a quarter clockwise and fitted inside the screen. */
