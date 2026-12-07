@@ -8,6 +8,8 @@
   import Icon from "$lib/components/Icon.svelte";
   import { mangaApi, mangaCover, type CachedSource } from "$lib/manga";
   import { onMount, untrack } from "svelte";
+  import type { Snapshot } from "./$types";
+  import { restoreScrollTop } from "$lib/scrollRestore";
 
   const sourceId = $derived(page.params.sourceId ?? "");
   let source = $state<CachedSource | null>(null);
@@ -64,9 +66,33 @@
     }
   }
 
+  // Back from a title: the list, its paging and the scroll position come back as they were,
+  // instead of reloading page 1 at the top.
+  let scrollEl: HTMLElement | undefined = $state();
+  let restoredKey: string | null = null;
+  type Saved = { tab: Tab; query: string; items: BrowseItem[]; pageNo: number; hasNext: boolean; top: number; filterValues?: Record<string, string> };
+  export const snapshot: Snapshot<Saved> = {
+    capture: () => ({ tab, query, items: $state.snapshot(items) as BrowseItem[], pageNo, hasNext, top: scrollEl?.scrollTop ?? 0, }),
+    restore: (s) => {
+      if (!s?.items?.length) return;
+      generation++; // drops the page-1 load that mounting started
+      restoredKey = `${sourceId}|${s.tab}`;
+      setTimeout(() => (restoredKey = null), 0);
+      tab = s.tab;
+      query = s.query;
+      items = s.items;
+      pageNo = s.pageNo;
+      hasNext = s.hasNext;
+      loading = false;
+      error = null;
+      restoreScrollTop(scrollEl, s.top);
+    },
+  };
+
   $effect(() => {
     const id = sourceId;
     const t = tab;
+    if (restoredKey === `${id}|${t}`) return void (restoredKey = null);
     if (id && (t !== "search" || untrack(() => query.trim()))) untrack(reset);
   });
 
@@ -110,7 +136,7 @@
     {#if tab === "search"}<span class="chip selected"><Icon name="search" size={18} />{query}</span>{/if}
   </div>
 
-  <div class="scroll">
+  <div class="scroll" bind:this={scrollEl}>
     {#if items.length}
       <div class="grid">
         {#each settings.values.browseHideInLibrary ? items.filter((n) => !n.favorite) : items as n (n.url)}

@@ -16,7 +16,9 @@
   import { toast } from "$lib/components/Toasts.svelte";
   import { relativeDay } from "$lib/format";
   import { openUrl } from "@tauri-apps/plugin-opener";
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
+  import type { Snapshot } from "./$types";
+  import { navState, restoreScrollTop } from "$lib/scrollRestore";
   import { downloads } from "$lib/downloads.svelte";
   import { settings } from "$lib/settings.svelte";
   import { DOWNLOADS_DELETED } from "$lib/reader/device";
@@ -87,8 +89,47 @@
 
   $effect(() => {
     const novelId = id;
-    untrack(() => load(novelId));
+    // Back from the reader: once the list is in, bring the chapter just read into view.
+    const fromChapter = navState.fromChapterId;
+    untrack(() => load(novelId).then(() => {
+      if (fromChapter != null) void scrollToChapter(fromChapter);
+    }));
   });
+
+  // Back to this page (from a chapter or anywhere else): same scroll position as before. The page
+  // scrolls as a whole on phones (.panes) and in the chapter panel on wide windows.
+  let panesEl: HTMLElement | undefined = $state();
+  let chScrollEl: HTMLElement | undefined = $state();
+  export const snapshot: Snapshot<{ panes: number; chapters: number }> = {
+    capture: () => ({ panes: panesEl?.scrollTop ?? 0, chapters: chScrollEl?.scrollTop ?? 0 }),
+    restore: (s) => {
+      if (navState.fromChapterId != null) return; // scrollToChapter handles it
+      // The panes only exist once the title has loaded.
+      const until = Date.now() + 3000;
+      const wait = () => {
+        if (panesEl) {
+          restoreScrollTop(panesEl, s.panes);
+          restoreScrollTop(chScrollEl, s.chapters);
+        } else if (Date.now() < until) setTimeout(wait, 50);
+      };
+      wait();
+    },
+  };
+
+  /** Scrolls whichever container holds the chapter list so the chapter sits a third of the way down. */
+  async function scrollToChapter(chapterId: number) {
+    const idx = shown.findIndex((c) => c.id === chapterId);
+    if (idx < 0) return;
+    await tick();
+    const list = panesEl?.querySelector<HTMLElement>(".ch-list");
+    if (!list) return;
+    let scroller: HTMLElement | null = list.parentElement;
+    while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+    if (!scroller) return;
+    const rowH = list.querySelector<HTMLElement>(".ch")?.offsetHeight || 68;
+    const listTop = list.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+    restoreScrollTop(scroller, Math.max(0, listTop + idx * rowH - scroller.clientHeight / 3));
+  }
 
   // ---- Edit: the user's own title, cover and notes ----
   let custom = $state<NovelCustom | null>(null);
@@ -403,7 +444,7 @@
     <div class="empty"><div class="spinner"></div></div>
   {:else}
     {@const n = view.novel}
-    <div class="panes" use:pullRefresh={{ enabled: !refreshing, onRefresh: refresh }} onscroll={(e) => (backdropShift = Math.min(400, (e.currentTarget as HTMLElement).scrollTop))}>
+    <div class="panes" bind:this={panesEl} use:pullRefresh={{ enabled: !refreshing, onRefresh: refresh }} onscroll={(e) => (backdropShift = Math.min(400, (e.currentTarget as HTMLElement).scrollTop))}>
       <section class="info scroll">
         <div class="head">
           <div class="cover">
@@ -477,7 +518,7 @@
             <Icon name="play_arrow" fill /><span class="btn-label">{anyRead ? "Continue" : "Start"} · {nextChapter.name}</span>
           </a>
         {/if}
-        <div class="scroll">
+        <div class="scroll" bind:this={chScrollEl}>
           {#if refreshing && view.chapters.length === 0}
             <ListSkeleton />
           {:else if shown.length === 0}

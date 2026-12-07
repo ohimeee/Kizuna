@@ -22,6 +22,7 @@
   import { applyTheme } from "$lib/theme/apply";
   import { onMount, tick, untrack } from "svelte";
   import { afterNavigate, goto, onNavigate } from "$app/navigation";
+  import { navState } from "$lib/scrollRestore";
   import { updatesBadge } from "$lib/updatesBadge.svelte";
   import { appLock } from "$lib/appLock.svelte";
   import AppLock from "$lib/components/AppLock.svelte";
@@ -128,6 +129,8 @@
   let skipTransition = false;
   const isReader = (p: string) => p.startsWith("/reader") || p.startsWith("/manga-reader");
   onNavigate((nav) => {
+    const fromPath = nav.from?.url.pathname ?? "";
+    navState.fromChapterId = isReader(fromPath) && nav.from?.params?.chapterId ? Number(nav.from.params.chapterId) : null;
     const skip = skipTransition;
     skipTransition = false;
     const doc = document as Document & { startViewTransition?: (cb: () => Promise<void>) => unknown };
