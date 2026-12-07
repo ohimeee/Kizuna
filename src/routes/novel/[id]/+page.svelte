@@ -1,5 +1,6 @@
 <script lang="ts">
   import { longpress } from "$lib/longpress";
+  import { pullRefresh } from "$lib/pullRefresh";
   import * as haptics from "$lib/haptics";
   // Novel details. Two panes on a wide window (info | chapters), stacked when narrow.
   // Chapters default to chapter-1-first, like the Android app does for novels.
@@ -35,6 +36,8 @@
   }
   let error = $state<string | null>(null);
   let refreshing = $state(false);
+  /** How far the stacked (phone) page has scrolled, so the cover backdrop scrolls away with it. */
+  let backdropShift = $state(0);
   let descExpanded = $state(false);
   let coverFailed = $state(false);
 
@@ -348,7 +351,13 @@
 
 <svelte:window onkeydown={onKey} />
 
-<div class="screen">
+<div class="screen detail">
+  {#if view?.novel.cover && !coverFailed}
+    <!-- The cover again, blurred and faded, behind the top bar and header (as on Android). -->
+    <div class="backdrop" aria-hidden="true" style:transform="translateY({-backdropShift}px)">
+      <img src={coverSrc(view.novel.kind, view.novel.sourceId, view.novel.cover)} alt="" referrerpolicy="no-referrer" />
+    </div>
+  {/if}
   <header class="top-bar">
     <button class="icon-btn" title="Back" onclick={() => history.back()}><Icon name="arrow_back" /></button>
     {#if selected.size}
@@ -394,7 +403,7 @@
     <div class="empty"><div class="spinner"></div></div>
   {:else}
     {@const n = view.novel}
-    <div class="panes">
+    <div class="panes" use:pullRefresh={{ enabled: !refreshing, onRefresh: refresh }} onscroll={(e) => (backdropShift = Math.min(400, (e.currentTarget as HTMLElement).scrollTop))}>
       <section class="info scroll">
         <div class="head">
           <div class="cover">
@@ -634,6 +643,29 @@
 
 <style>
   .count { white-space: nowrap; }
+  .detail { position: relative; isolation: isolate; }
+  .detail > :not(.backdrop) { position: relative; z-index: 1; }
+  .backdrop {
+    position: absolute;
+    z-index: 0;
+    top: calc(-1 * var(--safe-top));
+    left: 0;
+    right: 0;
+    height: calc(var(--safe-top) + 300px);
+    overflow: hidden;
+    pointer-events: none;
+    will-change: transform;
+    /* Fades out into the page background at the bottom */
+    mask-image: linear-gradient(to bottom, rgb(0 0 0 / 0.9), rgb(0 0 0 / 0.5) 55%, transparent);
+  }
+  .backdrop img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    filter: blur(6px);
+    transform: scale(1.1); /* hides the blur's soft edges */
+    opacity: 0.35;
+  }
   .panes {
     flex: 1;
     min-height: 0;
