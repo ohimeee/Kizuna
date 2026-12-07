@@ -211,7 +211,8 @@
 <Toasts />
 <UpdateDialog />
 <IosUpdateDialog />
-{#if isMobile}<ErrorLog />{/if}
+<!-- The on-screen error log is for test builds; published APKs are built with VITE_SHIP=1. -->
+{#if isMobile && !import.meta.env.VITE_SHIP}<ErrorLog />{/if}
 
 <style>
   /* Pinned to the viewport (inset: 0) rather than 100dvh: on iOS 17 a height in dvh could stay

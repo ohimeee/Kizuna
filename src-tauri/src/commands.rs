@@ -1627,7 +1627,16 @@ pub async fn legacy_downloads(app: tauri::AppHandle, state: Shared<'_>, tree: Op
         }
         let backup = crate::legacy::read(&old, &tmp)?.backup;
         let _ = std::fs::remove_dir_all(&tmp);
-        let jobs = crate::legacy_downloads::plan(&backup, &listing, &s.db, |id| s.downloads.is_downloaded(&s.db, id))?;
+        let mut jobs = crate::legacy_downloads::plan(&backup, &listing, &s.db, |id| s.downloads.is_downloaded(&s.db, id))?;
+        // Folder sizes, only for the chapters that matched (each one is a folder query).
+        let dirs: Vec<usize> = (0..jobs.len()).filter(|&i| jobs[i].entry.dir).collect();
+        for chunk in dirs.chunks(200) {
+            let ids: Vec<&str> = chunk.iter().map(|&i| jobs[i].entry.id.as_str()).collect();
+            let sizes: Vec<u64> = s.manga.call("legacySizes", serde_json::json!({ "tree": tree, "ids": ids }))?;
+            for (&i, size) in chunk.iter().zip(sizes) {
+                jobs[i].entry.size = size;
+            }
+        }
         let need: u64 = jobs.iter().map(|j| j.entry.size).sum();
         let dir = s.downloads.dir();
         let free: u64 = s.manga.call("freeSpace", serde_json::json!({ "path": dir.to_string_lossy() }))?;

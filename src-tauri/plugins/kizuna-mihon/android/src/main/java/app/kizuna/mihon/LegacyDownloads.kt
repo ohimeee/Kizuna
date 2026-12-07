@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.io.File
@@ -32,6 +33,7 @@ object LegacyDownloads {
         "legacyList" -> list(tree(p))
         "legacyCopy" -> JsonPrimitive(copy(tree(p), p.str("id"), p["dir"]!!.jsonPrimitive.boolean, File(p.str("out"))))
         "legacyAdoptLocal" -> adoptLocal(tree(p))
+        "legacySizes" -> tree(p).let { t -> buildJsonArray { for (id in p["ids"]!!.jsonArray) add(JsonPrimitive(children(t, id.jsonPrimitive.content).sumOf { it.size })) } }
         "freeSpace" -> JsonPrimitive(File(p.str("path")).apply { mkdirs() }.usableSpace)
         else -> error("Unknown method $method")
     }
@@ -71,7 +73,7 @@ object LegacyDownloads {
         return children(tree, rootId).firstOrNull { it.isDir && it.name.equals("downloads", ignoreCase = true) }?.id
     }
 
-    /** `{found, titles: [{source, title, entries: [{name, id, dir, size}]}]}` */
+    /** `{found, titles: [{source, title, entries: [{name, id, dir, size}]}]}` (folders: size 0, see legacySizes) */
     private fun list(tree: Uri): JsonElement {
         val downloads = downloadsId(tree) ?: return buildJsonObject { put("found", false); put("titles", buildJsonArray {}) }
         val titles = buildJsonArray {
@@ -79,7 +81,8 @@ object LegacyDownloads {
                 for (title in children(tree, source.id).filter { it.isDir }) {
                     val entries = buildJsonArray {
                         for (e in children(tree, title.id)) {
-                            val size = if (e.isDir) children(tree, e.id).sumOf { it.size } else e.size
+                            // A folder's size costs a query per folder: asked later, only for the matches.
+                            val size = if (e.isDir) 0 else e.size
                             add(buildJsonObject { put("name", e.name); put("id", e.id); put("dir", e.isDir); put("size", size) })
                         }
                     }

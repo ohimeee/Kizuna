@@ -23,6 +23,7 @@
   // A cover in a grid, Mihon's "compact grid" style: title over a gradient at the bottom,
   // badges in the top-left corner.
   import Icon from "./Icon.svelte";
+  import { coverRetry } from "$lib/coverRetry.svelte";
 
   let {
     href,
@@ -59,9 +60,27 @@
       retried = false;
     }
   });
+  // A failed cover tries again when an extension gets installed (its source may be the reason).
+  let epochSeen = coverRetry.epoch;
+  let bust = $state(0);
+  $effect.pre(() => {
+    const epoch = coverRetry.epoch;
+    if (epoch !== epochSeen) {
+      epochSeen = epoch;
+      if (failed || retried) {
+        failed = false;
+        retried = false;
+        bust = epoch;
+      }
+    }
+  });
   // One retry after a short wait (a page of covers arrives at once and one may time out), then
   // the placeholder.
-  const src = $derived(cover && retried ? cover + (cover.includes("?") ? "&" : "?") + "retry=1" : cover);
+  const src = $derived.by(() => {
+    if (!cover) return cover;
+    const extra = [retried && "retry=1", bust && `r=${bust}`].filter(Boolean).join("&");
+    return extra ? cover + (cover.includes("?") ? "&" : "?") + extra : cover;
+  });
   /** Shows a cover only once it's fully decoded (a short fade), instead of letting it paint in
    *  piece by piece; one already in memory shows straight away. */
   function reveal(img: HTMLImageElement) {

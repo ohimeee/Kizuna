@@ -1,5 +1,6 @@
 // Manga: Mihon extensions run by the extension host (see src-tauri/src/manga).
 import { invoke } from "@tauri-apps/api/core";
+import { retryFailedCovers } from "./coverRetry.svelte";
 import type { BrowsePage } from "./api";
 
 export interface RepoSource { id: string; name: string; lang: string; baseUrl: string | null }
@@ -55,7 +56,11 @@ export const mangaApi = {
   engineRemove: () => invoke<MangaEngineStatus>("manga_engine_remove"),
   repoList: (repos: string[]) => invoke<{ extensions: RepoExtension[]; errors: string[] }>("manga_repo_list", { repos }),
   extensions: () => invoke<InstalledExtension[]>("manga_extensions"),
-  install: (entry: RepoExtension) => invoke<InstalledExtension>("manga_extension_install", { entry }),
+  install: (entry: RepoExtension) =>
+    invoke<InstalledExtension>("manga_extension_install", { entry }).then((r) => {
+      retryFailedCovers();
+      return r;
+    }),
   uninstall: (pkg: string) => invoke<void>("manga_extension_uninstall", { pkg }),
   sourcesCached: () => invoke<Record<string, CachedSource>>("manga_sources_cached"),
   browse: (sourceId: string, kind: "popular" | "latest" | "search", page: number, query?: string) =>

@@ -32,7 +32,8 @@ esac
 
 cd "$ROOT"
 VARIANT=Debug
-if [ "$PROFILE" = ship ]; then PROFILE=release; VARIANT=Release; fi
+# VITE_SHIP hides the on-screen error log (test builds only) in published APKs.
+if [ "$PROFILE" = ship ]; then PROFILE=release; VARIANT=Release; export VITE_SHIP=1; fi
 FLAG=""; [ "$PROFILE" = debug ] && FLAG="--debug"
 # Builds the frontend and the Rust library, then fails at the symlink; that's expected.
 npx tauri android build $FLAG --apk --target "$ARCH" || true
