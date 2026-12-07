@@ -4,7 +4,7 @@
 
 <img src="./assets/icon.png" width="104" alt="Kizuna icon"/>
 
-# Kizuna <sub><sup>絆</sup></sub>
+# Kizuna
 
 ### Light novels and manga, bound together in one Android app.
 
