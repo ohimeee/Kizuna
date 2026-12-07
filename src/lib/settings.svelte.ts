@@ -129,6 +129,8 @@ export const defaults = {
   mangaFit: "width" as "width" | "height" | "original" | "screen" | "stretch" | "smart",
   /** Paged: hide plain white / black margins around pages. */
   mangaCropBorders: false,
+  /** Paged modes: wide pages (spreads) as they are, split into two pages, or rotated to fit. */
+  mangaWidePages: "normal" as "normal" | "split" | "rotate",
   /** Paged: which side of a page wider than the screen shows first (auto = the side reading starts from). */
   mangaZoomStart: "auto" as "auto" | "left" | "right" | "center",
   mangaPageGap: false,

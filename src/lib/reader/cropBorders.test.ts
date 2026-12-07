@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findCrop, viewBox } from "./cropBorders";
+import { findCrop, halfViewBox, viewBox } from "./cropBorders";
 
 /** A w x h image filled with `bg`, with a `fg` box from (x0, y0) to (x1, y1) exclusive. */
 function img(w: number, h: number, bg: number, fg: number, box?: [number, number, number, number]) {
@@ -37,5 +37,17 @@ describe("viewBox", () => {
     expect(viewBox({ top: 0.1, right: 0, bottom: 0.05, left: 0.125 })).toBe("inset(10% 0% 5% 12.5%)");
     expect(viewBox({ top: 0, right: 0, bottom: 0, left: 0 })).toBeNull();
     expect(viewBox(undefined)).toBeNull();
+  });
+});
+
+describe("halfViewBox", () => {
+  it("splits the whole page down the middle", () => {
+    expect(halfViewBox(undefined, "left")).toBe("inset(0% 50% 0% 0%)");
+    expect(halfViewBox(undefined, "right")).toBe("inset(0% 0% 0% 50%)");
+  });
+  it("splits the cropped content, keeping the crop", () => {
+    const c = { top: 0.1, right: 0.2, bottom: 0.05, left: 0 };
+    expect(halfViewBox(c, "left")).toBe("inset(10% 60% 5% 0%)");
+    expect(halfViewBox(c, "right")).toBe("inset(10% 20% 5% 40%)");
   });
 });

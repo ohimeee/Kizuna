@@ -7,7 +7,7 @@
   import { afterNavigate, goto } from "$app/navigation";
   import { api, errorText, type Chapter } from "$lib/api";
   import { aheadToDownload, missingBetween, neighbour } from "$lib/reader/chapterNav";
-  import { findCrop, viewBox, type Crop } from "$lib/reader/cropBorders";
+  import { findCrop, halfViewBox, viewBox, type Crop } from "$lib/reader/cropBorders";
   import { downloads } from "$lib/downloads.svelte";
   import { hiddenByPrefs, prefsFor } from "$lib/chapterPrefs";
   import Icon from "$lib/components/Icon.svelte";
@@ -128,6 +128,9 @@
       if (gen !== loadGen) return;
       pages = list;
       crops = {};
+      wide = {};
+      half = 0;
+      backHalf = false;
       loading = false;
       downloadAhead(ch.id);
       resetTouchZoom();
@@ -196,13 +199,26 @@
       scroller?.scrollBy({ top: delta * scroller.clientHeight * 0.85, behavior: "smooth" });
       return;
     }
+    // Split wide pages: a wide page's second half is a step of its own.
+    if (splitting && wide[current]) {
+      if (delta > 0 && half === 0) return turnHalf(1);
+      if (delta < 0 && half === 1) return turnHalf(0);
+    }
     const target = current + delta;
     if (target < 0) return goChapter(prev);
     if (target >= pages.length) return finishAndNext();
     resetTouchZoom();
     current = target;
+    // Going back onto a wide page starts at its second half (once it's known to be wide).
+    half = delta < 0 && splitting && wide[target] ? 1 : 0;
+    backHalf = delta < 0 && splitting && wide[target] === undefined;
     atEnd = current >= pages.length - 1;
     scheduleSave();
+  }
+
+  function turnHalf(h: 0 | 1) {
+    resetTouchZoom();
+    half = h;
   }
 
   function seek(e: Event) {
@@ -211,6 +227,8 @@
     if (paged) {
       resetTouchZoom();
       current = i;
+      half = 0;
+      backHalf = false;
       atEnd = current >= pages.length - 1;
       scheduleSave();
     } else scrollToPage(i, "instant");
@@ -383,13 +401,37 @@
   /** Paged: a page loaded. Smart fit learns whether it's a spread; a page wider than the screen
    *  starts at the zoom start side (auto: the left edge for L→R, the right edge for R→L). */
   function onPageLoad(img: HTMLImageElement) {
-    spread = img.naturalWidth > img.naturalHeight;
+    const isWide = img.naturalWidth > img.naturalHeight;
+    wide[current] = isWide;
+    if (backHalf && splitting && isWide) half = 1;
+    backHalf = false;
+    // A split or rotated spread isn't wider than the screen any more.
+    spread = isWide && s.mangaWidePages === "normal";
     if (s.mangaCropBorders && crops[current] === undefined) crops[current] = measureCrop(img);
     applyZoomStart();
   }
 
   // Crop borders: each page's plain margins, measured once on a small copy of it.
   let crops = $state<Record<number, Crop>>({});
+
+  // Wide pages (paged modes): split into two steps, or rotated to fit the screen. `wide` is learnt
+  // as pages load (and preload); `half` is the half shown of a split wide page (0 = the one read
+  // first: left for L→R, right for R→L).
+  let wide = $state<Record<number, boolean>>({});
+  let half = $state<0 | 1>(0);
+  /** Went back onto a page not yet known to be wide: show its second half if it turns out wide. */
+  let backHalf = false;
+  const splitting = $derived(paged && !vertical && s.mangaWidePages === "split");
+  const rotating = $derived(paged && s.mangaWidePages === "rotate");
+  /** The page image's object-view-box: its half when split, else its crop. */
+  function pageBox(i: number): string | null {
+    if (splitting && wide[i]) {
+      const firstSide = rtl ? "right" : "left";
+      const side = half === 0 ? firstSide : firstSide === "left" ? "right" : "left";
+      return halfViewBox(s.mangaCropBorders ? crops[i] : undefined, side);
+    }
+    return s.mangaCropBorders ? viewBox(crops[i]) : null;
+  }
   function measureCrop(img: HTMLImageElement): Crop {
     const none = { top: 0, right: 0, bottom: 0, left: 0 };
     try {
@@ -417,7 +459,8 @@
     requestAnimationFrame(() => (live = false));
   }
   /** Is there a page in this chapter that way? delta -1 = back, +1 = forward. */
-  const canTurnPage = (delta: number) => (delta > 0 ? current < pages.length - 1 : current > 0);
+  const canTurnPage = (delta: number) =>
+    (splitting && wide[current] && (delta > 0 ? half === 0 : half === 1)) || (delta > 0 ? current < pages.length - 1 : current > 0);
 
   // ---- pull to the next / previous chapter ------------------------------------------------
   // Past the end of a chapter (webtoon: drag up at the bottom; paged: swipe on from the last page)
@@ -768,6 +811,7 @@
     if (!paged || !pages.length) return;
     for (let i = current + 1; i <= Math.min(pages.length - 1, current + PRELOAD_AHEAD); i++) {
       const img = new Image();
+      img.onload = () => (wide[i] = img.naturalWidth > img.naturalHeight);
       img.src = src(pages[i], i);
     }
   });
@@ -857,7 +901,7 @@
       {#if p}
         <div class="page-wrap" class:live bind:this={wrapEl} style:transform={vertical ? `translate(${pan.x}px, ${pan.y + slideX}px) scale(${zoom})` : `translate(${pan.x + slideX}px, ${pan.y}px) scale(${zoom})`}>
           {#key `${current}-${failed[current] ?? 0}`}
-            <img class="page" src={src(p, current)} alt="Page {current + 1}" draggable="false" crossorigin={s.mangaCropBorders ? "anonymous" : undefined} style:object-view-box={s.mangaCropBorders ? viewBox(crops[current]) : null} onload={(e) => onPageLoad(e.currentTarget as HTMLImageElement)} onerror={() => retry(current)} />
+            <img class="page" class:rotated={rotating && wide[current]} src={src(p, current)} alt="Page {current + 1}" draggable="false" crossorigin={s.mangaCropBorders ? "anonymous" : undefined} style:object-view-box={pageBox(current)} onload={(e) => onPageLoad(e.currentTarget as HTMLImageElement)} onerror={() => retry(current)} />
           {/key}
         </div>
       {/if}
@@ -953,8 +997,12 @@
           <Select title="Fit" value={fit as typeof s.mangaFit} onchange={(v) => settings.set("mangaFit", v)}
             options={[["screen", "Fit screen"], ["smart", "Smart fit"], ["width", "Fit width"], ["height", "Fit height"], ["original", "Original size"], ["stretch", "Stretch"]]} />
         </div>
+        <div class="row-s"><span>Wide pages</span>
+          <Select title="Wide pages" value={s.mangaWidePages} onchange={(v) => settings.set("mangaWidePages", v)}
+            options={vertical ? [["normal", "Normal"], ["rotate", "Rotate to fit"]] : [["normal", "Normal"], ["split", "Split into two pages"], ["rotate", "Rotate to fit"]]} />
+        </div>
         <label class="row-s"><span>Crop borders</span><input type="checkbox" checked={s.mangaCropBorders} onchange={(e) => settings.set("mangaCropBorders", (e.target as HTMLInputElement).checked)} /></label>
-        {#if !vertical}
+        {#if !vertical && s.mangaWidePages === "normal"}
           <div class="row-s"><span>Wide pages start at</span>
             <Select title="Wide pages start at" value={s.mangaZoomStart} onchange={(v) => settings.set("mangaZoomStart", v)}
               options={[["auto", "Automatic"], ["left", "Left"], ["right", "Right"], ["center", "Centre"]]} />
@@ -1119,6 +1167,8 @@
   /* Screen: the whole page, scaled up or down; Stretch: fills the screen, ignoring the shape. */
   .paged.fit-screen .page, .paged.fit-stretch .page { width: 100vw; height: 100vh; height: 100cqh; max-width: none; object-fit: contain; background: none; }
   .paged.fit-stretch .page { object-fit: fill; }
+  /* Rotate wide pages: turned a quarter clockwise and fitted inside the screen. */
+  .paged .page.rotated { position: absolute; left: 50%; top: 50%; width: 100cqh; height: 100cqw; max-width: none; max-height: none; object-fit: contain; background: none; transform: translate(-50%, -50%) rotate(90deg); }
   .missing { display: flex; align-items: center; gap: 6px; color: var(--error); }
   .end { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 48px 0 64px; }
   .center { display: grid; place-items: center; align-content: center; gap: 12px; height: 100%; text-align: center; padding: 32px; }

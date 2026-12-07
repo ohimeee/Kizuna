@@ -69,3 +69,12 @@ export function viewBox(c: Crop | undefined): string | null {
   const p = (f: number) => `${+(f * 100).toFixed(2)}%`;
   return `inset(${p(c.top)} ${p(c.right)} ${p(c.bottom)} ${p(c.left)})`;
 }
+
+/** One half of a wide page (Split wide pages), within its crop: `side` "left" or "right" of the
+ *  cropped content, as an object-view-box inset. */
+export function halfViewBox(c: Crop | undefined, side: "left" | "right"): string {
+  const { top, right, bottom, left } = c ?? { top: 0, right: 0, bottom: 0, left: 0 };
+  const mid = left + (1 - left - right) / 2;
+  const p = (f: number) => `${+(f * 100).toFixed(2)}%`;
+  return side === "left" ? `inset(${p(top)} ${p(1 - mid)} ${p(bottom)} ${p(left)})` : `inset(${p(top)} ${p(right)} ${p(bottom)} ${p(mid)})`;
+}
