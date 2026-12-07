@@ -3,6 +3,7 @@
   import { page } from "$app/state";
   import { errorText, type BrowseItem } from "$lib/api";
   import CoverCard from "$lib/components/CoverCard.svelte";
+  import CoverSkeleton from "$lib/components/CoverSkeleton.svelte";
   import { settings } from "$lib/settings.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import { mangaApi, mangaCover, type CachedSource } from "$lib/manga";
@@ -123,8 +124,10 @@
         <div class="error-text">{error}</div>
         <button class="btn tonal" onclick={() => { error = null; loadMore(); }}><Icon name="refresh" size={18} />Retry</button>
       </div>
+    {:else if loading && !items.length}
+      <CoverSkeleton />
     {:else if loading}
-      <div class="loading"><div class="spinner"></div>{#if !items.length}<div class="body-small muted">Starting the manga engine…</div>{/if}</div>
+      <div class="loading"><div class="spinner"></div></div>
     {:else if !items.length && !hasNext}
       <div class="empty"><div class="face">(・_・;)</div><div>No results found</div></div>
     {/if}

@@ -180,6 +180,8 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
 export function installMockTauri() {
   mockWindows("main");
   mockIPC((cmd, args) => {
+    // Preview scripts can hold a command forever (globalThis.__mockHang = ["cmd"]) to show loading states.
+    if ((globalThis as { __mockHang?: string[] }).__mockHang?.includes(cmd)) return new Promise(() => {});
     const h = handlers[cmd];
     if (h) return h((args ?? {}) as Record<string, unknown>);
     if (cmd.startsWith("plugin:event|")) return 0;

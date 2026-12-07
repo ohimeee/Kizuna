@@ -6,6 +6,7 @@
   import { settings } from "$lib/settings.svelte";
   import { coverSrc } from "$lib/manga";
   import Icon from "$lib/components/Icon.svelte";
+  import CoverSkeleton from "$lib/components/CoverSkeleton.svelte";
   import Select from "$lib/components/Select.svelte";
   import { sources } from "$lib/sources.svelte";
   import { onMount, untrack } from "svelte";
@@ -157,6 +158,8 @@
         <div class="error-text">{error}</div>
         <button class="btn tonal" onclick={() => { error = null; loadMore(); }}><Icon name="refresh" size={18} />Retry</button>
       </div>
+    {:else if loading && !items.length}
+      <CoverSkeleton />
     {:else if loading}
       <div class="loading"><div class="spinner"></div></div>
     {:else if !items.length && !hasNext}

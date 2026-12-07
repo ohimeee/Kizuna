@@ -11,6 +11,7 @@
   import DownloadCircle from "$lib/components/DownloadCircle.svelte";
   import VirtualList from "$lib/components/VirtualList.svelte";
   import Icon from "$lib/components/Icon.svelte";
+  import ListSkeleton from "$lib/components/ListSkeleton.svelte";
   import { toast } from "$lib/components/Toasts.svelte";
   import { relativeDay } from "$lib/format";
   import { openUrl } from "@tauri-apps/plugin-opener";
@@ -469,7 +470,7 @@
         {/if}
         <div class="scroll">
           {#if refreshing && view.chapters.length === 0}
-            <div class="empty"><div class="spinner"></div></div>
+            <ListSkeleton />
           {:else if shown.length === 0}
             <div class="empty"><div>{view.chapters.length === 0 && refreshError ? refreshError : "No chapters"}</div></div>
           {/if}
