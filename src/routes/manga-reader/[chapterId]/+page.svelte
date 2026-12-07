@@ -7,6 +7,7 @@
   import { afterNavigate, goto } from "$app/navigation";
   import { api, errorText, type Chapter } from "$lib/api";
   import { aheadToDownload, missingBetween, neighbour } from "$lib/reader/chapterNav";
+  import { findCrop, viewBox, type Crop } from "$lib/reader/cropBorders";
   import { downloads } from "$lib/downloads.svelte";
   import { hiddenByPrefs, prefsFor } from "$lib/chapterPrefs";
   import Icon from "$lib/components/Icon.svelte";
@@ -125,6 +126,7 @@
       const list = await mangaApi.pages(id);
       if (gen !== loadGen) return;
       pages = list;
+      crops = {};
       loading = false;
       downloadAhead(ch.id);
       resetTouchZoom();
@@ -381,7 +383,27 @@
    *  starts at the zoom start side (auto: the left edge for L→R, the right edge for R→L). */
   function onPageLoad(img: HTMLImageElement) {
     spread = img.naturalWidth > img.naturalHeight;
+    if (s.mangaCropBorders && crops[current] === undefined) crops[current] = measureCrop(img);
     applyZoomStart();
+  }
+
+  // Crop borders: each page's plain margins, measured once on a small copy of it.
+  let crops = $state<Record<number, Crop>>({});
+  function measureCrop(img: HTMLImageElement): Crop {
+    const none = { top: 0, right: 0, bottom: 0, left: 0 };
+    try {
+      const w = Math.min(160, img.naturalWidth);
+      const h = Math.max(1, Math.round((img.naturalHeight / img.naturalWidth) * w));
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      if (!ctx) return none;
+      ctx.drawImage(img, 0, 0, w, h);
+      return findCrop(ctx.getImageData(0, 0, w, h).data, w, h);
+    } catch {
+      return none; // e.g. an image the canvas may not read
+    }
   }
   async function applyZoomStart() {
     await tick();
@@ -834,7 +856,7 @@
       {#if p}
         <div class="page-wrap" class:live bind:this={wrapEl} style:transform={vertical ? `translate(${pan.x}px, ${pan.y + slideX}px) scale(${zoom})` : `translate(${pan.x + slideX}px, ${pan.y}px) scale(${zoom})`}>
           {#key `${current}-${failed[current] ?? 0}`}
-            <img class="page" src={src(p, current)} alt="Page {current + 1}" draggable="false" onload={(e) => onPageLoad(e.currentTarget as HTMLImageElement)} onerror={() => retry(current)} />
+            <img class="page" src={src(p, current)} alt="Page {current + 1}" draggable="false" crossorigin={s.mangaCropBorders ? "anonymous" : undefined} style:object-view-box={s.mangaCropBorders ? viewBox(crops[current]) : null} onload={(e) => onPageLoad(e.currentTarget as HTMLImageElement)} onerror={() => retry(current)} />
           {/key}
         </div>
       {/if}
@@ -931,6 +953,7 @@
             {#each [["screen", "Fit screen"], ["smart", "Smart fit"], ["width", "Fit width"], ["height", "Fit height"], ["original", "Original size"], ["stretch", "Stretch"]] as [f, label]}<option value={f}>{label}</option>{/each}
           </select>
         </div>
+        <label class="row-s"><span>Crop borders</span><input type="checkbox" checked={s.mangaCropBorders} onchange={(e) => settings.set("mangaCropBorders", (e.target as HTMLInputElement).checked)} /></label>
         {#if !vertical}
           <div class="row-s"><span>Wide pages start at</span>
             <select class="pick" value={s.mangaZoomStart} onchange={(e) => settings.set("mangaZoomStart", (e.target as HTMLSelectElement).value as typeof s.mangaZoomStart)}>

@@ -121,6 +121,8 @@ export const defaults = {
   /** "screen", "stretch" and "smart" are paged-only; the webtoon strip shows them as "width".
    *  Smart: a two-page spread (wider than tall) fills the height and pans; other pages fit the screen. */
   mangaFit: "width" as "width" | "height" | "original" | "screen" | "stretch" | "smart",
+  /** Paged: hide plain white / black margins around pages. */
+  mangaCropBorders: false,
   /** Paged: which side of a page wider than the screen shows first (auto = the side reading starts from). */
   mangaZoomStart: "auto" as "auto" | "left" | "right" | "center",
   mangaPageGap: false,
