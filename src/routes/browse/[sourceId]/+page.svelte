@@ -6,6 +6,7 @@
   import { settings } from "$lib/settings.svelte";
   import { coverSrc } from "$lib/manga";
   import Icon from "$lib/components/Icon.svelte";
+  import Select from "$lib/components/Select.svelte";
   import { sources } from "$lib/sources.svelte";
   import { onMount, untrack } from "svelte";
 
@@ -130,13 +131,11 @@
   {#if showFilters && source}
     <div class="filters">
       {#each source.filters as f (f.id)}
-        <label class="filter">
+        <div class="filter">
           <span class="label-medium muted">{f.name}</span>
-          <select bind:value={filterValues[f.id]}>
-            <option value="">Any</option>
-            {#each f.options as o}<option value={o.value}>{o.label}</option>{/each}
-          </select>
-        </label>
+          <Select title={f.name} value={filterValues[f.id] ?? ""} onchange={(v) => (filterValues[f.id] = v)}
+            options={[["", "Any"], ...f.options.map((o) => [o.value, o.label] as const)]} />
+        </div>
       {/each}
       <button class="btn" onclick={() => { tab = "search"; reset(); }}>Apply</button>
       <button class="btn text" onclick={() => (filterValues = {})}>Reset</button>
@@ -198,13 +197,9 @@
     flex-direction: column;
     gap: 4px;
   }
-  select {
-    height: 40px;
-    padding: 0 12px;
-    border-radius: var(--radius-s);
-    border: 1px solid var(--outline-variant);
-    background: var(--surface-container-high);
+  .filter :global(.sel-pill) {
     min-width: 180px;
+    justify-content: space-between;
   }
   .grid {
     display: grid;

@@ -3,6 +3,7 @@
   import { api, type Category } from "$lib/api";
   import Dialog from "$lib/components/Dialog.svelte";
   import Icon from "$lib/components/Icon.svelte";
+  import Select from "$lib/components/Select.svelte";
   import { settings } from "$lib/settings.svelte";
 
   let categories = $state<Category[]>([]);
@@ -53,17 +54,11 @@
   </header>
   <div class="scroll">
     {#if categories.length}
-      <label class="default-row">
-        <span class="two">
-          <span class="body-large">Default category</span>
-          <span class="body-small muted">Where titles go when you add them to the library</span>
-        </span>
-        <select value={String(settings.values.defaultCategory)} onchange={(e) => settings.set("defaultCategory", Number((e.target as HTMLSelectElement).value))}>
-          <option value="-2">Always ask</option>
-          <option value="-1">Default (none)</option>
-          {#each categories as c (c.id)}<option value={String(c.id)}>{c.name}</option>{/each}
-        </select>
-      </label>
+      <div class="default-row">
+        <Select variant="row" icon="label" title="Default category" description="Where titles go when you add them to the library"
+          value={settings.values.defaultCategory} onchange={(v) => settings.set("defaultCategory", v)}
+          options={[[-2, "Always ask"], [-1, "Default (none)"], ...categories.map((c) => [c.id, c.name] as const)]} />
+      </div>
     {/if}
     {#if categories.length === 0}
       <div class="empty"><div class="body-large">No categories yet</div><div class="body-small">Categories become tabs in your library.</div></div>
@@ -105,7 +100,5 @@
   li { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 16px; border-radius: var(--radius-m); background: var(--surface-container-low); margin-bottom: 8px; }
   .name { flex: 1; margin-left: 8px; }
   .full { width: 100%; }
-  .default-row { display: flex; align-items: center; gap: 12px; padding: 12px 24px 4px; }
-  .two { flex: 1; display: flex; flex-direction: column; gap: 2px; }
-  .default-row select { height: 36px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--outline); background: var(--surface); color: var(--on-surface); font: inherit; font-size: 14px; }
+  .default-row { padding: 8px 16px 4px; }
 </style>

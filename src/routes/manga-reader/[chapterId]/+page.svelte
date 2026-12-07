@@ -11,6 +11,7 @@
   import { downloads } from "$lib/downloads.svelte";
   import { hiddenByPrefs, prefsFor } from "$lib/chapterPrefs";
   import Icon from "$lib/components/Icon.svelte";
+  import Select from "$lib/components/Select.svelte";
   import ChapterListPanel from "$lib/reader/ChapterListPanel.svelte";
   import { mangaApi, mangaPageImage, type MangaPageRef } from "$lib/manga";
   import { progressPercent } from "$lib/reader/paragraphs";
@@ -949,16 +950,14 @@
       </div>
       {#if paged}
         <div class="row-s"><span>Fit</span>
-          <select class="pick" value={fit} onchange={(e) => settings.set("mangaFit", (e.target as HTMLSelectElement).value as typeof s.mangaFit)}>
-            {#each [["screen", "Fit screen"], ["smart", "Smart fit"], ["width", "Fit width"], ["height", "Fit height"], ["original", "Original size"], ["stretch", "Stretch"]] as [f, label]}<option value={f}>{label}</option>{/each}
-          </select>
+          <Select title="Fit" value={fit as typeof s.mangaFit} onchange={(v) => settings.set("mangaFit", v)}
+            options={[["screen", "Fit screen"], ["smart", "Smart fit"], ["width", "Fit width"], ["height", "Fit height"], ["original", "Original size"], ["stretch", "Stretch"]]} />
         </div>
         <label class="row-s"><span>Crop borders</span><input type="checkbox" checked={s.mangaCropBorders} onchange={(e) => settings.set("mangaCropBorders", (e.target as HTMLInputElement).checked)} /></label>
         {#if !vertical}
           <div class="row-s"><span>Wide pages start at</span>
-            <select class="pick" value={s.mangaZoomStart} onchange={(e) => settings.set("mangaZoomStart", (e.target as HTMLSelectElement).value as typeof s.mangaZoomStart)}>
-              {#each [["auto", "Automatic"], ["left", "Left"], ["right", "Right"], ["center", "Centre"]] as [v, label]}<option value={v}>{label}</option>{/each}
-            </select>
+            <Select title="Wide pages start at" value={s.mangaZoomStart} onchange={(v) => settings.set("mangaZoomStart", v)}
+              options={[["auto", "Automatic"], ["left", "Left"], ["right", "Right"], ["center", "Centre"]]} />
           </div>
         {/if}
       {:else}
@@ -1007,21 +1006,17 @@
           <span class="dim-val">{s.mangaFilterAlpha}%</span>
         </div>
         <div class="row-s"><span>Blend</span>
-          <select class="pick" value={s.mangaFilterBlend} onchange={(e) => settings.set("mangaFilterBlend", (e.target as HTMLSelectElement).value as typeof s.mangaFilterBlend)}>
-            {#each [["normal", "Default"], ["multiply", "Multiply"], ["screen", "Screen"], ["overlay", "Overlay"], ["lighten", "Lighten"], ["darken", "Darken"]] as [v, label]}<option value={v}>{label}</option>{/each}
-          </select>
+          <Select title="Blend" value={s.mangaFilterBlend} onchange={(v) => settings.set("mangaFilterBlend", v)}
+            options={[["normal", "Default"], ["multiply", "Multiply"], ["screen", "Screen"], ["overlay", "Overlay"], ["lighten", "Lighten"], ["darken", "Darken"]]} />
         </div>
       {/if}
       <div class="row-s"><span>Tap zones</span>
-        <select class="pick" value={tapLayout} onchange={(e) => setTapLayout((e.target as HTMLSelectElement).value as TapLayout)}>
-          {#each TAP_LAYOUTS as [v, label]}<option value={v}>{label}</option>{/each}
-        </select>
+        <Select title="Tap zones" value={tapLayout} options={TAP_LAYOUTS} onchange={setTapLayout} />
       </div>
       {#if tapLayout !== "off"}
         <div class="row-s"><span>Invert tap zones</span>
-          <select class="pick" value={s.mangaTapInvert} onchange={(e) => setTapInvert((e.target as HTMLSelectElement).value as TapInvert)}>
-            {#each [["none", "None"], ["horizontal", "Left ↔ right"], ["vertical", "Top ↔ bottom"], ["both", "Both"]] as [v, label]}<option value={v}>{label}</option>{/each}
-          </select>
+          <Select title="Invert tap zones" value={s.mangaTapInvert as TapInvert} onchange={setTapInvert}
+            options={[["none", "None"], ["horizontal", "Left ↔ right"], ["vertical", "Top ↔ bottom"], ["both", "Both"]]} />
         </div>
       {/if}
       <div class="label-large">Chapters</div>
@@ -1154,7 +1149,6 @@
   .seg button { flex: 1; height: 34px; border: none; background: none; color: var(--on-surface-variant); font-size: 13px; }
   .seg button + button { border-left: 1px solid var(--outline); }
   .seg button.on { background: var(--secondary-container); color: var(--on-secondary-container); }
-  .pick { height: 34px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--outline); background: var(--surface); color: var(--on-surface); font: inherit; font-size: 14px; }
   .zones { position: absolute; inset: 0; z-index: 35; pointer-events: none; animation: zones-in 150ms ease-out; }
   .zone { position: absolute; display: grid; place-items: center; font-size: 15px; font-weight: 600; color: #fff; text-shadow: 0 1px 3px rgb(0 0 0 / 0.6); }
   .zone.next { background: rgb(76 175 80 / 0.4); }

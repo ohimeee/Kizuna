@@ -19,6 +19,7 @@
   import { mangaEngine } from "$lib/mangaEngine.svelte";
   import { isAndroid, isMobile, isIOS } from "$lib/platform";
   import Dialog from "$lib/components/Dialog.svelte";
+  import Select from "$lib/components/Select.svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { renderReleaseNotes } from "$lib/releaseNotes";
   import FeedbackDialog from "$lib/components/FeedbackDialog.svelte";
@@ -398,22 +399,12 @@
         <h3 class="group label-medium">Theme</h3>
         <ThemePicker />
         <h3 class="group label-medium">Dates and times</h3>
-        <label class="row link">
-          <Icon name="schedule" />
-          <span class="two-line"><span>Date format</span></span>
-          <select class="interval" value={settings.values.dateFormat} onchange={(e) => settings.set("dateFormat", (e.target as HTMLSelectElement).value)}>
-            {#each DATE_FORMATS as f (f)}<option value={f}>{f ? f : "Default"} ({formatDateWith(Date.now(), f)})</option>{/each}
-          </select>
-        </label>
-        <label class="row link">
-          <Icon name="schedule" />
-          <span class="two-line"><span>Time format</span></span>
-          <select class="interval" value={settings.values.timeFormat} onchange={(e) => settings.set("timeFormat", (e.target as HTMLSelectElement).value)}>
-            <option value="">Follow language</option>
-            <option value="12">12-hour</option>
-            <option value="24">24-hour</option>
-          </select>
-        </label>
+        <Select variant="row" icon="schedule" title="Date format" value={settings.values.dateFormat as string}
+          options={DATE_FORMATS.map((f) => [f as string, `${f ? f : "Default"} (${formatDateWith(Date.now(), f)})`] as const)}
+          onchange={(v) => settings.set("dateFormat", v)} />
+        <Select variant="row" icon="schedule" title="Time format" value={settings.values.timeFormat as string}
+          options={[["", "Follow language"], ["12", "12-hour"], ["24", "24-hour"]]}
+          onchange={(v) => settings.set("timeFormat", v)} />
         <label class="row link toggle">
           <Icon name="history" />
           <span class="two-line"><span>Relative timestamps</span><span class="body-small muted">"Today" instead of "{formatDateWith(Date.now(), settings.values.dateFormat)}"</span></span>
@@ -437,13 +428,8 @@
         <a class="row link" href="/more/categories"><Icon name="label" /><span>Edit categories</span></a>
         {#if isAndroid}
         <h3 class="group label-medium">Automatic updates</h3>
-        <label class="row link">
-          <Icon name="refresh" />
-          <span class="two-line"><span>Check for new chapters</span><span class="body-small muted">Checks your library for new chapters, also while the app is closed</span></span>
-          <select class="interval" value={String(settings.values.libraryUpdateHours)} onchange={(e) => setUpdateHours(Number((e.target as HTMLSelectElement).value))}>
-            {#each UPDATE_INTERVALS as [h, label] (h)}<option value={String(h)}>{label}</option>{/each}
-          </select>
-        </label>
+        <Select variant="row" icon="refresh" title="Check for new chapters" description="Checks your library for new chapters, also while the app is closed"
+          value={settings.values.libraryUpdateHours} options={UPDATE_INTERVALS} onchange={setUpdateHours} />
         {#if settings.values.libraryUpdateHours > 0}
           <div class="auto-cats">
             <span class="body-small muted">Only run when:</span>
@@ -519,14 +505,9 @@
             </div>
           </div>
         {/if}
-        <label class="row link">
-          <Icon name="download" />
-          <span class="two-line"><span>Download ahead while reading</span><span class="body-small muted">Library titles: the next unread chapters</span></span>
-          <select class="interval" value={settings.values.downloadAhead} onchange={(e) => settings.set("downloadAhead", Number((e.target as HTMLSelectElement).value))}>
-            <option value={0}>Off</option>
-            {#each [2, 3, 5, 10] as n}<option value={n}>Next {n}</option>{/each}
-          </select>
-        </label>
+        <Select variant="row" icon="download" title="Download ahead while reading" description="Library titles: the next unread chapters"
+          value={settings.values.downloadAhead} options={[[0, "Off"], ...[2, 3, 5, 10].map((n) => [n, `Next ${n} chapters`] as const)]}
+          onchange={(v) => settings.set("downloadAhead", v)} />
         <h3 class="group label-medium">Network and storage</h3>
         <label class="row link toggle">
           <Icon name="folder_zip" />
@@ -534,20 +515,12 @@
           <input type="checkbox" checked={settings.values.downloadAsCbz} onchange={(e) => settings.set("downloadAsCbz", (e.target as HTMLInputElement).checked)} />
           <span class="switch"></span>
         </label>
-        <label class="row link">
-          <Icon name="call_split" />
-          <span class="two-line"><span>Parallel source downloads</span><span class="body-small muted">Chapters from different sources at once; one at a time per source</span></span>
-          <select class="interval" value={settings.values.downloadParallelSources} onchange={(e) => settings.set("downloadParallelSources", Number((e.target as HTMLSelectElement).value))}>
-            {#each [1, 2, 3, 4, 5] as n}<option value={n}>{n}</option>{/each}
-          </select>
-        </label>
-        <label class="row link">
-          <Icon name="burst_mode" />
-          <span class="two-line"><span>Parallel page downloads</span><span class="body-small muted">Pages of a manga chapter at once</span></span>
-          <select class="interval" value={settings.values.downloadParallelPages} onchange={(e) => settings.set("downloadParallelPages", Number((e.target as HTMLSelectElement).value))}>
-            {#each [1, 2, 3, 4, 5] as n}<option value={n}>{n}</option>{/each}
-          </select>
-        </label>
+        <Select variant="row" icon="call_split" title="Parallel source downloads" description="Chapters from different sources download at once, one at a time per source"
+          value={settings.values.downloadParallelSources} options={[1, 2, 3, 4, 5].map((n) => [n, n === 1 ? "1 source" : `${n} sources`] as const)}
+          onchange={(v) => settings.set("downloadParallelSources", v)} />
+        <Select variant="row" icon="burst_mode" title="Parallel page downloads" description="Pages of a manga chapter downloaded at once"
+          value={settings.values.downloadParallelPages} options={[1, 2, 3, 4, 5].map((n) => [n, n === 1 ? "1 page" : `${n} pages`] as const)}
+          onchange={(v) => settings.set("downloadParallelPages", v)} />
         <label class="row link toggle">
           <Icon name="delete" />
           <span class="two-line"><span>Delete after reading</span><span class="body-small muted">Removes a chapter's download once it's read and you leave it; bookmarked chapters stay</span></span>
@@ -614,17 +587,9 @@
           <span class="switch"></span>
         </label>
         {#if settings.values.appLock}
-          <label class="row link">
-            <Icon name="schedule" />
-            <span class="two-line"><span>Lock after</span></span>
-            <select class="interval" value={settings.values.appLockAfter} onchange={(e) => settings.set("appLockAfter", Number((e.target as HTMLSelectElement).value))}>
-              <option value={0}>Every time</option>
-              <option value={1}>1 minute away</option>
-              <option value={5}>5 minutes away</option>
-              <option value={10}>10 minutes away</option>
-              <option value={30}>30 minutes away</option>
-            </select>
-          </label>
+          <Select variant="row" icon="schedule" title="Lock after" value={settings.values.appLockAfter}
+            options={[[0, "Every time"], [1, "1 minute away"], [5, "5 minutes away"], [10, "10 minutes away"], [30, "30 minutes away"]]}
+            onchange={(v) => settings.set("appLockAfter", v)} />
         {/if}
         <h3 class="group label-medium">Privacy</h3>
         <label class="row link toggle">
@@ -652,17 +617,9 @@
         <button class="row link btn-row" disabled={backupImport.importing} onclick={() => backupImport.pick()}>
           <Icon name="settings_backup_restore" /><span>{backupImport.importing ? "Importing…" : "Import backup from the phone app"}</span>
         </button>
-        <label class="row link">
-          <Icon name="schedule" />
-          <span class="two-line"><span>Automatic backups</span><span class="body-small muted">Kept in the app; save one elsewhere to survive an uninstall</span></span>
-          <select class="interval" value={settings.values.autoBackupHours} onchange={(e) => settings.set("autoBackupHours", Number((e.target as HTMLSelectElement).value))}>
-            <option value={0}>Off</option>
-            <option value={12}>Every 12 hours</option>
-            <option value={24}>Daily</option>
-            <option value={48}>Every 2 days</option>
-            <option value={168}>Weekly</option>
-          </select>
-        </label>
+        <Select variant="row" icon="schedule" title="Automatic backups" description="Kept in the app; save one elsewhere to survive an uninstall"
+          value={settings.values.autoBackupHours} options={[[0, "Off"], [12, "Every 12 hours"], [24, "Daily"], [48, "Every 2 days"], [168, "Weekly"]]}
+          onchange={(v) => settings.set("autoBackupHours", v)} />
         <button class="row link btn-row" onclick={openAutoBackups}>
           <Icon name="history" /><span class="two-line"><span>Saved automatic backups</span><span class="body-small muted">Save one elsewhere, or restore from it</span></span>
         </button>
@@ -830,11 +787,10 @@
       {/each}
     </div>
   {/if}
-  <label class="opt-row">Keep the newest
-    <select class="interval" value={settings.values.autoBackupKeep} onchange={(e) => settings.set("autoBackupKeep", Number((e.target as HTMLSelectElement).value))}>
-      {#each [2, 3, 5, 10] as n}<option value={n}>{n}</option>{/each}
-    </select>
-  </label>
+  <div class="opt-row">Keep the newest
+    <span class="push"><Select title="Backups to keep" value={settings.values.autoBackupKeep} options={[2, 3, 5, 10].map((n) => [n, `${n} backups`] as const)}
+      onchange={(v) => settings.set("autoBackupKeep", v)} /></span>
+  </div>
   {#snippet actions()}
     <button class="btn text" onclick={backupNow}>Back up now</button>
     <button class="btn" onclick={() => (autoOpen = false)}>Done</button>
@@ -874,8 +830,7 @@
   .auto-list { display: flex; flex-direction: column; margin-bottom: 8px; }
   .auto-row { display: flex; align-items: center; gap: 4px; min-height: 52px; }
   .auto-row .two-line { flex: 1; display: flex; flex-direction: column; }
-  .opt-row .interval { margin-left: auto; }
-  .interval { margin-left: auto; height: 36px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--outline); background: var(--surface); color: var(--on-surface); font: inherit; font-size: 14px; }
+  .opt-row .push { margin-left: auto; }
   .link { justify-content: flex-start; padding: 0 8px; border-radius: var(--radius-m); }
   .btn-row { width: 100%; border: none; background: none; text-align: left; }
   .link:hover { background: color-mix(in srgb, var(--on-surface) 6%, transparent); }

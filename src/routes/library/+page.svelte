@@ -5,6 +5,7 @@
   import CoverCard from "$lib/components/CoverCard.svelte";
   import VirtualList from "$lib/components/VirtualList.svelte";
   import Icon from "$lib/components/Icon.svelte";
+  import Select from "$lib/components/Select.svelte";
   import { toast } from "$lib/components/Toasts.svelte";
   import { settings, type LibrarySort } from "$lib/settings.svelte";
   import { filterLibrary, sortLibrary } from "$lib/librarySort";
@@ -249,10 +250,9 @@
           <button class="chip" class:selected={display === d} onclick={() => settings.set("libraryDisplay", d)}>{label}</button>
         {/each}
         {#if display !== "list"}
-          <select class="cols" aria-label="Items per row" value={String(settings.values.libraryColumns)} onchange={(e) => settings.set("libraryColumns", Number((e.target as HTMLSelectElement).value))}>
-            <option value="0">Per row: auto</option>
-            {#each [2, 3, 4, 5, 6, 8] as n (n)}<option value={String(n)}>Per row: {n}</option>{/each}
-          </select>
+          <Select title="Items per row" value={settings.values.libraryColumns} format={(l) => `Per row: ${l}`}
+            options={[[0, "Auto"], ...[2, 3, 4, 5, 6, 8].map((n) => [n, String(n)] as const)]}
+            onchange={(v) => settings.set("libraryColumns", v)} />
         {/if}
       </div>
     </div>
@@ -381,7 +381,6 @@
   .grid {
     padding: 8px 20px 20px;
   }
-  .cols { height: 32px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--outline); background: var(--surface); color: var(--on-surface); font: inherit; font-size: 13px; }
   .list { padding: 4px 8px 20px; }
   .list-row {
     display: flex;
