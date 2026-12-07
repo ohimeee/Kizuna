@@ -9,6 +9,7 @@
     dir,
     px,
     target,
+    bottomOffset = 0,
   }: {
     /** Edge being pulled past: top/bottom (scrolling), left/right (horizontal paged manga). */
     side: "top" | "bottom" | "left" | "right";
@@ -18,6 +19,8 @@
     px: number;
     /** Name of the chapter it opens, or null when there isn't one that way. */
     target: string | null;
+    /** Extra px above the bottom edge, to clear a bar there (the novel reader's battery strip). */
+    bottomOffset?: number;
   } = $props();
 
   const way = $derived({ bottom: "up", top: "down", right: "left", left: "right" }[side]);
@@ -26,7 +29,7 @@
   const icon = $derived({ bottom: "arrow_upward", top: "arrow_downward", right: "chevron_left", left: "chevron_right" }[side]);
 </script>
 
-<div class="pull-hint {side}" class:near style:opacity={Math.min(1, px / (PULL_SOFT * 0.75))} role="status">
+<div class="pull-hint {side}" style:--bottom-offset="{bottomOffset}px" class:near style:opacity={Math.min(1, px / (PULL_SOFT * 0.75))} role="status">
   <Icon name={icon} size={20} />
   <div class="pull-text">
     <div class="label-medium">{!target ? `No ${which} chapter` : near ? `Keep pulling for the ${which} chapter` : `Pull ${way} for the ${which} chapter`}</div>
@@ -53,7 +56,7 @@
     transition: background 120ms, color 120ms;
   }
   .pull-hint.near { background: var(--primary); color: var(--on-primary); }
-  .pull-hint.bottom { bottom: calc(18px + var(--safe-bottom, 0px)); left: 50%; transform: translateX(-50%); }
+  .pull-hint.bottom { bottom: calc(18px + var(--bottom-offset, 0px) + var(--safe-bottom, 0px)); left: 50%; transform: translateX(-50%); }
   .pull-hint.top { top: calc(18px + var(--safe-top, 0px)); left: 50%; transform: translateX(-50%); }
   .pull-hint.left, .pull-hint.right { top: 50%; transform: translateY(-50%); max-width: 60vw; }
   .pull-hint.right { right: 12px; }

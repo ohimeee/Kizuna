@@ -608,7 +608,7 @@
     {/if}
   </div>
   {#if touchPull}
-    <PullHint side={touchPull.dir > 0 ? "bottom" : "top"} dir={touchPull.dir} px={touchPull.px} target={(touchPull.dir > 0 ? next : prev)?.name ?? null} />
+    <PullHint side={touchPull.dir > 0 ? "bottom" : "top"} dir={touchPull.dir} px={touchPull.px} target={(touchPull.dir > 0 ? next : prev)?.name ?? null} bottomOffset={s.showBatteryAndTime ? 32 : 0} />
   {/if}
 
   <!-- Battery — progress — time strip: always on (gated only by its preference), solid page color, reader font. -->
