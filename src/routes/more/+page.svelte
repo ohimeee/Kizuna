@@ -278,14 +278,14 @@
     about: "About",
     help: "Help",
   };
-  /** Phones: Settings is a list of these pages, as on Android (key, icon, title, what's inside). */
+  /** Phones: Settings is a list of these pages, as on Android (key, icon, title, what's inside).
+   *  Data and storage isn't here: the More menu has its own row for it. */
   const SETTINGS_PAGES: [Section, string, string, string][] = [
     ["appearance", "palette", "Appearance", "Theme, dates and times"],
     ["library", "local_library", "Library", "Categories and automatic updates"],
     ["downloads", "download", "Downloads", "Automatic downloads, Wi-Fi, deleting read chapters"],
     ["browse", "explore", "Browse", "Source listings"],
     ...(isAndroid ? ([["security", "lock", "Security and privacy", "App lock, secure screen, notifications"]] as [Section, string, string, string][]) : []),
-    ["data", "storage", "Data and storage", "Backups, cache and resets"],
   ];
   const section = $derived(page.url.searchParams.get("section") as Section | null);
   /** Whether a block of the wide page shows: always on desktop, only its section on phones. */
@@ -302,7 +302,8 @@
       loadStats()
         .then((v) => {
           const today = v.today.novel + v.today.manga + v.today.other;
-          statsText = `${v.lib.chaptersRead.toLocaleString()} chapters read · ${duration(today)} today`;
+          const n = v.lib.chaptersRead;
+          statsText = `${n.toLocaleString()} ${n === 1 ? "chapter" : "chapters"} read · ${duration(today)} today`;
         })
         .catch(() => {}),
     );
