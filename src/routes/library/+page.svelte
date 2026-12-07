@@ -113,7 +113,7 @@
     return sortLibrary(list, v.librarySort, v.librarySortDesc, v.librarySeed);
   });
 
-  // The ⋮ menu: update just the open category, or open a random title from what's shown.
+  // The â‹® menu: update just the open category, or open a random title from what's shown.
   let menuOpen = $state(false);
   const tabName = $derived(tabs.find((t) => t.id === tab)?.name ?? "");
   function openRandom() {
@@ -139,7 +139,8 @@
         const width = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
         const min = parseFloat(cs.getPropertyValue("--cover-min")) || 150;
         const gap = 4;
-        cols = Math.max(1, Math.floor((width + gap) / (min + gap)));
+        const fixed = settings.values.libraryColumns;
+        cols = fixed > 0 ? fixed : Math.max(1, Math.floor((width + gap) / (min + gap)));
       });
     });
     ro.observe(el);
@@ -148,6 +149,13 @@
       ro.disconnect();
     };
   });
+  // A fixed column count applies straight away (the observer only fires on resizes).
+  $effect(() => {
+    const fixed = settings.values.libraryColumns;
+    if (fixed > 0) cols = fixed;
+  });
+  const display = $derived(settings.values.libraryDisplay);
+  const DISPLAYS = [["compact", "Compact grid"], ["comfortable", "Comfortable grid"], ["cover", "Covers only"], ["list", "List"]] as const;
   const rows = $derived.by(() => {
     const out: LibraryItem[][] = [];
     for (let i = 0; i < shown.length; i += cols) out.push(shown.slice(i, i + cols));
@@ -178,7 +186,7 @@
     <div class="menu-scrim" onclick={() => (menuOpen = false)}></div>
     <div class="menu" role="menu">
       {#if categories.length}
-        <button role="menuitem" disabled={updating} onclick={() => updateLibrary(tab)}><Icon name="refresh" size={20} />Update “{tabName}”</button>
+        <button role="menuitem" disabled={updating} onclick={() => updateLibrary(tab)}><Icon name="refresh" size={20} />Update â€œ{tabName}â€</button>
       {/if}
       <button role="menuitem" onclick={openRandom}><Icon name="shuffle" size={20} />Open a random entry</button>
     </div>
@@ -215,19 +223,31 @@
         <button class="chip" class:selected={settings.values.showDownloadBadge} onclick={() => settings.set("showDownloadBadge", !settings.values.showDownloadBadge)}>Downloaded badge</button>
         <button class="chip" class:selected={settings.values.showContinueButton} onclick={() => settings.set("showContinueButton", !settings.values.showContinueButton)}>Continue button</button>
       </div>
+      <div class="grp">
+        <span class="grp-label label-medium">Display</span>
+        {#each DISPLAYS as [d, label] (d)}
+          <button class="chip" class:selected={display === d} onclick={() => settings.set("libraryDisplay", d)}>{label}</button>
+        {/each}
+        {#if display !== "list"}
+          <select class="cols" aria-label="Items per row" value={String(settings.values.libraryColumns)} onchange={(e) => settings.set("libraryColumns", Number((e.target as HTMLSelectElement).value))}>
+            <option value="0">Per row: auto</option>
+            {#each [2, 3, 4, 5, 6, 8] as n (n)}<option value={String(n)}>Per row: {n}</option>{/each}
+          </select>
+        {/if}
+      </div>
     </div>
   {/if}
 
   <div class="scroll">
     {#if loaded && items.length === 0}
       <div class="empty">
-        <div class="face">(´･ω･`)</div>
+        <div class="face">(Â´ï½¥Ï‰ï½¥`)</div>
         <div class="body-large">Your library is empty</div>
         <a class="btn tonal" href="/browse"><Icon name="explore" size={18} />Browse sources</a>
       </div>
     {:else if loaded && shown.length === 0}
       <div class="empty">
-        <div class="face">(・_・;)</div>
+        <div class="face">(ãƒ»_ãƒ»;)</div>
         {#if anyFilter}
           <div>No titles match the filters</div>
           <button class="btn tonal" onclick={clearFilters}><Icon name="filter_list" size={18} />Clear filters</button>
@@ -235,17 +255,38 @@
           <div>Nothing here</div>
         {/if}
       </div>
-    {:else}
-      <div class="grid" bind:this={gridEl}>
-        <VirtualList items={rows} estimate={260} overscan={5}>
-          {#snippet row(r: LibraryItem[])}
-            <div class="grid-row" style="grid-template-columns: repeat({cols}, minmax(0, 1fr))">
-              {#each r as n}
-                <CoverCard href="/novel/{n.id}" title={n.title} cover={coverSrc(n.kind, n.sourceId, n.cover)} unread={settings.values.showUnreadBadge ? n.unread : 0} downloaded={settings.values.showDownloadBadge ? n.downloaded : 0} onContinue={settings.values.showContinueButton && n.unread > 0 ? () => continueReading(n) : undefined} />
-              {/each}
-            </div>
+    {:else if display === "list"}
+      <div class="list">
+        <VirtualList items={shown} estimate={72} overscan={8}>
+          {#snippet row(n: LibraryItem)}
+            <a class="list-row" href="/novel/{n.id}">
+              <span class="thumb">{#if n.cover}{#key n.cover}<img src={coverSrc(n.kind, n.sourceId, n.cover)} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={(e) => ((e.currentTarget as HTMLImageElement).style.visibility = "hidden")} />{/key}{/if}</span>
+              <span class="list-text">
+                <span class="body-large ellipsis">{n.title}</span>
+                <span class="body-small muted ellipsis">{n.author ?? ""}</span>
+              </span>
+              {#if settings.values.showUnreadBadge && n.unread > 0}<span class="badge">{n.unread}</span>{/if}
+              {#if settings.values.showDownloadBadge && n.downloaded > 0}<span class="badge tertiary">{n.downloaded}</span>{/if}
+              {#if settings.values.showContinueButton && n.unread > 0}
+                <button class="icon-btn" title="Continue reading" onclick={(e) => { e.preventDefault(); e.stopPropagation(); continueReading(n); }}><Icon name="play_arrow" fill /></button>
+              {/if}
+            </a>
           {/snippet}
         </VirtualList>
+      </div>
+    {:else}
+      <div class="grid" bind:this={gridEl}>
+        {#key `${display}-${cols}`}
+          <VirtualList items={rows} estimate={260} overscan={5}>
+            {#snippet row(r: LibraryItem[])}
+              <div class="grid-row" style="grid-template-columns: repeat({cols}, minmax(0, 1fr))">
+                {#each r as n}
+                  <CoverCard variant={display} href="/novel/{n.id}" title={n.title} cover={coverSrc(n.kind, n.sourceId, n.cover)} unread={settings.values.showUnreadBadge ? n.unread : 0} downloaded={settings.values.showDownloadBadge ? n.downloaded : 0} onContinue={settings.values.showContinueButton && n.unread > 0 ? () => continueReading(n) : undefined} />
+                {/each}
+              </div>
+            {/snippet}
+          </VirtualList>
+        {/key}
       </div>
     {/if}
   </div>
@@ -320,6 +361,22 @@
   .grid {
     padding: 8px 20px 20px;
   }
+  .cols { height: 32px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--outline); background: var(--surface); color: var(--on-surface); font: inherit; font-size: 13px; }
+  .list { padding: 4px 8px 20px; }
+  .list-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 72px;
+    padding: 0 12px;
+    border-radius: var(--radius-m);
+    color: var(--on-surface);
+  }
+  .list-row:hover { background: color-mix(in srgb, var(--on-surface) 6%, transparent); }
+  .thumb { flex: none; width: 40px; height: 56px; border-radius: 6px; overflow: hidden; background: var(--surface-container-high); }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .list-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .ellipsis { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   /* Row gap as padding, so it counts in the row height VirtualList measures. */
   .grid-row {
     display: grid;

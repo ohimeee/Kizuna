@@ -33,6 +33,7 @@
     inLibrary = false,
     dimmed = false,
     onContinue,
+    variant = "compact",
   }: {
     href: string;
     title: string;
@@ -43,6 +44,8 @@
     dimmed?: boolean;
     /** Shows Mihon's continue-reading button in the corner; the card itself still opens details. */
     onContinue?: () => void;
+    /** Mihon's grids: title over the cover (compact), under it (comfortable), or none (cover). */
+    variant?: "compact" | "comfortable" | "cover";
   } = $props();
 
   let failed = $state(false);
@@ -81,8 +84,10 @@
       {#if unread > 0}<span class="badge">{unread}</span>{/if}
       {#if downloaded > 0}<span class="badge tertiary" title="{downloaded} downloaded">{downloaded}</span>{/if}
     </div>
-    <div class="shade"></div>
-    <div class="title title-small" class:with-continue={onContinue}>{title}</div>
+    {#if variant === "compact"}
+      <div class="shade"></div>
+      <div class="title title-small" class:with-continue={onContinue}>{title}</div>
+    {/if}
     {#if onContinue}
       <button
         class="continue"
@@ -94,6 +99,7 @@
         }}><Icon name="play_arrow" size={20} fill /></button>
     {/if}
   </div>
+  {#if variant === "comfortable"}<div class="below title-small">{title}</div>{/if}
 </a>
 
 <style>
@@ -143,6 +149,19 @@
     cursor: pointer;
   }
   .title.with-continue { padding-right: 42px; }
+  /* Comfortable grid: two lines under the cover, always two lines tall so rows line up. */
+  .below {
+    height: 2.6em;
+    margin-top: 4px;
+    padding: 0 2px;
+    line-height: 1.3em;
+    color: var(--on-surface);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
   .badges {
     position: absolute;
     top: 6px;

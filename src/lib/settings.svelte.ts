@@ -19,6 +19,8 @@ export const defaults = {
   themeMode: "system" as ThemeMode,
   pureBlack: false,
   libraryColumns: 0, // 0 = auto by width
+  /** Library layout: Mihon's compact / comfortable / cover-only grids, or a list. */
+  libraryDisplay: "compact" as "compact" | "comfortable" | "cover" | "list",
   /** Date format (format.ts DATE_FORMATS; "" = system), clock ("" / "12" / "24"), and
    *  "Today" / "Yesterday" instead of recent dates. */
   dateFormat: "" as string,
