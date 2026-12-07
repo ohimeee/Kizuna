@@ -32,6 +32,8 @@
   const id = $derived(Number(page.params.id));
 
   let view = $state<NovelView | null>(null);
+  // Android local source (files on the phone): no website, nothing to download
+  const isLocal = $derived(view?.novel.kind === "manga" && view?.novel.sourceId === "0");
   /** The title's page on the source's site (manga plugins store site paths). */
   const siteUrl = $derived(view ? webUrl(view.novel.url, view.source?.baseUrl) : "");
   function share() {
@@ -455,7 +457,7 @@
     {:else}
       <button class="icon-btn" title="Back" onclick={goBack}><Icon name="arrow_back" /></button>
       <span style="flex: 1"></span>
-      {#if view}
+      {#if view && !isLocal}
         <div class="menu-wrap">
           <button class="icon-btn" title="Download" onclick={() => (showDlMenu = !showDlMenu)}><Icon name="download" /></button>
           {#if showDlMenu}
@@ -473,7 +475,7 @@
         </div>
       {/if}
       <button class="icon-btn" title="Refresh" disabled={refreshing || !view} onclick={refresh}><Icon name="refresh" class={refreshing ? "spin" : ""} /></button>
-      {#if view}
+      {#if view && !isLocal}
         {#if isMobile}<button class="icon-btn" title="Share" onclick={share}><Icon name={isIOS ? "ios_share" : "share"} /></button>{/if}
         <button class="icon-btn" title="Open in browser" onclick={() => view && openUrl(siteUrl)}><Icon name="open_in_new" /></button>
       {/if}
@@ -498,7 +500,7 @@
             <h2 class="title-large">{n.title}</h2>
             {#if n.author}<div class="body-medium"><Icon name="edit" size={16} /> {n.author}</div>{/if}
             <div class="body-medium muted">
-              {#if n.status}<Icon name="schedule" size={16} /> {n.status} · {/if}{view.sourceName ?? "Source not installed"}
+              {#if n.status}<Icon name="schedule" size={16} /> {n.status}{" · "}{/if}{view.sourceName ?? "Source not installed"}
             </div>
           </div>
         </div>
@@ -508,9 +510,9 @@
             <Icon name="favorite" fill={n.favorite} />
             <span class="label-medium">{n.favorite ? "In library" : "Add to library"}</span>
           </button>
-          <button class="action" onclick={() => openUrl(siteUrl)}>
+          {#if !isLocal}<button class="action" onclick={() => openUrl(siteUrl)}>
             <Icon name="public" /><span class="label-medium">WebView</span>
-          </button>
+          </button>{/if}
           {#if n.favorite}
             <!-- Move this title to another source (global search in migrate mode). -->
             <a class="action" href="/browse/search?kind={n.kind === 'manga' ? 'manga' : 'novels'}&q={encodeURIComponent(n.title)}&migrate={n.id}">
@@ -541,7 +543,7 @@
 
       <section class="chapters">
         <div class="ch-head">
-          <span class="title-medium count">{view.chapters.length} chapters</span>
+          <span class="title-medium count">{view.chapters.length} {view.chapters.length === 1 ? "chapter" : "chapters"}</span>
           <span class="spacer"></span>
           <button class="chip" class:selected={anyFilter(prefs)} title="Filter, sort and display" onclick={() => (optsOpen = true)}>
             <Icon name="filter_list" size={18} />{anyFilter(prefs) ? "Filtered" : "Options"}
@@ -591,7 +593,9 @@
                   <button class="icon-btn" title={c.read ? "Mark as unread" : "Mark as read"} onclick={() => setRead([c.id], !c.read)}><Icon name={c.read ? "remove_done" : "done_all"} size={20} /></button>
                   <button class="icon-btn" title="Mark previous as read" onclick={() => markPreviousRead(c)}><Icon name="vertical_align_top" size={20} /></button>
                 </div>{/if}
-                {#if downloaded.has(c.id)}
+                {#if isLocal}
+                  <!-- local files are already on the phone: nothing to download -->
+                {:else if downloaded.has(c.id)}
                   <DownloadCircle state="done" title="Downloaded (click to delete)" onclick={() => deleteDownloads([c.id])} />
                 {:else if dl === "downloading"}
                   <DownloadCircle state="downloading" progress={downloads.progress[c.id]} title="Downloading…" />
