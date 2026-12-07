@@ -30,8 +30,8 @@
   import { duration } from "$lib/stats";
 
   // Release notes, issues and links: the iOS build lives in its own repo.
-  // Android's releases (and its updater) live in Kizuna-Android.
-  const REPO_NAME = isAndroid ? "ohimeee/Kizuna-Android" : isMobile ? "ohimeee/Kizuna-iOS" : "ohimeee/Kizuna-Desktop";
+  // Android's releases (and its updater) live in ohimeee/Kizuna, where the old Kotlin app lived.
+  const REPO_NAME = isAndroid ? "ohimeee/Kizuna" : isMobile ? "ohimeee/Kizuna-iOS" : "ohimeee/Kizuna-Desktop";
   const REPO = `https://github.com/${REPO_NAME}`;
   const ANDROID = "https://github.com/ohimeee/Kizuna";
   const KOFI = "https://ko-fi.com/kizunaorg";
@@ -702,7 +702,7 @@
       {#if shows("about")}
       <section>
         <h2 class="label-large">About</h2>
-        <div class="row"><span>{isAndroid ? "Kizuna Beta for Android" : isMobile ? "Kizuna for iOS" : "Kizuna Desktop"}</span><span class="muted">{version}</span></div>
+        <div class="row"><span>{isAndroid ? "Kizuna for Android" : isMobile ? "Kizuna for iOS" : "Kizuna Desktop"}</span><span class="muted">{version}</span></div>
         <button class="row link btn-row" onclick={showWhatsNew}>
           <Icon name="article" /><span>What's new in {version}</span>
         </button>

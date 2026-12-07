@@ -1,6 +1,6 @@
 // In-app updates. Desktop: GitHub Releases through Tauri's updater (latest.json, signed with the
-// key in ~/.tauri). Android: the latest Kizuna-Android release's APK for this CPU, downloaded by
-// Rust and handed to the system installer (signed with the beta release key). iOS updates come
+// key in ~/.tauri). Android: the latest ohimeee/Kizuna release's APK for this CPU, downloaded by
+// Rust and handed to the system installer (signed with the key the old Kotlin app used, so it installs over it). iOS updates come
 // through SideStore instead (iosUpdate.svelte.ts).
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
@@ -10,7 +10,7 @@ import { listen } from "@tauri-apps/api/event";
 import { isAndroid, isMobile } from "./platform";
 import { isNewer } from "./iosUpdate.svelte";
 
-const ANDROID_REPO = "ohimeee/Kizuna-Android";
+const ANDROID_REPO = "ohimeee/Kizuna";
 
 /** What the update dialog shows; both kinds of update fill it. */
 export interface UpdateInfo {

@@ -21,7 +21,7 @@
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
             android:launchMode="singleTask"
-            android:label="@string/main_activity_title"
+            android:label="@string/app_name"
             android:name=".MainActivity"
             android:theme="@style/Theme.kizuna_splash"
             android:exported="true">

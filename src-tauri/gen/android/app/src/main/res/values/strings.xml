@@ -1,4 +1,3 @@
 <resources>
-    <string name="app_name">"Kizuna Beta"</string>
-    <string name="main_activity_title">"Kizuna Beta"</string>
+    <!-- app_name comes from build.gradle.kts: "Kizuna" for release, "Kizuna Beta" for debug -->
 </resources>

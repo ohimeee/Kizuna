@@ -4,8 +4,8 @@
 # debug = unoptimised Rust (fast to build, slow to run); release = optimised Rust core. Both make
 # Gradle's debug variant: debuggable (adb run-as works) and signed with the debug key.
 # ship = what gets published: optimised Rust, Gradle's release variant (not debuggable, R8),
-# signed with the beta release key (~/.android-keys/kizuna-beta.properties, see build.gradle.kts).
-# A ship APK can't be installed over a debug one (different keys): uninstall first.
+# signed with the release key (~/.android-keys/kizuna-release.properties, see build.gradle.kts) and copied to dist/.
+# Release builds are app.kizuna (installs over the old Kotlin app); debug builds are app.kizuna.beta, a separate app.
 #
 # Works around `tauri android build` stopping at its symlink step (Windows needs Developer Mode
 # for symlinks): the Rust library is copied into jniLibs and Gradle is run directly.
@@ -47,6 +47,12 @@ cp "$ROOT/$LIB" "app/src/main/jniLibs/$ABI/"
 V=$(echo "$VARIANT" | tr 'A-Z' 'a-z')
 APK="app/build/outputs/apk/$(echo "$ARCH" | sed 's/aarch64/arm64/')/$V/app-$(echo "$ARCH" | sed 's/aarch64/arm64/')-$V.apk"
 echo "APK: $ROOT/src-tauri/gen/android/$APK"
+if [ "$VARIANT" = Release ]; then
+  # The name the old Kotlin app's updater looks for ("-arm64-v8a") and the new one picks per CPU.
+  mkdir -p "$ROOT/dist"
+  OUT="$ROOT/dist/Kizuna-$ABI-release.apk"
+  cp "$APK" "$OUT" && echo "Release APK: $OUT"
+fi
 if [ "$INSTALL" = --install ]; then
   /c/Android/Sdk/platform-tools/adb.exe install -r "$APK"
 fi

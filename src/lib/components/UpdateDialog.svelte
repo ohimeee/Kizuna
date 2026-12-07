@@ -37,7 +37,7 @@
       </p>
     {/if}
     {#if updater.needsPermission && !updater.installing}
-      <p class="body-small">Allow <b>Install unknown apps</b> for Kizuna Beta in the settings page that opened, then come back and tap <b>Update now</b> again.</p>
+      <p class="body-small">Allow <b>Install unknown apps</b> for Kizuna in the settings page that opened, then come back and tap <b>Update now</b> again.</p>
     {/if}
     {#if updater.lastError}<p class="body-small err">{updater.lastError}</p>{/if}
     {#snippet actions()}

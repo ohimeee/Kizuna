@@ -14,31 +14,32 @@ val tauriProperties = Properties().apply {
     }
 }
 
-// Kizuna Beta's release key: a keystore outside the repo, described by a properties file
-// (storeFile, storePassword, keyAlias, keyPassword) at ~/.android-keys/kizuna-beta.properties or
-// $KIZUNA_BETA_KEY_PROPS. Without it, release builds fall back to the debug key. Every published
-// APK must use the same key, or Android refuses to install it as an update.
-val betaKey = Properties().apply {
-    val f = File(System.getenv("KIZUNA_BETA_KEY_PROPS") ?: "${System.getProperty("user.home")}/.android-keys/kizuna-beta.properties")
+// The release key: a keystore outside the repo, described by a properties file (storeFile,
+// storePassword, keyAlias, keyPassword) at ~/.android-keys/kizuna-release.properties or
+// $KIZUNA_KEY_PROPS. Release builds are "app.kizuna", the same app as the old Kotlin Kizuna, so
+// they must be signed with the key v0.32.1 was signed with (SHA-256 7f9aed78…7e83), or Android
+// refuses to install them as an update. Debug builds are a separate app, "app.kizuna.beta".
+val releaseKey = Properties().apply {
+    val f = File(System.getenv("KIZUNA_KEY_PROPS") ?: "${System.getProperty("user.home")}/.android-keys/kizuna-release.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
 android {
     compileSdk = 37
     signingConfigs {
-        if (betaKey.getProperty("storeFile") != null) {
-            create("betaRelease") {
-                storeFile = file(betaKey.getProperty("storeFile"))
-                storePassword = betaKey.getProperty("storePassword")
-                keyAlias = betaKey.getProperty("keyAlias")
-                keyPassword = betaKey.getProperty("keyPassword")
+        if (releaseKey.getProperty("storeFile") != null) {
+            create("kizunaRelease") {
+                storeFile = file(releaseKey.getProperty("storeFile"))
+                storePassword = releaseKey.getProperty("storePassword")
+                keyAlias = releaseKey.getProperty("keyAlias")
+                keyPassword = releaseKey.getProperty("keyPassword")
             }
         }
     }
     namespace = "app.kizuna.beta"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
-        applicationId = "app.kizuna.beta"
+        applicationId = "app.kizuna"
         minSdk = 26
         targetSdk = 37
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
@@ -46,6 +47,8 @@ android {
     }
     buildTypes {
         getByName("debug") {
+            applicationIdSuffix = ".beta"
+            resValue("string", "app_name", "Kizuna Beta")
             manifestPlaceholders["usesCleartextTraffic"] = "true"
             isDebuggable = true
             isJniDebuggable = true
@@ -58,7 +61,10 @@ android {
             }
         }
         getByName("release") {
-            signingConfig = signingConfigs.findByName("betaRelease") ?: signingConfigs.getByName("debug")
+            resValue("string", "app_name", "Kizuna")
+            // Without the key file this falls back to this machine's debug key: fine for trying a
+            // release build, but such an APK can't update the published app.
+            signingConfig = signingConfigs.findByName("kizunaRelease") ?: signingConfigs.getByName("debug")
             optimization {
                enable = true
             }

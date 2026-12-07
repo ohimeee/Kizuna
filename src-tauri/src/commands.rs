@@ -1635,9 +1635,9 @@ pub async fn library_export(app: tauri::AppHandle, state: Shared<'_>, path: Opti
 
 // ---- Android in-app updates ----------------------------------------------------------------
 
-/// Only APKs attached to Kizuna-Android's GitHub releases are downloaded. (Android also refuses an
+/// Only APKs attached to ohimeee/Kizuna's GitHub releases are downloaded. (Android also refuses an
 /// update signed with another key, so nothing else could install over the app anyway.)
-const ANDROID_RELEASES: &str = "https://github.com/ohimeee/Kizuna-Android/releases/download/";
+const ANDROID_RELEASES: &str = "https://github.com/ohimeee/Kizuna/releases/download/";
 
 /// The CPU architecture this build runs on ("aarch64", "x86_64"), to pick the matching APK.
 #[tauri::command]
