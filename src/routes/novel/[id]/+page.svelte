@@ -385,8 +385,53 @@
     // the browser's select-all-text
     if ((e.ctrlKey || e.metaKey) && e.code === "KeyA" && (e.target as HTMLElement).tagName !== "INPUT") {
       e.preventDefault();
-      selected = new Set(shown.map((c) => c.id));
+      selectAll();
     }
+  }
+
+  function selectAll() {
+    const ids = shown.map((c) => c.id);
+    // A second press with everything already selected clears it, like the Android app.
+    selected = ids.length && ids.every((i) => selected.has(i)) ? new Set() : new Set(ids);
+    haptics.selection();
+  }
+
+  let rangeDialog = $state(false);
+  let rangeText = $state("");
+  let rangeError = $state("");
+  function openRange() {
+    rangeText = "";
+    rangeError = "";
+    rangeDialog = true;
+  }
+
+  /** "30-55", "7" or "1-5, 9, 12-14": chapter numbers (the position in the list when a
+   *  chapter has no number). Adds to what is already selected. Same as the iOS app. */
+  function applyRange() {
+    if (!view) return;
+    const parts = rangeText.replace(/\s*[-–]\s*/g, "-").split(/[,\s]+/).filter(Boolean);
+    const spans: [number, number][] = [];
+    for (const p of parts) {
+      const m = p.match(/^(\d+(?:\.\d+)?)(?:-(\d+(?:\.\d+)?))?$/);
+      if (!m) return (rangeError = `Can't read "${p}". Type it like 30-55.`);
+      const a = Number(m[1]), b = m[2] ? Number(m[2]) : a;
+      spans.push([Math.min(a, b), Math.max(a, b)]);
+    }
+    if (!spans.length) return (rangeError = "Type a range like 30-55.");
+    const inShown = new Set(shown.map((c) => c.id));
+    const next = new Set(selected);
+    let added = 0;
+    view.chapters.forEach((c, i) => {
+      const num = c.chapterNumber > 0 ? c.chapterNumber : i + 1;
+      if (inShown.has(c.id) && spans.some(([a, b]) => num >= a && num <= b) && !next.has(c.id)) {
+        next.add(c.id);
+        added++;
+      }
+    });
+    if (!added) return (rangeError = "No chapters in that range.");
+    selected = next;
+    rangeDialog = false;
+    haptics.selection();
   }
 </script>
 
@@ -400,18 +445,14 @@
     </div>
   {/if}
   <header class="top-bar">
-    <button class="icon-btn" title="Back" onclick={() => history.back()}><Icon name="arrow_back" /></button>
     {#if selected.size}
-      <h1>{selected.size} selected</h1>
-      <button class="icon-btn" title="Download" onclick={() => download([...selected])}><Icon name="download" /></button>
-      {#if selectedList.some((c) => downloaded.has(c.id))}
-        <button class="icon-btn" title="Delete downloads" onclick={() => deleteDownloads([...selected])}><Icon name="delete" /></button>
-      {/if}
-      <button class="icon-btn" title="Bookmark" onclick={() => setBookmark([...selected], !selectedList.every((c) => c.bookmark))}><Icon name="bookmark" /></button>
-      <button class="icon-btn" title="Mark as read" onclick={() => setRead([...selected], true)}><Icon name="done_all" /></button>
-      <button class="icon-btn" title="Mark as unread" onclick={() => setRead([...selected], false)}><Icon name="remove_done" /></button>
       <button class="icon-btn" title="Clear selection" onclick={() => (selected = new Set())}><Icon name="close" /></button>
+      <h1>{selected.size} selected</h1>
+      <button class="icon-btn" title="Select all" onclick={selectAll}><Icon name="select_all" /></button>
+      <button class="icon-btn" title="Select range (e.g. 30-55)" onclick={openRange}><Icon name="format_list_bulleted" /></button>
+      <div class="sel-actions top">{@render selActions()}</div>
     {:else}
+      <button class="icon-btn" title="Back" onclick={() => history.back()}><Icon name="arrow_back" /></button>
       <span style="flex: 1"></span>
       {#if view}
         <div class="menu-wrap">
@@ -531,6 +572,7 @@
                 <a class="row" href={readerHref(n.kind, c.id)} onclick={(e) => onRowClick(e, c)} use:longpress={() => startSelection(c)}>
                   <div class="text">
                     <div class="body-medium name">
+                      {#if !c.read}<span class="unread-dot" aria-label="Unread"></span>{/if}
                       {#if c.bookmark}<Icon name="bookmark" fill size={16} class="bm" />{/if}
                       {#if c.locked}<Icon name="lock" size={16} />{/if}
                       {chapterLabel(c, prefs.display)}
@@ -577,7 +619,33 @@
       </section>
     </div>
   {/if}
+  {#if selected.size}
+    <div class="sel-actions bottom">{@render selActions()}</div>
+  {/if}
 </div>
+
+{#snippet selActions()}
+  <button class="icon-btn" title="Download" onclick={() => download([...selected])}><Icon name="download" /></button>
+  {#if selectedList.some((c) => downloaded.has(c.id))}
+    <button class="icon-btn" title="Delete downloads" onclick={() => deleteDownloads([...selected])}><Icon name="delete" /></button>
+  {/if}
+  <button class="icon-btn" title="Bookmark" onclick={() => setBookmark([...selected], !selectedList.every((c) => c.bookmark))}><Icon name="bookmark" /></button>
+  <button class="icon-btn" title="Mark as read" onclick={() => setRead([...selected], true)}><Icon name="done_all" /></button>
+  <button class="icon-btn" title="Mark as unread" onclick={() => setRead([...selected], false)}><Icon name="remove_done" /></button>
+{/snippet}
+
+<Dialog bind:open={rangeDialog} title="Select range" width={340}>
+  <form id="range-form" onsubmit={(e) => { e.preventDefault(); applyRange(); }}>
+    <!-- svelte-ignore a11y_autofocus -->
+    <input class="range-input" bind:value={rangeText} placeholder="30-55" autocomplete="off" inputmode="numeric" autofocus
+      oninput={() => (rangeError = "")} />
+  </form>
+  <div class="body-small range-help" class:err={rangeError}>{rangeError || "Chapter numbers, e.g. 30-55 or 1-10, 15"}</div>
+  {#snippet actions()}
+    <button class="btn text" onclick={() => (rangeDialog = false)}>Cancel</button>
+    <button class="btn" type="submit" form="range-form">Select</button>
+  {/snippet}
+</Dialog>
 
 <Dialog bind:open={dupOpen} title="Possible duplicate">
   {#if duplicate}
@@ -842,6 +910,34 @@
   }
   .name :global(.icon) { vertical-align: -3px; margin-right: 2px; }
   .name :global(.bm) { color: var(--primary); }
+  /* Unread chapters get an accent dot before the name, like the old app. */
+  .unread-dot { display: inline-block; width: 8px; height: 8px; margin: 0 8px 1px 0; border-radius: 50%; background: var(--primary); vertical-align: middle; }
+  .sel-actions { display: flex; align-items: center; }
+  .sel-actions.bottom { display: none; }
+  /* Phones: the actions move to a bar at the bottom, where the thumb is (like the Android app). */
+  @media (max-width: 600px) {
+    .sel-actions.top { display: none; }
+    .sel-actions.bottom {
+      display: flex;
+      justify-content: space-around;
+      padding: 4px 8px;
+      border-top: 1px solid var(--outline-variant);
+      background: var(--surface-container-high);
+    }
+  }
+  .range-input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 12px 14px;
+    font: inherit;
+    font-size: 18px;
+    border-radius: var(--radius-s);
+    border: 1px solid var(--outline);
+    background: transparent;
+    color: var(--on-surface);
+  }
+  .range-help { margin-top: 8px; color: var(--on-surface-variant); }
+  .range-help.err { color: var(--error); }
   .row-actions {
     display: none;
     padding-right: 4px;

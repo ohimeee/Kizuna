@@ -91,6 +91,15 @@
 
   // The Updates tab's unread count: after each navigation and when the app comes back to the front.
   afterNavigate(() => updatesBadge.refresh());
+  // Phones: holding a link or cover started Chromium's drag-and-drop, which floats a grey box with
+  // the link's text and URL (http://tauri.localhost/...) under the finger. Nothing here is dragged.
+  onMount(() => {
+    if (!isMobile) return;
+    const noDrag = (e: DragEvent) => e.preventDefault();
+    document.addEventListener("dragstart", noDrag);
+    return () => document.removeEventListener("dragstart", noDrag);
+  });
+
   onMount(() => {
     const autoBackup = () => {
       const v = settings.values;
@@ -174,7 +183,6 @@
         <span class="inc-msg">
           <Icon name="visibility_off" size={15} />
           <b>Incognito mode</b>
-          <span class="inc-sub">History and reading progress aren't being saved</span>
         </span>
       </button>
     {/if}
@@ -184,7 +192,6 @@
         <span class="inc-msg">
           <Icon name="download" size={15} />
           <b>Downloaded only</b>
-          <span class="inc-sub">The library shows titles with downloaded chapters</span>
         </span>
       </button>
     {/if}
@@ -250,8 +257,6 @@
   .downloaded-bar:hover { background: color-mix(in srgb, currentColor 10%, var(--primary)); }
   .inc-msg { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
   .inc-msg b { font-weight: 600; white-space: nowrap; }
-  .inc-sub { opacity: 0.8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .inc-sub::before { content: "·"; margin-right: 8px; opacity: 0.7; }
   main {
     flex: 1;
     min-width: 0;

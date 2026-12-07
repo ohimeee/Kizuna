@@ -347,3 +347,9 @@ html.mobile .desktop-only {
     animation-iteration-count: infinite !important;
   }
 }
+
+/* Phones: no drag preview for held links and images (see the layout's dragstart handler). */
+html.mobile a,
+html.mobile img {
+  -webkit-user-drag: none;
+}
