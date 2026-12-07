@@ -14,6 +14,9 @@ object KizunaNative {
   /** Debug check (DebugHooks): a request through the Rust browser path (src/browser.rs). Blocks; not on the main thread. */
   @JvmStatic external fun browserFetch(url: String): String
 
+  /** The download notification's Pause button (DownloadService): pauses the Rust download queue. */
+  @JvmStatic external fun pauseDownloads()
+
   /** Loads the Rust library and gives rustls the app context (Android's certificate store). */
   fun init(context: Context) {
     if (ready) return
@@ -23,6 +26,7 @@ object KizunaNative {
       initTls(context.applicationContext)
       app.kizuna.mihon.MihonBridge.init(context)
       LibraryUpdateJob.appContext = context.applicationContext
+      DownloadService.createChannel(context.applicationContext)
       initBridge()
       ready = true
     }

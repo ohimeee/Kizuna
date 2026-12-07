@@ -70,6 +70,8 @@ struct Inner {
     paused: bool,
     /// "Download only on Wi-Fi" is on and the phone is on mobile data: the queue waits.
     waiting_wifi: bool,
+    /// Pages saved / total of each active manga chapter (for the Android notification).
+    pages: HashMap<i64, (usize, usize)>,
 }
 
 pub struct Downloads {
@@ -415,6 +417,12 @@ impl Downloads {
 
     /// Starts the worker threads. Call once, after the state is managed by Tauri.
     pub fn start(app: AppHandle) {
+        let _ = APP.set(app.clone());
+        #[cfg(target_os = "android")]
+        {
+            let app = app.clone();
+            std::thread::Builder::new().name("downloads-notify".into()).spawn(move || Self::notifier(app)).expect("spawning download notifier");
+        }
         for n in 0..MAX_PARALLEL {
             let app = app.clone();
             std::thread::Builder::new()
@@ -466,12 +474,14 @@ impl Downloads {
             let _ = app.emit("download-progress", Progress::Downloading { chapter_id: item.chapter_id });
             let chapter_id = item.chapter_id;
             let progress = |done: usize, total: usize| {
+                dl.inner.lock().unwrap().pages.insert(chapter_id, (done, total));
                 let _ = app.emit("download-progress", Progress::Progress { chapter_id, done, total });
             };
             let result = fetch_and_save(&state, &item, &progress);
             {
                 let mut inner = dl.inner.lock().unwrap();
                 inner.active.retain(|a| a.chapter_id != chapter_id);
+                inner.pages.remove(&chapter_id);
                 let novel_id = item.novel_id;
                 let still_used = inner.queue.iter().chain(inner.active.iter()).any(|q| q.novel_id == novel_id);
                 if !still_used {
@@ -486,6 +496,47 @@ impl Downloads {
             std::thread::sleep(PAUSE_BETWEEN_CHAPTERS);
             dl.wake.notify_all();
         }
+    }
+
+    /// Android: keeps the "Downloading" notification (and with it the foreground service that lets
+    /// downloads go on in the background) in step with the queue, checking twice a second.
+    #[cfg(target_os = "android")]
+    fn notifier(app: AppHandle) {
+        let state = app.state::<Arc<AppState>>().inner().clone();
+        let mut last: Option<(bool, String, String, usize, usize, usize)> = None;
+        loop {
+            let now = {
+                let inner = state.downloads.inner.lock().unwrap();
+                let left = inner.queue.len() + inner.active.len();
+                let show = !inner.paused && left > 0;
+                let first = inner.active.first();
+                let (done, total) = first.and_then(|a| inner.pages.get(&a.chapter_id).copied()).unwrap_or((0, 0));
+                let hide = state.db.settings().ok().and_then(|s| s.get("hideNotificationContent").and_then(|v| v.as_bool())) == Some(true);
+                let (title, text) = match first {
+                    _ if inner.waiting_wifi => ("Waiting for Wi-Fi".to_string(), String::new()),
+                    Some(a) if !hide => (a.novel_title.clone(), a.chapter_name.clone()),
+                    _ => ("Downloading".to_string(), String::new()),
+                };
+                (show, title, text, done, total, left)
+            };
+            if last.as_ref() != Some(&now) {
+                let (show, title, text, done, total, left) = &now;
+                crate::android_bg::download_notification(*show, title, text, *done, *total, *left);
+                last = Some(now);
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
+}
+
+static APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
+
+/// The Android notification's Pause button: pauses the queue and tells the UI.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) fn pause_from_notification() {
+    if let Some(app) = APP.get() {
+        app.state::<Arc<AppState>>().downloads.set_paused(true);
+        let _ = app.emit("download-paused", true);
     }
 }
 

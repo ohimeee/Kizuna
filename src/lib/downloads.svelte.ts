@@ -1,7 +1,7 @@
 // Live download status, fed by the Rust worker's `download-progress` events.
 import { listen } from "@tauri-apps/api/event";
 import { api, type DownloadProgress, type QueueItem } from "./api";
-import { isMobile } from "./platform";
+import { isAndroid, isIOS } from "./platform";
 
 /** How long after coming back a failure still counts as caused by the suspension. */
 const RESUME_GRACE_MS = 20_000;
@@ -30,10 +30,14 @@ class DownloadsStore {
     await this.refresh();
     await listen<DownloadProgress>("download-progress", (e) => this.apply(e.payload));
     await listen<boolean>("download-waiting", (e) => (this.waitingWifi = e.payload));
-    if (isMobile) document.addEventListener("visibilitychange", () => this.onVisibility());
+    // Android: the notification's Pause button.
+    if (isAndroid) await listen<boolean>("download-paused", (e) => (this.paused = e.payload));
+    // Android keeps downloading in the background (a foreground service with a notification);
+    // iOS suspends the app, so the queue pauses there instead (below).
+    if (isIOS) document.addEventListener("visibilitychange", () => this.onVisibility());
   }
 
-  // Phones suspend apps in the background, so downloads only run while Kizuna is open: the
+  // iOS suspends apps in the background, so downloads only run while Kizuna is open: the
   // queue pauses when it's hidden and resumes on return (only if it was running, so a pause
   // the user chose stays). The chapter cut off by the suspension is queued again, not failed.
   private autoPaused = false;

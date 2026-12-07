@@ -16,6 +16,7 @@ use std::time::Instant;
 static JVM: OnceLock<JavaVM> = OnceLock::new();
 static BRIDGE: OnceLock<GlobalRef> = OnceLock::new();
 static SCHEDULER: OnceLock<GlobalRef> = OnceLock::new();
+static DOWNLOAD_SERVICE: OnceLock<GlobalRef> = OnceLock::new();
 
 /// KizunaNative.initBridge: called from the main thread at startup, where app classes can be found
 /// (a Rust-spawned thread only sees the system class loader).
@@ -35,6 +36,8 @@ fn init_bridge(env: &mut JNIEnv) -> anyhow::Result<()> {
     let _ = BRIDGE.set(env.new_global_ref(bridge)?);
     let scheduler = env.find_class("app/kizuna/beta/LibraryUpdateJob")?;
     let _ = SCHEDULER.set(env.new_global_ref(scheduler)?);
+    let service = env.find_class("app/kizuna/beta/DownloadService")?;
+    let _ = DOWNLOAD_SERVICE.set(env.new_global_ref(service)?);
     crate::manga::host::set_android_backend(Box::new(bridge_call));
     Ok(())
 }
@@ -80,6 +83,36 @@ pub fn schedule_updates(hours: u32, wifi_only: bool, charging: bool) -> anyhow::
     }
     r?;
     Ok(())
+}
+
+/// Shows or updates (`show`) or removes the download notification, which keeps downloads running
+/// in the background (DownloadService).
+pub fn download_notification(show: bool, title: &str, text: &str, done: usize, total: usize, left: usize) {
+    let Some((vm, class)) = JVM.get().zip(DOWNLOAD_SERVICE.get()) else { return };
+    let Ok(mut env) = vm.attach_current_thread_permanently() else { return };
+    let r = (|| -> jni::errors::Result<()> {
+        let class = JClass::from(env.new_local_ref(class.as_obj())?);
+        let (t, x) = (env.new_string(title)?, env.new_string(text)?);
+        env.call_static_method(
+            &class,
+            "update",
+            "(ZLjava/lang/String;Ljava/lang/String;III)V",
+            &[show.into(), (&t).into(), (&x).into(), (done as i32).into(), (total as i32).into(), (left as i32).into()],
+        )?;
+        env.delete_local_ref(t)?;
+        env.delete_local_ref(x)?;
+        env.delete_local_ref(class)
+    })();
+    if r.is_err() {
+        let _ = env.exception_describe();
+        let _ = env.exception_clear();
+    }
+}
+
+/// KizunaNative.pauseDownloads: the notification's Pause button.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_kizuna_beta_KizunaNative_pauseDownloads<'l>(_env: JNIEnv<'l>, _class: JClass<'l>) {
+    crate::downloads::pause_from_notification();
 }
 
 /// Whether the phone is on an unmetered network (Wi-Fi); true when that can't be told.
