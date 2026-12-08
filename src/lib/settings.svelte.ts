@@ -75,6 +75,10 @@ export const defaults = {
   updateSkipCompleted: false,
   updateSkipUnread: false,
   updateSkipUnstarted: false,
+  /** Skip titles whose next chapter isn't expected yet (Mihon's "Predict next release time"). */
+  updateSkipNotDue: false,
+  /** Days between checks the user set for a title (title id -> days); the rest are estimated. */
+  fetchIntervalBySeries: {} as Record<string, number>,
   /** Categories whose titles sit out a full library update. */
   updateExcludeCategories: [] as number[],
   /** Download new chapters found by a library update (Android: also in the background). */

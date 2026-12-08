@@ -53,6 +53,7 @@
 <div class="screen">
   <header class="top-bar">
     <h1>Updates</h1>
+    <a class="icon-btn" title="Upcoming" href="/updates/upcoming"><Icon name="calendar_month" /></a>
     <button class="icon-btn" class:active={showFilters || active.length > 0} title="Filter" onclick={() => (showFilters = !showFilters)}><Icon name="filter_list" /></button>
     <button class="icon-btn" title="Update library" disabled={updating} onclick={update}><Icon name="refresh" class={updating ? "spin" : ""} /></button>
   </header>
@@ -84,7 +85,7 @@
         {#each g.items as u (u.chapter.id)}
           <li class:read={u.chapter.read}>
             <a class="row" href={readerHref(u.kind, u.chapter.id)}>
-              <div class="thumb">{#if u.novelCover}<img src={coverSrc(u.kind, u.sourceId, u.novelCover)} alt="" referrerpolicy="no-referrer" />{/if}</div>
+              <div class="thumb">{#if u.novelCover}<img src={coverSrc(u.kind, u.sourceId, u.novelCover)} alt="" referrerpolicy="no-referrer" onerror={(e) => ((e.currentTarget as HTMLImageElement).style.visibility = "hidden")} />{/if}</div>
               <div class="text">
                 <div class="body-medium ellipsis">{u.novelTitle}</div>
                 <div class="body-small muted ellipsis">

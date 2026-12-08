@@ -79,10 +79,12 @@
     const v = settings.values;
     await api.scheduleLibraryUpdates(v.libraryUpdateHours, v.updateOnlyWifi, v.updateOnlyCharging).catch((e) => toast(`Couldn't change automatic updates: ${e}`));
   }
-  const SKIP_RULES: ["updateSkipCompleted" | "updateSkipUnread" | "updateSkipUnstarted", string][] = [
+  const SKIP_RULES: ["updateSkipCompleted" | "updateSkipUnread" | "updateSkipUnstarted" | "updateSkipNotDue", string][] = [
     ["updateSkipCompleted", "Completed"],
     ["updateSkipUnread", "With unread chapters"],
     ["updateSkipUnstarted", "Not started"],
+    // The day a new chapter is predicted from past releases (Updates → Upcoming shows it).
+    ["updateSkipNotDue", "Not expected to update yet"],
   ];
 
   // Android: battery optimisation can stop background updates; offer to turn it off for us.

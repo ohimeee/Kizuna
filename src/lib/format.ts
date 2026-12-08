@@ -56,6 +56,22 @@ export function relativeDayWith(ms: number, pattern: string, relative: boolean, 
   return formatDateWith(ms, pattern);
 }
 
+/** Whole local days from today until `ms` (negative = past). */
+export function daysUntil(ms: number, now = Date.now()): number {
+  const a = new Date(now), b = new Date(ms);
+  const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  return Math.round((day(b) - day(a)) / 86_400_000);
+}
+
+/** A day ahead (Upcoming): Today, Tomorrow, "In N days" within a week, else the date. */
+export function upcomingDay(ms: number, now = Date.now()): string {
+  const d = daysUntil(ms, now);
+  if (d <= 0) return "Today";
+  if (d === 1) return "Tomorrow";
+  if (d < 7) return `In ${d} days`;
+  return formatDate(ms);
+}
+
 /** A date in the chosen format. */
 export function formatDate(ms: number): string {
   return formatDateWith(ms, settings.values.dateFormat);

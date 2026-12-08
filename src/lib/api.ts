@@ -125,6 +125,10 @@ export interface LibraryItem extends Novel {
 }
 export interface Category { id: number; name: string; sort: number }
 export interface HistoryItem { chapter: Chapter; novelTitle: string; novelCover: string | null; lastRead: number; kind: string; sourceId: string }
+/** When a title's next chapter is expected (src-tauri/src/schedule.rs). `next` = local midnight in ms. */
+export interface ScheduleView { next: number; interval: number; custom: boolean }
+export interface UpcomingItem extends ScheduleView { id: number; title: string; cover: string | null; kind: string; sourceId: string }
+
 export interface UpdateItem { chapter: Chapter; novelTitle: string; novelCover: string | null; kind: string; sourceId: string; downloaded: boolean }
 
 /** Reader route for a chapter of either kind. */
@@ -226,6 +230,8 @@ export const api = {
   usageAdd: (day: string, novel: number, manga: number, other: number) => invoke<void>("usage_add", { day, novel, manga, other }),
   usageGet: (sinceDay: string) => invoke<Usage>("usage_get", { sinceDay }),
   updatesList: () => invoke<UpdateItem[]>("updates_list"),
+  libraryUpcoming: () => invoke<UpcomingItem[]>("library_upcoming"),
+  novelSchedule: (id: number) => invoke<ScheduleView | null>("novel_schedule", { id }),
 
   downloadsEnqueue: (chapterIds: number[]) => invoke<void>("downloads_enqueue", { chapterIds }),
   downloadsCancel: (chapterIds: number[]) => invoke<void>("downloads_cancel", { chapterIds }),

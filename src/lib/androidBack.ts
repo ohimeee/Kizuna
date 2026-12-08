@@ -13,6 +13,7 @@ function parentOf(path: string, search: string): string {
   const section = new URLSearchParams(search).get("section");
   if (path === "/more" && section) return SETTINGS_SECTIONS.has(section) ? "/more?section=settings" : "/more";
   if (path.startsWith("/more/")) return "/more";
+  if (path.startsWith("/updates/")) return "/updates";
   if (path.startsWith("/browse/manga/")) return "/browse?kind=manga";
   if (path.startsWith("/browse/")) return "/browse";
   return "/library";

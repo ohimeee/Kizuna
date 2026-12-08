@@ -1,7 +1,7 @@
 """Generates src/lib/components/icons.ts: imports only the Material Symbols the app uses.
 Add a name to NAMES and re-run:  python scripts/gen_icons.py"""
 from pathlib import Path
-NAMES = """cloud_off storage volunteer_activism help eyeglasses local_library release_alert history explore more_horiz settings search close arrow_back refresh
+NAMES = """calendar_month remove hourglass_empty cloud_off storage volunteer_activism help eyeglasses local_library release_alert history explore more_horiz settings search close arrow_back refresh
 favorite filter_list sort check done_all bookmark lock download delete add edit extension public open_in_new
 chevron_left chevron_right keyboard_arrow_up keyboard_double_arrow_up vertical_align_top format_list_bulleted
 text_fields format_align_left format_align_center format_align_justify format_align_right palette info label

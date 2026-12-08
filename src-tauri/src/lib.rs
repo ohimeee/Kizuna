@@ -12,6 +12,7 @@ pub mod manga;
 pub mod migrate;
 pub mod autobackup;
 pub mod plugins;
+pub mod schedule;
 pub mod widget;
 mod smoke;
 
@@ -176,6 +177,8 @@ pub fn run() {
             commands::library_list,
             commands::library_update,
             commands::library_schedule_updates,
+            commands::library_upcoming,
+            commands::novel_schedule,
             commands::categories_list,
             commands::category_create,
             commands::category_rename,

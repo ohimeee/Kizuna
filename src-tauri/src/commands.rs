@@ -500,6 +500,8 @@ pub struct UpdateRules {
     /// `updateExcludeCategories`: titles in any of these categories sit out a full update
     /// (updating one category by hand still checks all of it).
     pub exclude_categories: Vec<i64>,
+    /// `updateSkipNotDue`: skip titles whose next chapter isn't expected yet (src/schedule.rs).
+    pub skip_not_due: bool,
 }
 
 impl UpdateRules {
@@ -510,6 +512,7 @@ impl UpdateRules {
             skip_completed: on("updateSkipCompleted"),
             skip_unread: on("updateSkipUnread"),
             skip_unstarted: on("updateSkipUnstarted"),
+            skip_not_due: on("updateSkipNotDue"),
             exclude_categories: settings
                 .get("updateExcludeCategories")
                 .and_then(|v| v.as_array())
@@ -589,6 +592,17 @@ pub fn update_library(
     }
     let before = library.len();
     library.retain(|i| !rules.skips(i));
+    if rules.skip_not_due {
+        // Due today or tomorrow counts (Mihon's one-day grace); never-checked titles always run.
+        let settings = s.db.settings()?;
+        let dates = s.db.release_dates(None)?;
+        let today = crate::schedule::local_today();
+        let due_by = today + chrono::Duration::days(1);
+        library.retain(|i| {
+            i.novel.last_update == 0
+                || release_schedule(&settings, i.novel.id, dates.get(&i.novel.id).map_or(&[][..], |v| v), today).next_check(today) <= due_by
+        });
+    }
     res.skipped = before - library.len();
     let total = library.len();
     for (i, item) in library.into_iter().enumerate() {
@@ -621,6 +635,105 @@ pub fn update_library(
     }
     progress(total, total, "");
     Ok(res)
+}
+
+/// A title's release schedule: the interval the user set for it (`fetchIntervalBySeries`), else
+/// one estimated from its chapters.
+pub fn release_schedule(
+    settings: &serde_json::Map<String, serde_json::Value>,
+    id: i64,
+    dates: &[(i64, i64)],
+    today: chrono::NaiveDate,
+) -> crate::schedule::Schedule {
+    use crate::schedule::{Schedule, local_day};
+    let custom = settings
+        .get("fetchIntervalBySeries")
+        .and_then(|m| m.get(id.to_string()))
+        .and_then(|v| v.as_i64())
+        .filter(|&d| d > 0);
+    let estimated = Schedule::estimate(dates, today, local_day);
+    match custom {
+        Some(days) => Schedule::fixed(days, estimated.last_release, today),
+        None => estimated,
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScheduleView {
+    /// Local midnight (ms) of the next day a new chapter is expected / checked for.
+    pub next: i64,
+    /// Days between releases.
+    pub interval: i64,
+    /// The user set the interval.
+    pub custom: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpcomingItem {
+    pub id: i64,
+    pub title: String,
+    pub cover: Option<String>,
+    pub kind: String,
+    pub source_id: String,
+    #[serde(flatten)]
+    pub schedule: ScheduleView,
+}
+
+fn is_completed(status: Option<&str>) -> bool {
+    status.is_some_and(|st| {
+        let st = st.to_lowercase();
+        st.contains("complete") || st.contains("finished")
+    })
+}
+
+fn schedule_view(sc: &crate::schedule::Schedule, today: chrono::NaiveDate) -> ScheduleView {
+    ScheduleView { next: crate::schedule::day_start_ms(sc.next_check(today)), interval: sc.interval, custom: sc.custom }
+}
+
+/// Upcoming: library titles that aren't completed and have chapters to go by, with the day their
+/// next chapter is expected, soonest first.
+#[tauri::command]
+pub async fn library_upcoming(state: Shared<'_>) -> CmdResult<Vec<UpcomingItem>> {
+    blocking(&state, |s| {
+        let settings = s.db.settings()?;
+        let dates = s.db.release_dates(None)?;
+        let today = crate::schedule::local_today();
+        let mut out: Vec<UpcomingItem> = s
+            .db
+            .library()?
+            .into_iter()
+            .filter(|i| !is_completed(i.novel.status.as_deref()))
+            .filter_map(|i| {
+                let n = i.novel;
+                let sc = release_schedule(&settings, n.id, dates.get(&n.id).map_or(&[][..], |v| v), today);
+                sc.last_release?;
+                Some(UpcomingItem { id: n.id, title: n.title, cover: n.cover, kind: n.kind, source_id: n.source_id, schedule: schedule_view(&sc, today) })
+            })
+            .collect();
+        out.sort_by(|a, b| a.schedule.next.cmp(&b.schedule.next).then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase())));
+        Ok(out)
+    })
+    .await
+}
+
+/// A title's next expected chapter (the details page), or None when it's completed or has no
+/// chapters to go by.
+#[tauri::command]
+pub async fn novel_schedule(state: Shared<'_>, id: i64) -> CmdResult<Option<ScheduleView>> {
+    blocking(&state, move |s| {
+        let n = s.db.novel(id)?;
+        let settings = s.db.settings()?;
+        let dates = s.db.release_dates(Some(id))?;
+        let today = crate::schedule::local_today();
+        let sc = release_schedule(&settings, id, dates.get(&id).map_or(&[][..], |v| v), today);
+        if (is_completed(n.status.as_deref()) && !sc.custom) || sc.last_release.is_none() {
+            return Ok(None);
+        }
+        Ok(Some(schedule_view(&sc, today)))
+    })
+    .await
 }
 
 /// Android: schedules the background library update every `hours` (0 = off), optionally only on

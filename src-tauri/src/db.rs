@@ -918,6 +918,23 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Each library title's chapters as (upload, fetch) dates in ms, for release schedules
+    /// (src/schedule.rs). Only `id` when given.
+    pub fn release_dates(&self, id: Option<i64>) -> Result<std::collections::HashMap<i64, Vec<(i64, i64)>>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare_cached(
+            "SELECT c.novel_id, c.date_upload, c.date_fetch FROM chapters c JOIN novels n ON n.id = c.novel_id
+             WHERE (?1 IS NULL AND n.favorite = 1) OR n.id = ?1",
+        )?;
+        let mut out: std::collections::HashMap<i64, Vec<(i64, i64)>> = std::collections::HashMap::new();
+        let rows = stmt.query_map([id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))?;
+        for row in rows {
+            let (n, up, fetch) = row?;
+            out.entry(n).or_default().push((up, fetch));
+        }
+        Ok(out)
+    }
+
     /// The home-screen widget's titles: library titles with unread chapters found by updates since
     /// `since_ms`, the most recently updated first.
     pub fn widget_entries(&self, since_ms: i64, limit: i64) -> Result<Vec<crate::widget::Entry>> {

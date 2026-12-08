@@ -7,7 +7,7 @@
   // Chapters default to chapter-1-first, like the Android app does for novels.
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
-  import { api, errorText, readerHref, type Category, type Chapter, type NovelCustom, type NovelView } from "$lib/api";
+  import { api, errorText, readerHref, type Category, type Chapter, type NovelCustom, type NovelView, type ScheduleView } from "$lib/api";
   import { coverSrc } from "$lib/manga";
   import Dialog from "$lib/components/Dialog.svelte";
   import DownloadCircle from "$lib/components/DownloadCircle.svelte";
@@ -15,7 +15,7 @@
   import Icon from "$lib/components/Icon.svelte";
   import ListSkeleton from "$lib/components/ListSkeleton.svelte";
   import { toast } from "$lib/components/Toasts.svelte";
-  import { relativeDay } from "$lib/format";
+  import { relativeDay, upcomingDay, daysUntil } from "$lib/format";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { tick, untrack } from "svelte";
   import type { Snapshot } from "./$types";
@@ -180,6 +180,49 @@
     await api.novelCoverReset(view.novel.id).catch((e) => toast(errorText(e)));
     await reloadView();
   }
+
+  // ---- Next update: when a new chapter is expected (src-tauri/src/schedule.rs), and the title's
+  // own interval (Mihon's fetch interval; settings fetchIntervalBySeries) ----
+  let schedule = $state<ScheduleView | null>(null);
+  let scheduleOpen = $state(false);
+  let scheduleDays = $state(7);
+  let scheduleCustom = $state(false);
+  $effect(() => {
+    const id = view?.novel.id;
+    const fav = view?.novel.favorite;
+    void view?.chapters.length;
+    untrack(() => {
+      if (id && fav) loadSchedule(id);
+      else schedule = null;
+    });
+  });
+  async function loadSchedule(id: number) {
+    schedule = await api.novelSchedule(id).catch(() => null);
+  }
+  function openSchedule() {
+    scheduleCustom = schedule?.custom ?? false;
+    scheduleDays = schedule?.interval ?? 7;
+    scheduleOpen = true;
+  }
+  async function saveSchedule() {
+    if (!view) return;
+    const id = String(view.novel.id);
+    const map = { ...settings.values.fetchIntervalBySeries };
+    if (scheduleCustom) map[id] = Math.min(28, Math.max(1, Math.round(scheduleDays)));
+    else delete map[id];
+    await settings.set("fetchIntervalBySeries", map);
+    scheduleOpen = false;
+    await loadSchedule(view.novel.id);
+  }
+  function whenText(ms: number): string {
+    const d = upcomingDay(ms);
+    return d === "Today" || d === "Tomorrow" || d.startsWith("In ") ? d.toLowerCase() : `on ${d}`;
+  }
+  const scheduleLabel = $derived.by(() => {
+    if (!schedule) return "Unknown";
+    const d = daysUntil(schedule.next);
+    return d <= 0 ? "Soon" : d === 1 ? "1 day" : `${d} days`;
+  });
 
   async function load(novelId: number) {
     error = null;
@@ -518,6 +561,9 @@
             <a class="action" href="/browse/search?kind={n.kind === 'manga' ? 'manga' : 'novels'}&q={encodeURIComponent(n.title)}&migrate={n.id}">
               <Icon name="sync" /><span class="label-medium">Migrate</span>
             </a>
+            <button class="action" class:on={schedule?.custom} title="Next update" onclick={openSchedule}>
+              <Icon name="hourglass_empty" /><span class="label-medium">{scheduleLabel}</span>
+            </button>
             <button class="action" onclick={openEdit}>
               <Icon name="edit" /><span class="label-medium">Edit</span>
             </button>
@@ -649,6 +695,28 @@
   {#snippet actions()}
     <button class="btn text" onclick={() => (rangeDialog = false)}>Cancel</button>
     <button class="btn" type="submit" form="range-form">Select</button>
+  {/snippet}
+</Dialog>
+
+<Dialog bind:open={scheduleOpen} title="Next update" width={360}>
+  <p class="body-medium sched-text">
+    {#if schedule}
+      {schedule.custom ? "Checked" : "Past chapters came out"} about every {schedule.interval === 1 ? "day" : `${schedule.interval} days`}. Next expected {whenText(schedule.next)}.
+    {:else}
+      This title is completed, or there's nothing yet to predict its next chapter from.
+    {/if}
+  </p>
+  <label class="cat"><input type="checkbox" bind:checked={scheduleCustom} /> Set my own interval</label>
+  {#if scheduleCustom}
+    <div class="sched-step">
+      <button class="icon-btn" title="Fewer days" disabled={scheduleDays <= 1} onclick={() => (scheduleDays = Math.max(1, scheduleDays - 1))}><Icon name="remove" /></button>
+      <span class="title-medium">Every {scheduleDays === 1 ? "day" : `${scheduleDays} days`}</span>
+      <button class="icon-btn" title="More days" disabled={scheduleDays >= 28} onclick={() => (scheduleDays = Math.min(28, scheduleDays + 1))}><Icon name="add" /></button>
+    </div>
+  {/if}
+  {#snippet actions()}
+    <button class="btn text" onclick={() => (scheduleOpen = false)}>Cancel</button>
+    <button class="btn text" onclick={saveSchedule}>Save</button>
   {/snippet}
 </Dialog>
 
@@ -824,6 +892,8 @@
   .meta { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
   .meta h2 { margin: 0; word-break: break-word; }
   .meta :global(.icon) { vertical-align: -3px; }
+  .sched-text { margin: 0 0 12px; }
+  .sched-step { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 8px; }
   .actions {
     display: flex;
     margin: 16px 0 8px;
