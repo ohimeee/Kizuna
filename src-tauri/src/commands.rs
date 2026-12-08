@@ -77,6 +77,18 @@ where
         .map_err(|e| format!("{e:#}"))
 }
 
+/// Runs `blocking`, then refreshes the home-screen widget (Android) when it succeeded: for
+/// commands that change which titles have unread updates, or their titles and covers.
+async fn blocking_widget<T, F>(state: &Shared<'_>, f: F) -> CmdResult<T>
+where
+    T: Send + 'static,
+    F: FnOnce(&AppState) -> anyhow::Result<T> + Send + 'static,
+{
+    let out = blocking(state, f).await?;
+    crate::widget::schedule(Arc::clone(state.inner()));
+    Ok(out)
+}
+
 // ---- sources -----------------------------------------------------------------------------
 
 #[derive(Serialize)]
@@ -287,7 +299,7 @@ pub async fn novel_migrate(
 
 #[tauri::command]
 pub async fn novel_set_favorite(state: Shared<'_>, id: i64, favorite: bool, category_ids: Option<Vec<i64>>) -> CmdResult<()> {
-    blocking(&state, move |s| {
+    blocking_widget(&state, move |s| {
         s.db.set_favorite(id, favorite)?;
         if let Some(c) = category_ids {
             s.db.set_novel_categories(id, &c)?;
@@ -331,12 +343,16 @@ pub async fn chapter_save_progress(
     percent: i64,
     mark_read: bool,
 ) -> CmdResult<()> {
-    blocking(&state, move |s| s.db.save_progress(chapter_id, paragraph, percent, mark_read)).await
+    blocking(&state, move |s| s.db.save_progress(chapter_id, paragraph, percent, mark_read)).await?;
+    if mark_read {
+        crate::widget::schedule(Arc::clone(state.inner()));
+    }
+    Ok(())
 }
 
 #[tauri::command]
 pub async fn chapters_set_read(state: Shared<'_>, ids: Vec<i64>, read: bool) -> CmdResult<()> {
-    blocking(&state, move |s| {
+    blocking_widget(&state, move |s| {
         s.db.set_read(&ids, read)?;
         if read {
             delete_read_downloads(s, &ids)?;
@@ -624,7 +640,7 @@ pub async fn library_update(
     app: tauri::AppHandle,
     category: Option<i64>,
 ) -> CmdResult<LibraryUpdateResult> {
-    blocking(&state, move |s| {
+    blocking_widget(&state, move |s| {
         let mut res = update_library(s, category, |_, _, _| {})?;
         let items = auto_download_items(s, &res)?;
         res.downloads = items.len();
@@ -776,7 +792,12 @@ pub async fn settings_get(state: Shared<'_>) -> CmdResult<serde_json::Map<String
 
 #[tauri::command]
 pub async fn settings_set(state: Shared<'_>, key: String, value: serde_json::Value) -> CmdResult<()> {
-    blocking(&state, move |s| s.db.set_setting(&key, &value)).await
+    let lock = key == "appLock";
+    blocking(&state, move |s| s.db.set_setting(&key, &value)).await?;
+    if lock {
+        crate::widget::schedule(Arc::clone(state.inner()));
+    }
+    Ok(())
 }
 
 /// A step from the web side (UI loaded, settings loaded, window shown) for the system log.
@@ -1001,19 +1022,19 @@ pub async fn novel_custom_get(state: Shared<'_>, id: i64) -> CmdResult<db::Novel
 /// Edit → Save: the title shown instead of the source's (blank = the source's) and notes.
 #[tauri::command]
 pub async fn novel_custom_set(state: Shared<'_>, id: i64, title: Option<String>, notes: Option<String>) -> CmdResult<()> {
-    blocking(&state, move |s| s.db.set_novel_custom(id, title.as_deref(), notes.as_deref())).await
+    blocking_widget(&state, move |s| s.db.set_novel_custom(id, title.as_deref(), notes.as_deref())).await
 }
 
 /// Edit → Change cover: a picture the user picked.
 #[tauri::command]
 pub async fn novel_cover_set_bytes(state: Shared<'_>, id: i64, bytes: Vec<u8>) -> CmdResult<()> {
-    blocking(&state, move |s| store_cover(s, id, &bytes).map(|_| ())).await
+    blocking_widget(&state, move |s| store_cover(s, id, &bytes).map(|_| ())).await
 }
 
 /// Manga reader long-press → Set as cover: the page behind a `kimg` URL.
 #[tauri::command]
 pub async fn novel_cover_set_page(state: Shared<'_>, id: i64, uri: String) -> CmdResult<()> {
-    blocking(&state, move |s| {
+    blocking_widget(&state, move |s| {
         let (bytes, _) = crate::manga::images::fetch(&s.manga, &s.plugins, &s.image_cache, &s.covers, &s.downloads, &s.db, &uri)?;
         store_cover(s, id, &bytes).map(|_| ())
     })
@@ -1023,7 +1044,7 @@ pub async fn novel_cover_set_page(state: Shared<'_>, id: i64, uri: String) -> Cm
 /// Edit → Reset cover: back to the source's.
 #[tauri::command]
 pub async fn novel_cover_reset(state: Shared<'_>, id: i64) -> CmdResult<()> {
-    blocking(&state, move |s| {
+    blocking_widget(&state, move |s| {
         let old = s.db.set_novel_cover(id, None)?;
         remove_cover_file(s, old);
         Ok(())
@@ -1461,7 +1482,7 @@ pub async fn backup_import(state: Shared<'_>, request: tauri::ipc::Request<'_>) 
             base64::engine::general_purpose::STANDARD.decode(text).map_err(|e| format!("the backup file is damaged ({e})"))?
         }
     };
-    blocking(&state, move |s| {
+    blocking_widget(&state, move |s| {
         let backup = crate::backup::parse(&bytes)?;
         let kinds = source_kinds(s, &backup)?;
         let (summary, repos) = crate::backup::import(&s.db, &backup, &kinds)?;

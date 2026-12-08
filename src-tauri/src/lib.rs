@@ -12,6 +12,7 @@ pub mod manga;
 pub mod migrate;
 pub mod autobackup;
 pub mod plugins;
+pub mod widget;
 mod smoke;
 
 use std::sync::Arc;
@@ -110,6 +111,8 @@ pub fn run() {
             breadcrumb(&format!("setup: database open in {}", data_dir.display()));
             app.manage(state.clone());
             breadcrumb("setup: state ready");
+            // The home-screen widget (Android): catch up on anything changed while the app was closed.
+            widget::schedule(state.clone());
             // iOS: downloaded chapters stay out of iCloud backups (they can be fetched again).
             // Off the main thread: setup runs on it, and the plugin call waits for Swift.
             #[cfg(target_os = "ios")]

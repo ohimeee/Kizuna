@@ -42,7 +42,7 @@ class MainActivity : TauriActivity() {
     if (BuildConfig.DEBUG) DebugHooks.run(this, intent)
   }
 
-  // A notification (LibraryUpdateJob's "new chapters") opens a screen: right away if the page is up,
+  // A notification (LibraryUpdateJob's "new chapters") or the widget opens a screen: right away if the page is up,
   // else once it is (waitForPage).
   private var pendingRoute: String? = null
 
@@ -60,7 +60,8 @@ class MainActivity : TauriActivity() {
       val url = data.getQueryParameter("url")?.trim()?.take(500)?.takeIf { it.startsWith("https://") } ?: return null
       return "/browse?kind=manga&addRepo=" + java.net.URLEncoder.encode(url, "UTF-8").replace("+", "%20")
     }
-    return intent?.getStringExtra(LibraryUpdateJob.EXTRA_ROUTE)?.takeIf { it.matches(Regex("^/[a-z/-]*$")) }
+    // A notification or the home-screen widget (UpdatesWidget: /novel/<id>).
+    return intent?.getStringExtra(LibraryUpdateJob.EXTRA_ROUTE)?.takeIf { it.matches(Regex("^/[a-z0-9/-]*$")) }
   }
 
   override fun onNewIntent(intent: Intent) {

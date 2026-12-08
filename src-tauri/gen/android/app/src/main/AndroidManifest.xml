@@ -58,6 +58,24 @@
             android:foregroundServiceType="dataSync"
             android:exported="false" />
 
+        <!-- Home-screen widget: covers of titles with new chapters -->
+        <receiver
+            android:name=".UpdatesWidget"
+            android:label="@string/widget_updates_label"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/updates_widget_info" />
+        </receiver>
+
+        <service
+            android:name=".UpdatesWidgetService"
+            android:permission="android.permission.BIND_REMOTEVIEWS"
+            android:exported="false" />
+
         <provider
           android:name="androidx.core.content.FileProvider"
           android:authorities="${applicationId}.fileprovider"

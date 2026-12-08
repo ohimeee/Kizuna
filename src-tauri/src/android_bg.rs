@@ -17,6 +17,7 @@ static JVM: OnceLock<JavaVM> = OnceLock::new();
 static BRIDGE: OnceLock<GlobalRef> = OnceLock::new();
 static SCHEDULER: OnceLock<GlobalRef> = OnceLock::new();
 static DOWNLOAD_SERVICE: OnceLock<GlobalRef> = OnceLock::new();
+static WIDGET: OnceLock<GlobalRef> = OnceLock::new();
 
 /// KizunaNative.initBridge: called from the main thread at startup, where app classes can be found
 /// (a Rust-spawned thread only sees the system class loader).
@@ -38,6 +39,8 @@ fn init_bridge(env: &mut JNIEnv) -> anyhow::Result<()> {
     let _ = SCHEDULER.set(env.new_global_ref(scheduler)?);
     let service = env.find_class("app/kizuna/beta/DownloadService")?;
     let _ = DOWNLOAD_SERVICE.set(env.new_global_ref(service)?);
+    let widget = env.find_class("app/kizuna/beta/UpdatesWidget")?;
+    let _ = WIDGET.set(env.new_global_ref(widget)?);
     crate::manga::host::set_android_backend(Box::new(bridge_call));
     Ok(())
 }
@@ -129,6 +132,52 @@ pub fn network_unmetered() -> bool {
     })
 }
 
+/// How many updates widgets are on the home screen (UpdatesWidget.count); 0 when that can't be told.
+pub fn widget_count() -> i32 {
+    let Some((vm, class)) = JVM.get().zip(WIDGET.get()) else { return 0 };
+    let Ok(mut env) = vm.attach_current_thread_permanently() else { return 0 };
+    let r = (|| -> jni::errors::Result<i32> {
+        let class = JClass::from(env.new_local_ref(class.as_obj())?);
+        env.call_static_method(&class, "count", "()I", &[])?.i()
+    })();
+    r.unwrap_or_else(|_| {
+        let _ = env.exception_clear();
+        0
+    })
+}
+
+/// Redraws the updates widgets from the snapshot (src/widget.rs).
+pub fn widget_redraw() {
+    let Some((vm, class)) = JVM.get().zip(WIDGET.get()) else { return };
+    let Ok(mut env) = vm.attach_current_thread_permanently() else { return };
+    let r = (|| -> jni::errors::Result<()> {
+        let class = JClass::from(env.new_local_ref(class.as_obj())?);
+        env.call_static_method(&class, "redraw", "()V", &[])?;
+        Ok(())
+    })();
+    if r.is_err() {
+        let _ = env.exception_describe();
+        let _ = env.exception_clear();
+    }
+}
+
+/// UpdatesWidget: a widget was just placed, so it needs a snapshot (Rust may not be running).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_kizuna_beta_UpdatesWidget_00024Companion_nativeRefresh<'l>(
+    mut env: JNIEnv<'l>,
+    _this: JObject<'l>,
+    data_dir: JString<'l>,
+    cache_dir: JString<'l>,
+) {
+    let data_dir: String = env.get_string(&data_dir).map(Into::into).unwrap_or_default();
+    let cache_dir: String = env.get_string(&cache_dir).map(Into::into).unwrap_or_default();
+    let r = crate::commands::AppState::open(Path::new(&data_dir), Path::new(&cache_dir).join("image-cache"))
+        .and_then(|state| crate::widget::refresh(&state));
+    if let Err(e) = r {
+        eprintln!("widget: {e:#}");
+    }
+}
+
 // ---- background library update ----------------------------------------------------------
 
 /// LibraryUpdateJob.Updater.nativeUpdate: checks the library for new chapters with the same code as the
@@ -180,6 +229,9 @@ pub extern "system" fn Java_app_kizuna_beta_LibraryUpdateJob_00024Updater_native
         if !items.is_empty() {
             report(1, items.len(), items.len(), "");
             eprintln!("background update: downloaded {}/{} new chapters", res.downloads, items.len());
+        }
+        if widget_count() > 0 && let Err(e) = crate::widget::refresh(&state) {
+            eprintln!("widget: {e:#}");
         }
         Ok(serde_json::to_string(&res)?)
     })()

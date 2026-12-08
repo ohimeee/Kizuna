@@ -918,6 +918,22 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The home-screen widget's titles: library titles with unread chapters found by updates since
+    /// `since_ms`, the most recently updated first.
+    pub fn widget_entries(&self, since_ms: i64, limit: i64) -> Result<Vec<crate::widget::Entry>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare_cached(
+            "SELECT n.id, COALESCE(n.custom_title, n.title), COALESCE(n.custom_cover, n.cover), n.kind, n.source_id
+             FROM chapters c JOIN novels n ON n.id = c.novel_id
+             WHERE n.favorite = 1 AND c.date_fetch > ?1 AND c.read = 0
+             GROUP BY n.id ORDER BY MAX(c.date_fetch) DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![since_ms, limit], |r| {
+            Ok(crate::widget::Entry { id: r.get(0)?, title: r.get(1)?, cover: r.get(2)?, kind: r.get(3)?, source_id: r.get(4)? })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     // ---- settings ----------------------------------------------------------------------
 
     pub fn settings(&self) -> Result<serde_json::Map<String, serde_json::Value>> {
@@ -976,6 +992,34 @@ mod tests {
         assert_eq!(db.set_novel_cover(id, None).unwrap().as_deref(), Some("kizuna-cover:1.png"));
         let n = db.novel(id).unwrap();
         assert_eq!((n.title.as_str(), n.cover.as_deref()), ("Renamed At Source", Some("http://c/1.jpg")));
+        drop(db);
+        let _ = std::fs::remove_file(dir);
+    }
+
+    #[test]
+    fn widget_lists_recently_updated_unread_library_titles() {
+        let dir = std::env::temp_dir().join(format!("kizuna-test-widget-{}.db", now_ms()));
+        let db = Db::open(&dir).unwrap();
+        let old = db.upsert_listed("9", "/old", "Old", None, "manga").unwrap();
+        let new = db.upsert_listed("9", "/new", "New", Some("http://c/n.jpg"), "manga").unwrap();
+        let read = db.upsert_listed("9", "/read", "All read", None, "manga").unwrap();
+        let browsed = db.upsert_listed("9", "/b", "Not in library", None, "manga").unwrap();
+        for id in [old, new, read, browsed] {
+            db.sync_chapters(id, &[ch(&format!("{id}-1")), ch(&format!("{id}-2"))]).unwrap();
+        }
+        for id in [old, new, read] {
+            db.set_favorite(id, true).unwrap();
+        }
+        let fetched = |id: i64, at: i64| db.conn().execute("UPDATE chapters SET date_fetch = ?2 WHERE novel_id = ?1", params![id, at]).unwrap();
+        fetched(old, 1_000);
+        fetched(new, 5_000);
+        fetched(read, 6_000);
+        fetched(browsed, 7_000);
+        db.conn().execute("UPDATE chapters SET read = 1 WHERE novel_id = ?1", [read]).unwrap();
+        let ids = |since| db.widget_entries(since, 10).unwrap().iter().map(|e| e.id).collect::<Vec<_>>();
+        assert_eq!(ids(0), vec![new, old], "newest first; read and non-library titles left out");
+        assert_eq!(ids(2_000), vec![new], "too old");
+        assert_eq!(db.widget_entries(0, 10).unwrap()[0].cover.as_deref(), Some("http://c/n.jpg"));
         drop(db);
         let _ = std::fs::remove_file(dir);
     }
