@@ -34,8 +34,7 @@ export function handleAndroidBack() {
     if (document.querySelector('[aria-label="Kizuna is locked"]')) return void exit(0);
     // Dialogs (Dialog.svelte and friends) and selections (library, chapter list: data-selecting)
     // close on Escape, as on desktop.
-    // An open top-bar search (HeaderSearch: data-back-closes) closes the same way.
-    if (document.querySelector('[role="dialog"][aria-modal="true"], [data-selecting], [data-back-closes]')) {
+    if (document.querySelector('[role="dialog"][aria-modal="true"], [data-selecting]')) {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       return;
     }

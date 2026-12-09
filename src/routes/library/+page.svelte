@@ -6,7 +6,6 @@
   import CoverCard from "$lib/components/CoverCard.svelte";
   import VirtualList from "$lib/components/VirtualList.svelte";
   import Icon from "$lib/components/Icon.svelte";
-  import HeaderSearch from "$lib/components/HeaderSearch.svelte";
   import Select from "$lib/components/Select.svelte";
   import { toast } from "$lib/components/Toasts.svelte";
   import { settings, type LibrarySort } from "$lib/settings.svelte";
@@ -39,7 +38,6 @@
   // Selection (Android: long-press a title, then taps add or remove titles), as in Mihon.
   let selected = $state<Set<number>>(new Set());
   const selecting = $derived(selected.size > 0);
-  let searching = $state(false);
   function toggle(id: number) {
     const next = new Set(selected);
     if (next.has(id)) next.delete(id);
@@ -276,20 +274,18 @@
   </header>
   {:else}
   <header class="top-bar">
-    {#if !searching}<h1>Library</h1>{/if}
-    {#if !searching && items.some((i) => i.kind === "manga")}
+    <h1>Library</h1>
+    {#if items.some((i) => i.kind === "manga")}
       <div class="kinds">
         {#each [["all", "All"], ["novel", "Novels"], ["manga", "Manga"]] as [k, label]}
           <button class="chip" class:selected={settings.values.libraryKind === k} onclick={() => settings.set("libraryKind", k as "all" | "novel" | "manga")}>{label}</button>
         {/each}
       </div>
     {/if}
-    <HeaderSearch bind:value={query} bind:open={searching} placeholder="Search library" />
-    {#if !searching}
-      <button class="icon-btn" class:active={showSort} title="Sort & filter" onclick={() => (showSort = !showSort)}><Icon name="filter_list" /></button>
-      <button class="icon-btn" title="Update library" disabled={updating} onclick={() => updateLibrary()}><Icon name="refresh" class={updating ? "spin" : ""} /></button>
-      <button class="icon-btn" class:active={menuOpen} title="More" onclick={() => (menuOpen = !menuOpen)}><Icon name="more_vert" /></button>
-    {/if}
+    <input class="text-field search" type="search" enterkeyhint="search" placeholder="Search library" bind:value={query} />
+    <button class="icon-btn" class:active={showSort} title="Sort & filter" onclick={() => (showSort = !showSort)}><Icon name="filter_list" /></button>
+    <button class="icon-btn" title="Update library" disabled={updating} onclick={() => updateLibrary()}><Icon name="refresh" class={updating ? "spin" : ""} /></button>
+    <button class="icon-btn" class:active={menuOpen} title="More" onclick={() => (menuOpen = !menuOpen)}><Icon name="more_vert" /></button>
   </header>
   {/if}
   {#if menuOpen}
@@ -466,11 +462,13 @@
       background: var(--surface-container-high);
     }
   }
+  /* The pill fills the space between the title and the icons (a fixed width left a big gap). */
+  .search { flex: 1; min-width: 0; width: auto; max-width: 420px; margin-left: 12px; }
+  .top-bar h1 { flex: none; margin-right: 0; }
   .kinds { display: flex; gap: 6px; margin-right: 8px; }
   /* Phones: the kind chips get their own row under the title instead of squeezing it. */
   @media (max-width: 600px) {
     .top-bar { flex-wrap: wrap; row-gap: 10px; padding-bottom: 12px; }
-    .top-bar h1 { flex: 1; }
     .kinds { order: 10; flex-basis: 100%; margin: 0; padding-left: 4px; }
   }
   .tabs {

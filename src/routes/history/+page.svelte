@@ -3,7 +3,6 @@
   import { api, type HistoryItem } from "$lib/api";
   import Dialog from "$lib/components/Dialog.svelte";
   import Icon from "$lib/components/Icon.svelte";
-  import HeaderSearch from "$lib/components/HeaderSearch.svelte";
   import { readerHref } from "$lib/api";
   import { coverSrc } from "$lib/manga";
   import { formatTime, groupByDay } from "$lib/format";
@@ -11,7 +10,6 @@
   let items = $state<HistoryItem[]>([]);
   let loaded = $state(false);
   let query = $state("");
-  let searching = $state(false);
   let confirmClear = $state(false);
 
   onMount(load);
@@ -37,9 +35,9 @@
 
 <div class="screen">
   <header class="top-bar">
-    {#if !searching}<h1>History</h1>{/if}
-    <HeaderSearch bind:value={query} bind:open={searching} placeholder="Search history" />
-    {#if !searching}<button class="icon-btn" title="Clear history" disabled={!items.length} onclick={() => (confirmClear = true)}><Icon name="delete" /></button>{/if}
+    <h1>History</h1>
+    <input class="text-field search" type="search" enterkeyhint="search" placeholder="Search history" bind:value={query} />
+    <button class="icon-btn" title="Clear history" disabled={!items.length} onclick={() => (confirmClear = true)}><Icon name="delete" /></button>
   </header>
   <div class="scroll">
     {#if loaded && items.length === 0}
@@ -78,6 +76,9 @@
 </Dialog>
 
 <style>
+  /* The pill fills the space between the title and the icons (a fixed width left a big gap). */
+  .search { flex: 1; min-width: 0; width: auto; max-width: 420px; margin-left: 12px; }
+  .top-bar h1 { flex: none; margin-right: 0; }
   .day { margin: 16px 24px 4px; color: var(--on-surface-variant); }
   ul { list-style: none; margin: 0; padding: 0 12px; }
   li { display: flex; align-items: center; border-radius: var(--radius-m); padding-right: 8px; }
