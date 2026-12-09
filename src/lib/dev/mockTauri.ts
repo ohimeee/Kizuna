@@ -158,6 +158,17 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
   },
   usage_add: () => null,
   manga_sources_cached: () => ({}),
+  manga_engine_status: () => ({ installed: true, running: true, java: "", jar: "", version: 1, latest: 1, downloadSize: 0, dev: false }),
+  manga_repo_list: () => ({ extensions: [], errors: [] }),
+  manga_extensions: () => [
+    { pkgName: "eu.kanade.tachiyomi.extension.en.aquamanga", name: "Aqua Manga", versionName: "1.6.81", versionCode: 81, lang: "en", nsfw: false,
+      signatureHash: "9add655a78e96c4ec7a53ef89dccb557cb5d767489fac5e785d671a5a75d4da2", trusted: true, error: null,
+      sources: [{ id: "1", name: "Aqua Manga", lang: "en", supportsLatest: true, baseUrl: "https://aquamanga.org", pkgName: "x" }] },
+    { pkgName: "eu.kanade.tachiyomi.extension.en.mangakatana", name: "MangaKatana (EN)", versionName: "1.5.3", versionCode: 3, lang: "en", nsfw: false,
+      signatureHash: "7f3c1b90e2d4a6c8b0e1f2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7", trusted: false, error: null, sources: [] },
+    { pkgName: "eu.kanade.tachiyomi.extension.en.oldsite", name: "Old Site", versionName: "1.3.12", versionCode: 12, lang: "en", nsfw: false,
+      signatureHash: null, trusted: true, error: "Extension lib 1.3 is not supported (only 1.4 to 1.6)", sources: [] },
+  ],
   // kimg:// URLs don't load in a plain browser; preview scripts swap them for placeholders
   manga_pages: () => Array.from({ length: 8 }, (_, i) => ({ index: i, image: null, pageUrl: `/p/${i}`, local: null })),
   manga_page_save: () => "Pictures/Kizuna",

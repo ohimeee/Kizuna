@@ -82,6 +82,10 @@ data class ExtensionInfo(
     val nsfw: Boolean,
     val signatureHash: String?,
     val sources: List<SourceInfo>,
+    /** False: signed by a key the user hasn't trusted, so installed but not loaded. */
+    val trusted: Boolean = true,
+    /** Why it couldn't be loaded (bad file, unsupported lib version, crash in its code). */
+    val error: String? = null,
 )
 
 @Serializable
@@ -95,24 +99,69 @@ data class SourceInfo(
     val pkgName: String,
 )
 
-/** Installed extensions: `<root>/<pkg>.apk`, loaded at startup. */
+/**
+ * Installed extensions: `<root>/<pkg>.apk`, loaded at startup.
+ *
+ * Trust works like Mihon's: an extension's code only runs if the SHA-256 of its signing
+ * certificate is in the trusted-keys file. Installing from a repo trusts the APK when it's signed
+ * with the key the repo publishes (v2 `signingKey`); a legacy repo (no key) is trusted on a
+ * package's first install only, so an update signed by a different key never runs unasked.
+ * Anything else stays installed but unloaded until the user taps Trust.
+ */
 class ExtensionRegistry(private val context: Context, private val root: File) {
     val extensions = ConcurrentHashMap<String, ExtensionInfo>()
     val sources = ConcurrentHashMap<Long, Source>()
+    private val trustFile = File(root.parentFile, "trusted_keys.txt")
+    private val trustedKeys: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     init {
         root.mkdirs()
     }
 
-    /** Loads every installed extension. Failures are reported, not fatal. */
-    fun loadAll(): List<String> = root.listFiles { f -> f.extension == "apk" }.orEmpty().mapNotNull { apk ->
-        runCatching { load(apk) }.exceptionOrNull()?.let { "${apk.nameWithoutExtension}: ${it.message}" }
+    private fun apks() = root.listFiles { f -> f.extension == "apk" }.orEmpty().toList()
+
+    private fun readTrust() {
+        trustedKeys.clear()
+        trustedKeys += trustFile.readLines().map { it.trim().lowercase() }.filter { it.isNotEmpty() }
     }
 
-    /** Installs (or updates) an extension from a downloaded APK. The input file is not kept. */
+    private fun trustKey(key: String) {
+        if (trustedKeys.add(key.lowercase())) trustFile.writeText(trustedKeys.sorted().joinToString("\n", postfix = "\n"))
+    }
+
+    /** Loads every installed extension. Failures are kept in the list with their reason. */
+    fun loadAll(): List<String> {
+        if (trustFile.exists()) {
+            readTrust()
+        } else {
+            // First run with trust checks: what's already installed was installed by the user
+            // before, so it stays working.
+            apks().forEach { apk -> runCatching { signatureHash(packageInfo(apk)) }.getOrNull()?.let(trustedKeys::add) }
+            trustFile.writeText(trustedKeys.sorted().joinToString("\n", postfix = "\n"))
+        }
+        return apks().mapNotNull { apk ->
+            runCatching { load(apk) }.exceptionOrNull()?.let { e ->
+                val pkg = apk.nameWithoutExtension
+                extensions[pkg] = failed(apk, describe(e))
+                "$pkg: ${e.message}"
+            }
+        }
+    }
+
+    /**
+     * Installs (or updates) an extension from a downloaded APK. The input file is not kept.
+     * [repoKey] is the signing key of the repo it came from, if the repo publishes one.
+     */
     @Synchronized
-    fun install(download: File): ExtensionInfo {
-        val pkg = packageInfo(download).packageName
+    fun install(download: File, repoKey: String?): ExtensionInfo {
+        val info = packageInfo(download)
+        val pkg = info.packageName
+        val hash = signatureHash(info)
+        val previous = extensions[pkg]
+        if (hash != null) {
+            val key = repoKey?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+            if (key == hash || (key == null && previous == null)) trustKey(hash)
+        }
         unload(pkg)
         val apk = File(root, "$pkg.apk")
         if (apk.exists()) {
@@ -129,6 +178,19 @@ class ExtensionRegistry(private val context: Context, private val root: File) {
         }
     }
 
+    /** Trusts [pkg]'s signing key (so every extension signed with it) and loads what it unlocks. */
+    @Synchronized
+    fun trust(pkg: String) {
+        val apk = File(root, "$pkg.apk")
+        val hash = signatureHash(packageInfo(apk)) ?: error("This extension isn't signed, so it can't be trusted")
+        trustKey(hash)
+        extensions.values.filter { !it.trusted && it.signatureHash == hash }.forEach { ext ->
+            val file = File(root, "${ext.pkgName}.apk")
+            unload(ext.pkgName)
+            runCatching { load(file) }.onFailure { extensions[ext.pkgName] = failed(file, describe(it)) }
+        }
+    }
+
     @Synchronized
     fun uninstall(pkg: String) {
         unload(pkg)
@@ -138,6 +200,29 @@ class ExtensionRegistry(private val context: Context, private val root: File) {
     private fun unload(pkg: String) {
         extensions.remove(pkg)?.sources?.forEach { sources.remove(it.id.toLong()) }
     }
+
+    /** A list entry for an APK that couldn't be loaded: whatever can still be read from it. */
+    private fun failed(apk: File, reason: String): ExtensionInfo {
+        val info = runCatching { packageInfo(apk) }.getOrNull()
+        val pkg = info?.packageName ?: apk.nameWithoutExtension
+        return ExtensionInfo(
+            pkgName = pkg,
+            name = info?.applicationInfo?.loadLabel(context.packageManager)?.toString()?.removePrefix("Tachiyomi: ") ?: pkg,
+            versionName = info?.versionName ?: "",
+            versionCode = info?.let { versionCode(it) } ?: 0,
+            lang = langOf(pkg),
+            nsfw = false,
+            signatureHash = info?.let { signatureHash(it) },
+            sources = emptyList(),
+            error = reason,
+        )
+    }
+
+    /** `eu.kanade.tachiyomi.extension.en.mangadex` → `en`. */
+    private fun langOf(pkg: String) = pkg.split('.').let { if (it.size >= 2) it[it.size - 2] else "" }
+
+    @Suppress("DEPRECATION")
+    private fun versionCode(info: PackageInfo) = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode.toInt() else info.versionCode
 
     @Suppress("DEPRECATION")
     private fun packageInfo(apk: File): PackageInfo {
@@ -160,6 +245,14 @@ class ExtensionRegistry(private val context: Context, private val root: File) {
             "Extension lib $lib is not supported (only $LIB_VERSION_MIN to $LIB_VERSION_MAX)"
         }
         val appInfo = info.applicationInfo!!
+        val label = appInfo.loadLabel(context.packageManager).toString().removePrefix("Tachiyomi: ")
+        val hash = signatureHash(info)
+        if (hash == null || hash !in trustedKeys) {
+            // Not trusted: list it, but don't run any of its code.
+            val ext = ExtensionInfo(pkg, label, versionName, versionCode(info), langOf(pkg), false, hash, emptyList(), trusted = false)
+            extensions[pkg] = ext
+            return ext
+        }
         val meta = appInfo.metaData ?: error("No extension metadata")
         val classNames = requireNotNull(meta.getString(METADATA_SOURCE_CLASS)) { "No extension class in the manifest" }
             .split(";").map { it.trim() }.filter { it.isNotEmpty() }
@@ -185,12 +278,12 @@ class ExtensionRegistry(private val context: Context, private val root: File) {
         val langs = infos.map { it.lang }.toSet()
         val ext = ExtensionInfo(
             pkgName = pkg,
-            name = appInfo.loadLabel(context.packageManager).toString().removePrefix("Tachiyomi: "),
+            name = label,
             versionName = versionName,
-            versionCode = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode.toInt() else @Suppress("DEPRECATION") info.versionCode,
+            versionCode = versionCode(info),
             lang = if (langs.size == 1) langs.first() else "all",
             nsfw = nsfw,
-            signatureHash = signatureHash(info),
+            signatureHash = hash,
             sources = infos,
         )
         extensions[pkg] = ext

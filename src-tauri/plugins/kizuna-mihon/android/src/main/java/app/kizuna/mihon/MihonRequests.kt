@@ -107,7 +107,8 @@ suspend fun handle(reg: ExtensionRegistry, method: String, p: JsonObject): JsonE
         "ping" -> JsonPrimitive("pong")
         "localFolder" -> LocalSource.folderName()?.let(::JsonPrimitive) ?: JsonNull
         "extensions" -> json.encodeToJsonElement(reg.extensions.values.sortedBy { it.name })
-        "install" -> json.encodeToJsonElement(reg.install(File(p.str("apk"))))
+        "install" -> json.encodeToJsonElement(reg.install(File(p.str("apk")), (p["signingKey"] as? JsonPrimitive)?.takeIf { it.isString }?.content))
+        "trust" -> { reg.trust(p.str("pkg")); json.encodeToJsonElement(reg.extensions.values.sortedBy { it.name }) }
         "uninstall" -> { reg.uninstall(p.str("pkg")); JsonNull }
         "popular" -> json.encodeToJsonElement(reg.catalogue(p).getPopularManga(p.page()).toDto())
         "latest" -> json.encodeToJsonElement(reg.catalogue(p).getLatestUpdates(p.page()).toDto())

@@ -15,6 +15,8 @@ export interface RepoExtension {
   nsfw: boolean;
   sources: RepoSource[];
   repo: string;
+  /** The repo's signing key (v2 repos); an APK signed with it is trusted on install. */
+  signingKey?: string | null;
   iconUrl: string;
 }
 export interface InstalledSource { id: string; name: string; lang: string; supportsLatest: boolean; baseUrl: string | null; pkgName: string }
@@ -27,6 +29,10 @@ export interface InstalledExtension {
   nsfw: boolean;
   signatureHash: string | null;
   sources: InstalledSource[];
+  /** false: kept but not loaded, its signing key isn't trusted yet (Android). */
+  trusted?: boolean;
+  /** Why it couldn't be loaded (Android), e.g. an unsupported extension library version. */
+  error?: string | null;
 }
 export interface CachedSource { name: string; lang: string; pkgName: string; supportsLatest: boolean; baseUrl: string | null }
 export interface MangaEngineStatus {
@@ -56,6 +62,8 @@ export const mangaApi = {
   engineRemove: () => invoke<MangaEngineStatus>("manga_engine_remove"),
   repoList: (repos: string[]) => invoke<{ extensions: RepoExtension[]; errors: string[] }>("manga_repo_list", { repos }),
   extensions: () => invoke<InstalledExtension[]>("manga_extensions"),
+  /** Trusts an installed extension's signing key and loads it (and any other with that key). */
+  trust: (pkg: string) => invoke<InstalledExtension[]>("manga_extension_trust", { pkg }),
   install: (entry: RepoExtension) =>
     invoke<InstalledExtension>("manga_extension_install", { entry }).then((r) => {
       retryFailedCovers();

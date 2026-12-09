@@ -1419,6 +1419,16 @@ pub async fn manga_extension_install(state: Shared<'_>, entry: RepoExtension) ->
 }
 
 #[tauri::command]
+pub async fn manga_extension_trust(state: Shared<'_>, pkg: String) -> CmdResult<Vec<InstalledExtension>> {
+    blocking(&state, move |s| {
+        let list = manga::trust(&s.manga, &pkg)?;
+        cache_manga_sources(s, &list)?;
+        Ok(list)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn manga_extension_uninstall(state: Shared<'_>, pkg: String) -> CmdResult<()> {
     blocking(&state, move |s| {
         manga::uninstall(&s.manga, &pkg)?;

@@ -4,6 +4,7 @@
   import { goto } from "$app/navigation";
   import { errorText } from "$lib/api";
   import Icon from "$lib/components/Icon.svelte";
+  import Dialog from "$lib/components/Dialog.svelte";
   import SourceIcon from "$lib/components/SourceIcon.svelte";
   import { isPinned, splitPinned, togglePin } from "$lib/pins";
   import { toast } from "$lib/components/Toasts.svelte";
@@ -123,11 +124,39 @@
     installed = null;
   }
 
+  // An extension whose signing key isn't trusted yet: kept, not loaded, until the user trusts it.
+  let trustAsk = $state<InstalledExtension | null>(null);
+  let trustOpen = $state(false);
+  async function trust() {
+    const e = trustAsk;
+    if (!e) return;
+    trustOpen = false;
+    busy[e.pkgName] = true;
+    try {
+      installed = await mangaApi.trust(e.pkgName);
+      cached = await mangaApi.sourcesCached();
+      const now = installed.find((x) => x.pkgName === e.pkgName);
+      toast(now?.error ? `Couldn't load ${cleanName(e.name)}: ${now.error}` : `${cleanName(e.name)} is trusted and loaded`);
+    } catch (err) {
+      toast(`Couldn't trust ${cleanName(e.name)}: ${errorText(err)}`, undefined, 9000);
+    } finally {
+      busy[e.pkgName] = false;
+    }
+  }
+  /** A signing key's fingerprint, short enough to read and compare. */
+  const shortKey = (h: string | null) => (h ? h.slice(0, 8).match(/.{4}/g)!.join(" ") : "unknown");
+
   async function install(e: RepoExtension) {
     busy[e.pkg] = true;
     try {
       const ext = await mangaApi.install(e);
-      toast(`Installed ${ext.name} ${ext.versionName}`);
+      toast(
+        ext.trusted === false
+          ? `Installed ${ext.name}, but it isn't signed by its repo's key, so it isn't loaded. Check it under Installed.`
+          : `Installed ${ext.name} ${ext.versionName}`,
+        undefined,
+        ext.trusted === false ? 9000 : undefined,
+      );
       await loadExtensions();
     } catch (err) {
       toast(`Couldn't install ${e.name}: ${errorText(err)}`, undefined, 9000);
@@ -371,15 +400,22 @@
           {#each installed as e (e.pkgName)}
             {@const repoEntry = (available ?? []).find((a) => a.pkg === e.pkgName)}
             {@const hasUpdate = repoEntry && newerVersion(repoEntry.version, e.versionName)}
-            <li class="row">
+            <li class="row" class:problem={e.trusted === false || !!e.error}>
               <SourceIcon url={repoEntry?.iconUrl} />
               <div class="text">
                 <div class="body-large">{cleanName(e.name)} {#if e.nsfw}<span class="nsfw label-small">18+</span>{/if}</div>
-                <div class="body-small muted">{e.lang.toUpperCase()} · {e.versionName}{hasUpdate ? ` → ${repoEntry?.version}` : ""} · {e.sources.length} source{e.sources.length === 1 ? "" : "s"}</div>
+                {#if e.error}
+                  <div class="body-small status err"><Icon name="error" size={16} /><span>Couldn't load: {e.error}</span></div>
+                {:else if e.trusted === false}
+                  <div class="body-small status untrusted"><Icon name="security" size={16} /><span>Untrusted · signed by an unknown key ({shortKey(e.signatureHash)})</span></div>
+                {:else}
+                  <div class="body-small muted">{e.lang.toUpperCase()} · {e.versionName}{hasUpdate ? ` → ${repoEntry?.version}` : ""} · {e.sources.length} source{e.sources.length === 1 ? "" : "s"}</div>
+                {/if}
               </div>
               {#if busy[e.pkgName]}<div class="spinner tiny"></div>
               {:else}
-                {#if hasUpdate && repoEntry}<button class="btn" onclick={() => install(repoEntry)}>Update</button>{/if}
+                {#if e.trusted === false && !e.error}<button class="btn tonal" onclick={() => { trustAsk = e; trustOpen = true; }}>Trust</button>
+                {:else if hasUpdate && repoEntry}<button class="btn" onclick={() => install(repoEntry)}>Update</button>{/if}
                 <button class="icon-btn" title="Uninstall" onclick={() => uninstall(e.pkgName, cleanName(e.name))}><Icon name="delete" /></button>
               {/if}
             </li>
@@ -413,6 +449,16 @@
   {/if}
 </div>
 
+<Dialog bind:open={trustOpen} title="Trust {trustAsk ? cleanName(trustAsk.name) : ''}?">
+  <p class="body-medium">Extensions run code inside Kizuna. This one is signed by a key that isn't from a repo you added, so it hasn't been loaded.</p>
+  <p class="body-medium">Trust it only if you know where it came from. Other extensions signed with the same key will be trusted too.</p>
+  <p class="body-small trust-key">Signing key: {trustAsk?.signatureHash ?? "none"}</p>
+  {#snippet actions()}
+    <button class="btn text" onclick={() => (trustOpen = false)}>Cancel</button>
+    <button class="btn" onclick={trust}>Trust</button>
+  {/snippet}
+</Dialog>
+
 <style>
   .tabs { display: flex; gap: 8px; padding: 0 24px; border-bottom: 1px solid var(--outline-variant); flex: none; }
   .tabs button { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 16px; border: none; background: none; color: var(--on-surface-variant); font-weight: 500; border-bottom: 3px solid transparent; }
@@ -432,7 +478,12 @@
   .list { list-style: none; margin: 0; padding: 8px 12px; }
   .row { display: flex; align-items: center; gap: 16px; padding: 10px 12px; border-radius: var(--radius-m); }
   a.row:hover { background: color-mix(in srgb, var(--on-surface) 6%, transparent); }
-  .text { flex: 1; min-width: 0; }
+  .text:not(.btn) { flex: 1; min-width: 0; }
+  .status { display: flex; align-items: flex-start; gap: 4px; margin-top: 2px; }
+  .status :global(.icon) { flex: none; margin-top: 1px; }
+  .status.untrusted { color: var(--tertiary, var(--primary)); }
+  .status.err { color: var(--error); }
+  .trust-key { font-family: ui-monospace, monospace; overflow-wrap: anywhere; color: var(--on-surface-variant); }
   .actions { display: flex; flex: none; gap: 4px; align-items: center; }
   .pin { color: var(--on-surface-variant); }
   .pin.on { color: var(--primary); }
