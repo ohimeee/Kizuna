@@ -1,5 +1,6 @@
 <script lang="ts">
   import PullHint from "$lib/reader/PullHint.svelte";
+  import { pageZoomed, resetPageZoom } from "$lib/reader/pageZoom";
   import { pullCommits, pullDistance } from "$lib/reader/chapterPull";
   import { isMobile } from "$lib/platform";
   import * as haptics from "$lib/haptics";
@@ -537,11 +538,33 @@
     e.preventDefault();
   }
 
+  // While the page is pinch-zoomed, a double tap goes back to normal size; a single tap then waits
+  // DOUBLE_TAP_MS to see whether a second one follows before it toggles the chrome.
+  const DOUBLE_TAP_MS = 300;
+  let tapTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastTap = { t: 0, x: 0, y: 0 };
+
   function onPageClick(e: MouseEvent) {
     // Selecting text shouldn't toggle the chrome.
     if (window.getSelection()?.toString()) return;
     if ((e.target as HTMLElement).closest("button, a")) return;
-    showControls = !showControls;
+    if (!pageZoomed()) {
+      showControls = !showControls;
+      return;
+    }
+    const near = Math.hypot(e.screenX - lastTap.x, e.screenY - lastTap.y) < 40;
+    if (tapTimer && near && e.timeStamp - lastTap.t < DOUBLE_TAP_MS) {
+      clearTimeout(tapTimer);
+      tapTimer = undefined;
+      resetPageZoom();
+      return;
+    }
+    lastTap = { t: e.timeStamp, x: e.screenX, y: e.screenY };
+    clearTimeout(tapTimer);
+    tapTimer = setTimeout(() => {
+      tapTimer = undefined;
+      showControls = !showControls;
+    }, DOUBLE_TAP_MS);
   }
 
   const titleIsHeading = $derived(paragraphs.length > 0 && paragraphText(paragraphs[0]).length <= CHAPTER_TITLE_MAX_LENGTH);

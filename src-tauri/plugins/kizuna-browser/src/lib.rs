@@ -56,6 +56,11 @@ struct OnArgs {
 }
 
 #[derive(Serialize)]
+struct ZoomArgs {
+    scale: f64,
+}
+
+#[derive(Serialize)]
 struct StatusBarArgs {
     hidden: bool,
 }
@@ -141,6 +146,11 @@ impl<R: Runtime> Browser<R> {
     /// Hides or shows the system status bar (the reader's immersive mode).
     pub fn set_status_bar_hidden(&self, hidden: bool) -> Result<(), String> {
         self.call::<serde_json::Value>("statusBar", StatusBarArgs { hidden }).map(|_| ())
+    }
+
+    /// Android: zooms the app's page back to normal size from `scale` (a pinch zoom).
+    pub fn reset_zoom(&self, scale: f64) -> Result<(), String> {
+        self.call::<serde_json::Value>("resetZoom", ZoomArgs { scale }).map(|_| ())
     }
 
     /// Android: keeps the screen on while a reader is open.

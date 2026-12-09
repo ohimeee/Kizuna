@@ -47,6 +47,7 @@ import org.json.JSONTokener
 @InvokeArg class AppearanceArgs { var style: String = "system" }
 @InvokeArg class PathArgs { lateinit var path: String }
 @InvokeArg class OnArgs { var on: Boolean = false }
+@InvokeArg class ZoomArgs { var scale: Double = 1.0 }
 @InvokeArg class OrientationArgs { var mode: String = "free" }
 @InvokeArg class AuthArgs { var title: String = "Unlock Kizuna" }
 @InvokeArg class ShareFileArgs { lateinit var path: String; var mime: String = "image/*"; var title: String? = null }
@@ -97,6 +98,16 @@ class BrowserPlugin(private val activity: Activity) : Plugin(activity) {
     activity.runOnUiThread {
       if (args.on) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
       else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+      invoke.resolve()
+    }
+  }
+
+  /** Novel reader double tap: undoes a pinch zoom of the app's page. `scale` is the page's current
+   *  zoom (visualViewport.scale); the viewport meta can't do this in Android's WebView. */
+  @Command fun resetZoom(invoke: Invoke) {
+    val args = invoke.parseArgs(ZoomArgs::class.java)
+    activity.runOnUiThread {
+      if (args.scale > 1.0) appView?.zoomBy((1.0 / args.scale).coerceIn(0.01, 1.0).toFloat())
       invoke.resolve()
     }
   }

@@ -208,6 +208,7 @@ pub fn run() {
             commands::now_ms,
             commands::status_bar_set_hidden,
             commands::keep_screen_on,
+            commands::reset_zoom,
             commands::secure_screen,
             commands::app_lock_available,
             commands::app_lock_authenticate,

@@ -827,6 +827,8 @@
   .count { white-space: nowrap; }
   .detail { position: relative; isolation: isolate; }
   .detail > :not(.backdrop) { position: relative; z-index: 1; }
+  /* Above the panes, so the download menu opened from it isn't drawn under the cover. */
+  .detail > .top-bar { z-index: 2; }
   .backdrop {
     position: absolute;
     z-index: 0;

@@ -952,6 +952,20 @@ pub async fn keep_screen_on(app: tauri::AppHandle, on: bool) {
     let _ = (app, on);
 }
 
+/// Android: undoes a pinch zoom of the app's page (novel reader double tap). No-op elsewhere.
+#[tauri::command]
+pub async fn reset_zoom(app: tauri::AppHandle, scale: f64) {
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        if let Some(b) = app.try_state::<tauri_plugin_kizuna_browser::Browser<tauri::Wry>>() {
+            let _ = b.reset_zoom(scale);
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = (app, scale);
+}
+
 /// Android: More -> Secure screen (no screenshots, blank preview in Recents). No-op elsewhere.
 #[tauri::command]
 pub async fn secure_screen(app: tauri::AppHandle, on: bool) {

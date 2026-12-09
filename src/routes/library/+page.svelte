@@ -13,6 +13,7 @@
   import { coverSrc } from "$lib/manga";
   import Dialog from "$lib/components/Dialog.svelte";
   import { longpress } from "$lib/longpress";
+  import { pullRefresh } from "$lib/pullRefresh";
   import * as haptics from "$lib/haptics";
 
   let items = $state<LibraryItem[]>([]);
@@ -348,7 +349,8 @@
     </div>
   {/if}
 
-  <div class="scroll">
+  <!-- Pull down to update the open category (the whole library without categories), as in Mihon. -->
+  <div class="scroll" use:pullRefresh={{ enabled: !updating && !selecting, onRefresh: () => updateLibrary(categories.length ? tab : undefined) }}>
     {#if loaded && items.length === 0}
       <div class="empty">
         <div class="face">(´･ω･`)</div>
