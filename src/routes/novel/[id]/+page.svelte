@@ -219,9 +219,9 @@
     return d === "Today" || d === "Tomorrow" || d.startsWith("In ") ? d.toLowerCase() : `on ${d}`;
   }
   const scheduleLabel = $derived.by(() => {
-    if (!schedule) return "Unknown";
+    if (!schedule) return "Next update";
     const d = daysUntil(schedule.next);
-    return d <= 0 ? "Soon" : d === 1 ? "1 day" : `${d} days`;
+    return d <= 0 ? "Due soon" : d === 1 ? "In 1 day" : `In ${d} days`;
   });
 
   async function load(novelId: number) {
@@ -553,9 +553,7 @@
             <Icon name="favorite" fill={n.favorite} />
             <span class="label-medium">{n.favorite ? "In library" : "Add to library"}</span>
           </button>
-          {#if !isLocal}<button class="action" onclick={() => openUrl(siteUrl)}>
-            <Icon name="public" /><span class="label-medium">WebView</span>
-          </button>{/if}
+          <!-- WebView lives in the top bar ("Open in browser"); a second button here crowded the row. -->
           {#if n.favorite}
             <!-- Move this title to another source (global search in migrate mode). -->
             <a class="action" href="/browse/search?kind={n.kind === 'manga' ? 'manga' : 'novels'}&q={encodeURIComponent(n.title)}&migrate={n.id}">
@@ -898,15 +896,21 @@
   .sched-step { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 8px; }
   .actions {
     display: flex;
-    margin: 16px 0 8px;
+    justify-content: center;
+    gap: 4px;
+    margin: 20px 0 12px;
   }
   .action {
-    flex: 1;
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 132px;
+    min-height: 64px;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 4px;
-    padding: 8px;
+    justify-content: center;
+    gap: 6px;
+    padding: 10px 4px;
     border: none;
     border-radius: var(--radius-m);
     background: none;
@@ -914,6 +918,7 @@
   }
   .action:hover { background: color-mix(in srgb, var(--on-surface) 6%, transparent); }
   .action.on { color: var(--primary); }
+  .action .label-medium { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .desc {
     white-space: pre-line;
     display: -webkit-box;
