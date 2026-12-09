@@ -353,3 +353,6 @@ html.mobile a,
 html.mobile img {
   -webkit-user-drag: none;
 }
+
+/* No pinch zoom of the whole page outside the novel reader (it adds .page-zoom while open). */
+:where(html:not(.page-zoom), html:not(.page-zoom) *) { touch-action: pan-x pan-y; }

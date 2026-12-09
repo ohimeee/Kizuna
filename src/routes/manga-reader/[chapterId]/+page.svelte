@@ -723,17 +723,28 @@
     }
   }
 
-  /** Webtoon: swaps the live transform for a real layout at the new zoom, keeping (mx, my) still. */
+  /** Webtoon: swaps the live transform for a real layout at the new zoom, keeping (mx, my) still.
+   *  Vertically it holds on to the page under that point (how far down it the point is), since the
+   *  strip doesn't scale evenly (placeholders of not-yet-loaded pages, gaps, the 1x max width): a
+   *  plain scaled scroll offset landed on another page, and zooming back out returned to it. */
   async function commitWebtoonZoom(newZ: number, mx: number, my: number) {
     if (!scroller || !stripEl) return;
     if (Math.abs(newZ - 1) < 0.03) newZ = 1;
+    const y = scroller.getBoundingClientRect().top + my;
+    // measured as shown, live transform included
+    const slot = [...stripEl.querySelectorAll<HTMLElement>(".slot")].find((el) => el.getBoundingClientRect().bottom >= y);
+    const before = slot?.getBoundingClientRect();
+    const frac = before && before.height ? Math.min(1, Math.max(0, (y - before.top) / before.height)) : 0;
     const pos = scrollAfterZoom(scroller.scrollLeft, scroller.scrollTop, mx, my, newZ / wz);
     stripEl.style.transition = "none";
     stripEl.style.transform = "";
     wz = newZ;
     await tick();
     scroller.scrollLeft = pos.left;
-    scroller.scrollTop = pos.top;
+    if (slot?.isConnected) {
+      const after = slot.getBoundingClientRect();
+      scroller.scrollTop += after.top + frac * after.height - y;
+    } else scroller.scrollTop = pos.top;
   }
 
   function onTap(x: number, y: number) {

@@ -1,6 +1,6 @@
 <script lang="ts">
   import PullHint from "$lib/reader/PullHint.svelte";
-  import { pageZoomed, resetPageZoom } from "$lib/reader/pageZoom";
+  import { allowPageZoom, pageZoomed, resetPageZoom } from "$lib/reader/pageZoom";
   import { pullCommits, pullDistance } from "$lib/reader/chapterPull";
   import { isMobile } from "$lib/platform";
   import * as haptics from "$lib/haptics";
@@ -395,6 +395,8 @@
 
   // ---- keep screen on, volume keys ----------------------------------------------------------
   onMount(keepScreenOn);
+  // Pinch zoom is off in the rest of the app; on here while the reader is open.
+  onMount(allowPageZoom);
   // Runs its cleanup for the chapter being left: on a chapter change and when the reader closes.
   $effect(() => deleteWhenLeft(chapterId, s.deleteAfterRead));
   // Android: a volume key scrolls a screen, like Page Down / Page Up.

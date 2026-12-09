@@ -25,3 +25,15 @@ export function resetPageZoom(): void {
   meta.content = `${original}, minimum-scale=1, maximum-scale=1`;
   setTimeout(() => (meta.content = original), 300);
 }
+
+/** Lets the page be pinch-zoomed until the returned function is called (the novel reader while
+ *  it's open); then it zooms back out. app.css blocks pinch zoom everywhere else (touch-action on
+ *  html without .page-zoom): the manga reader zooms pages itself, and the WebView zooming on top
+ *  made a pinch land on another page. */
+export function allowPageZoom(): () => void {
+  document.documentElement.classList.add("page-zoom");
+  return () => {
+    document.documentElement.classList.remove("page-zoom");
+    if (pageZoomed()) resetPageZoom();
+  };
+}
