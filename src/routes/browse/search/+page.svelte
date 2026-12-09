@@ -30,6 +30,17 @@
   let cached = $state<Record<string, CachedSource>>({});
   let generation = 0;
   let input: HTMLInputElement | undefined = $state();
+  // A site link (shared from a browser, or pasted) opens its title through the source on that site
+  // instead of searching for the link's text.
+  let link = $state<{ host: string; state: "opening" | "none" | "error"; error?: string } | null>(null);
+  const linkHost = (q: string) => {
+    if (!/^https?:\/\/\S+$/i.test(q)) return null;
+    try {
+      return new URL(q).hostname.replace(/^www\./, "");
+    } catch {
+      return null;
+    }
+  };
 
   // ---- migrate mode ----
   const migrateId = Number(page.url.searchParams.get("migrate")) || null;
@@ -123,6 +134,25 @@
     if (!q) return;
     const gen = ++generation;
     searched = q;
+    link = null;
+    const host = migrateId ? null : linkHost(q);
+    if (host) {
+      rows = [];
+      link = { host, state: "opening" };
+      try {
+        const id = await api.openUrl(q);
+        if (gen !== generation) return;
+        if (id != null) {
+          goto(`/novel/${id}`, { replaceState: true });
+          return;
+        }
+        link = { host, state: "none" };
+      } catch (e) {
+        if (gen !== generation) return;
+        link = { host, state: "error", error: errorText(e) };
+      }
+      return;
+    }
     rows = targets().map((t) => ({ ...t, state: "waiting", items: [] }));
     // Keep the URL in step, so going back to this page shows the same search.
     goto(`?kind=${kind}&q=${encodeURIComponent(q)}${migrateId ? `&migrate=${migrateId}` : ""}`, { replaceState: true, keepFocus: true, noScroll: true });
@@ -190,7 +220,21 @@
   </div>
 
   <div class="scroll">
-    {#if !searched}
+    {#if link?.state === "opening"}
+      <div class="empty"><div class="spinner"></div><div class="body-large">Opening the link on {link.host}…</div></div>
+    {:else if link}
+      <div class="empty">
+        <div class="face">(・o・;)</div>
+        {#if link.state === "none"}
+          <div class="body-large">No installed source is on {link.host}</div>
+          <a class="btn tonal" href="/browse?kind={kind}"><Icon name="extension" size={18} />Get sources</a>
+        {:else}
+          <div class="body-large">Couldn't open this link</div>
+          <div class="body-small muted link-error">{link.error}</div>
+          <button class="btn tonal" onclick={run}><Icon name="refresh" size={18} />Try again</button>
+        {/if}
+      </div>
+    {:else if !searched}
       <div class="empty"><Icon name="travel_explore" size={48} /><div class="body-large">Search every installed source at once</div></div>
     {:else if rows.length === 0}
       <div class="empty">
@@ -299,5 +343,6 @@
   .strip.loading { height: 60px; align-items: center; padding-left: 20px; }
   .spinner.small { width: 22px; height: 22px; border-width: 3px; }
   .none { padding: 12px 20px 24px; }
+  .link-error { max-width: 320px; text-align: center; overflow-wrap: anywhere; }
   .empty :global(.icon) { color: var(--on-surface-variant); }
 </style>

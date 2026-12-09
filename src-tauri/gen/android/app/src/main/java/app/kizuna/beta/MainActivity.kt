@@ -50,7 +50,11 @@ class MainActivity : TauriActivity() {
     // Text shared to Kizuna from another app searches every source for it (Mihon does the same).
     // URL-encoded, so it can't break out of the JS string openPendingRoute puts it in.
     if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
-      val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.take(200)?.takeIf { it.isNotEmpty() } ?: return null
+      val raw = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+      // A page shared from a browser (some apps send "Title https://..."): just the link, which the
+      // search page opens through the source on that site.
+      val link = Regex("""https?://\S+""").findAll(raw).map { it.value }.toList().singleOrNull()?.take(500)
+      val text = link ?: raw.take(200).takeIf { it.isNotEmpty() } ?: return null
       return "/browse/search?q=" + java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20")
     }
     // An extension repo site's "Add to Mihon" link (tachiyomi:// or mihon://add-repo?url=...): opens

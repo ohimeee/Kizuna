@@ -108,6 +108,7 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
   novel_get: (a) => novelView(a.id as number),
   novel_refresh: (a) => novelView(a.id as number),
   novel_migrate: () => ({ read: 12, bookmarks: 1, history: 3 }),
+  open_url: (a) => (String(a.url).includes("example.com") ? 1 : null),
   image_cache_size: () => 23_400_000,
   image_cache_clear: () => null,
   database_clear_unlisted: () => 42,

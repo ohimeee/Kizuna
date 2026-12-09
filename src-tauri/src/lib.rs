@@ -10,6 +10,7 @@ pub mod legacy_downloads;
 pub mod library_csv;
 pub mod manga;
 pub mod migrate;
+pub mod open_url;
 pub mod autobackup;
 pub mod plugins;
 pub mod schedule;
@@ -248,6 +249,7 @@ pub fn run() {
             commands::manga_extension_install,
             commands::manga_extension_uninstall,
             commands::manga_browse,
+            commands::open_url,
             commands::manga_pages,
             commands::manga_sources_cached,
             commands::local_folder_get,

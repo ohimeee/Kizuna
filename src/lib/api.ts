@@ -183,6 +183,8 @@ export const api = {
   sourceUninstall: (sourceId: string) => invoke<void>("source_uninstall", { sourceId }),
   sourceBrowse: (sourceId: string, query: BrowseQuery, page: number) =>
     invoke<BrowsePage>("source_browse", { sourceId, query, page }),
+  /** The title a site link points at, through the installed source on that site; null when none is. */
+  openUrl: (url: string) => invoke<number | null>("open_url", { url }),
 
   novelGet: (id: number) => invoke<NovelView>("novel_get", { id }),
   novelCustomGet: (id: number) => invoke<NovelCustom>("novel_custom_get", { id }),

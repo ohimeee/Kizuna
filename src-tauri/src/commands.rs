@@ -1438,25 +1438,139 @@ pub async fn manga_browse(
     .await
 }
 
+/// An extension's details as the app stores them, plus the memo to keep (if any).
+fn manga_novel_details(d: manga::MangaDto) -> (plugins::NovelDetails, Option<String>) {
+    let memo = manga::memo_text(&d.memo);
+    let nd = plugins::NovelDetails {
+        title: Some(d.title).filter(|t| !t.is_empty()),
+        cover: d.thumbnail_url,
+        author: match (d.author, d.artist) {
+            (Some(a), Some(b)) if a != b => Some(format!("{a}, {b}")),
+            (a, b) => a.or(b),
+        },
+        description: d.description,
+        genres: Some(d.genre).filter(|g| !g.is_empty()),
+        status: manga::status_text(d.status).map(str::to_string),
+    };
+    (nd, memo)
+}
+
+/// A source whose site matches a shared link (see `open_url`).
+struct SiteSource {
+    id: String,
+    name: String,
+    kind: String,
+    /// The JS plugin file; `None` for a Mihon extension.
+    js: Option<std::path::PathBuf>,
+}
+
+/// Opens a site link in the app: finds the installed source on that site and the title the link
+/// points at, saved like a browsed title. `None` when no installed source is on that site (the
+/// caller searches instead). Tries the title's details with each URL form a source may store,
+/// then the source's own search with the link (many extensions accept a URL there).
+#[tauri::command]
+pub async fn open_url(state: Shared<'_>, url: String) -> CmdResult<Option<i64>> {
+    use crate::open_url::{parse, same_site, url_forms};
+    blocking(&state, move |s| {
+        let Some(link) = parse(&url) else { return Ok(None) };
+        let mut found: Vec<SiteSource> = Vec::new();
+        for (path, info) in s.plugins.list() {
+            if let Ok(i) = info {
+                if same_site(&i.base_url, &link) {
+                    found.push(SiteSource { id: i.id, name: i.name, kind: i.kind, js: Some(path) });
+                }
+            }
+        }
+        if let Some(cache) = s.db.settings()?.get(MANGA_SOURCE_CACHE).and_then(|v| v.as_object()).cloned() {
+            for (id, v) in cache {
+                let base = v.get("baseUrl").and_then(|b| b.as_str()).unwrap_or("");
+                if same_site(base, &link) {
+                    let name = v.get("name").and_then(|n| n.as_str()).unwrap_or("").to_string();
+                    found.push(SiteSource { id, name, kind: "manga".into(), js: None });
+                }
+            }
+        }
+        if found.is_empty() {
+            return Ok(None);
+        }
+        let forms = url_forms(&link);
+        // Already saved (in the library, or browsed before).
+        for src in &found {
+            for f in &forms {
+                if let Some(id) = s.db.novel_by_source_url(&src.id, f)? {
+                    return Ok(Some(id));
+                }
+            }
+        }
+        let mut last_err: Option<anyhow::Error> = None;
+        for src in &found {
+            for f in &forms {
+                match open_by_details(s, src, f) {
+                    Ok(Some(id)) => return Ok(Some(id)),
+                    Ok(None) => {}
+                    Err(e) => last_err = Some(e),
+                }
+            }
+            match open_by_search(s, src, link.as_str()) {
+                Ok(Some(id)) => return Ok(Some(id)),
+                Ok(None) => {}
+                Err(e) => last_err = Some(e),
+            }
+        }
+        let names: Vec<&str> = found.iter().map(|f| f.name.as_str()).collect();
+        Err(match last_err {
+            Some(e) => anyhow::anyhow!("{} couldn't open this link: {e}", names.join(", ")),
+            None => anyhow::anyhow!("{} found no title at this link", names.join(", ")),
+        })
+    })
+    .await
+}
+
+/// The title at `url` (one stored URL form) through the source's details, saved; `None` when the
+/// source answers without a title.
+fn open_by_details(s: &AppState, src: &SiteSource, url: &str) -> anyhow::Result<Option<i64>> {
+    if let Some(path) = &src.js {
+        let d = plugins::details(path, url)?;
+        let Some(title) = d.title.clone().filter(|t| !t.trim().is_empty()) else { return Ok(None) };
+        let id = s.db.upsert_listed(&src.id, url, &title, d.cover.as_deref(), &src.kind)?;
+        s.db.apply_details(id, &d)?;
+        return Ok(Some(id));
+    }
+    let (nd, memo) = manga_novel_details(manga::details(&s.manga, &src.id, url, "", "")?);
+    let Some(title) = nd.title.clone().filter(|t| !t.trim().is_empty()) else { return Ok(None) };
+    let id = s.db.upsert_listed(&src.id, url, &title, nd.cover.as_deref(), "manga")?;
+    if let Some(memo) = memo {
+        s.db.set_novel_memo(id, &memo)?;
+    }
+    s.db.apply_details(id, &nd)?;
+    Ok(Some(id))
+}
+
+/// The source's search with the whole link as the query; taken only when it finds exactly one title.
+fn open_by_search(s: &AppState, src: &SiteSource, link: &str) -> anyhow::Result<Option<i64>> {
+    if let Some(path) = &src.js {
+        let page = plugins::search(path, link, 1, "{}")?;
+        let [n] = page.novels.as_slice() else { return Ok(None) };
+        return Ok(Some(s.db.upsert_listed(&src.id, &n.url, &n.title, n.cover.as_deref(), &src.kind)?));
+    }
+    let page = manga::browse(&s.manga, &src.id, "search", 1, link)?;
+    let [m] = page.mangas.as_slice() else { return Ok(None) };
+    let id = s.db.upsert_listed(&src.id, &m.url, &m.title, m.thumbnail_url.as_deref(), "manga")?;
+    if let Some(memo) = manga::memo_text(&m.memo) {
+        s.db.set_novel_memo(id, &memo)?;
+    }
+    Ok(Some(id))
+}
+
 /// Manga equivalent of a novel refresh: details and/or chapters through the host.
 pub fn manga_refresh(s: &AppState, novel: &Novel, details: bool, chapters: bool) -> anyhow::Result<usize> {
     if details {
         let memo = s.db.novel_memo(novel.id)?;
         let d = manga::details(&s.manga, &novel.source_id, &novel.url, &novel.title, &memo)?;
-        if let Some(memo) = manga::memo_text(&d.memo) {
+        let (nd, memo) = manga_novel_details(d);
+        if let Some(memo) = memo {
             s.db.set_novel_memo(novel.id, &memo)?;
         }
-        let nd = plugins::NovelDetails {
-            title: Some(d.title).filter(|t| !t.is_empty()),
-            cover: d.thumbnail_url,
-            author: match (d.author, d.artist) {
-                (Some(a), Some(b)) if a != b => Some(format!("{a}, {b}")),
-                (a, b) => a.or(b),
-            },
-            description: d.description,
-            genres: Some(d.genre).filter(|g| !g.is_empty()),
-            status: manga::status_text(d.status).map(str::to_string),
-        };
         s.db.apply_details(novel.id, &nd)?;
     }
     if chapters {
