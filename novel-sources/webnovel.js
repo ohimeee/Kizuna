@@ -1,6 +1,15 @@
 // Webnovel (webnovel.com) — Qidian International's official licensed-translation platform.
 // Written independently against Kizuna's NovelSource contract (see docs/novel-sources/README.md).
 //
+// REWRITE NOTE #4 (2026-12-09): browsing (popular, latest, genre/sort) now calls the site's own
+// listing API, m.webnovel.com/go/pcm/category/categoryAjax: JSON, real pages of 20 with `isLast`,
+// orderBy + categoryId filters, no token. Note #3's www. /stories/ scrape broke on Android: after
+// www.webnovel.com showed a Cloudflare check, the app sends that host's requests through its WebView,
+// whose Android identity gets redirected to the client-rendered m. site, so the scrape found 0
+// titles. The API reads the same on every path, so the spoofed desktop User-Agent is gone.
+// chapterList reads both catalog layouts (www. and m.), and the JSON endpoints no longer need a
+// _csrfToken, so the extra page load that fetched one is gone. Notes #3 and below are history.
+//
 // REWRITE NOTE #3: popularNovels/latestNovels previously scraped m.webnovel.com's ranking pages
 // (REWRITE NOTE #2 below), which turned out to be a fixed, non-personalized top-20 list that
 // completely ignores pageIndex (page 1 and page 300 come back byte-identical, confirmed live) -
@@ -51,32 +60,38 @@ Register(JSON.stringify({
   name: "Webnovel",
   lang: "en",
   baseUrl: "https://m.webnovel.com",
-  version: "4.5.0",
+  version: "4.6.0",
   supportsLatest: true,
   iconUrl: "https://www.google.com/s2/favicons?sz=64&domain=webnovel.com",
-  // Genre slugs/labels and sort codes taken from LNReader's real, working Webnovel plugin. Genre:
-  // the "male" bucket (www.webnovel.com splits genres by a gender axis LNReader exposes as two
-  // separate filters; collapsed into one list here since Kizuna's filter contract is single-select
-  // only). Sort: orderBy codes used by /stories/{genre}?orderBy=N.
+  // Genre: categoryId values of the listing API (categoryAjax's novelCategoryItems). The site lists
+  // male- and female-leaning genres separately, so a few names come twice with a different lean.
+  // Sort: the API's orderBy codes.
   filters: [
     {
       id: "genre",
       name: "Genre",
       options: [
-        { label: "Action", value: "novel-action-male" },
-        { label: "Animation, Comics, Games", value: "novel-acg-male" },
-        { label: "Eastern", value: "novel-eastern-male" },
-        { label: "Fantasy", value: "novel-fantasy-male" },
-        { label: "Games", value: "novel-games-male" },
-        { label: "History", value: "novel-history-male" },
-        { label: "Horror", value: "novel-horror-male" },
-        { label: "Realistic", value: "novel-realistic-male" },
-        { label: "Sci-fi", value: "novel-scifi-male" },
-        { label: "Sports", value: "novel-sports-male" },
-        { label: "Urban", value: "novel-urban-male" },
-        { label: "War", value: "novel-war-male" },
-        { label: "LGBT+", value: "novel-lgbt-female" },
-        { label: "Teen", value: "novel-teen-female" },
+        { label: "All", value: "" },
+        { label: "Action", value: "70012" },
+        { label: "Animation, Comics, Games", value: "70011" },
+        { label: "Eastern", value: "70009" },
+        { label: "Fantasy", value: "70002" },
+        { label: "Fantasy Romance", value: "70016" },
+        { label: "Games", value: "70008" },
+        { label: "General", value: "70005" },
+        { label: "History", value: "70003" },
+        { label: "History Romance", value: "70015" },
+        { label: "Horror", value: "70004" },
+        { label: "LGBT+", value: "70019" },
+        { label: "Realistic", value: "70010" },
+        { label: "Romantic Comedy", value: "70020" },
+        { label: "Sci-fi", value: "70006" },
+        { label: "Sci-fi Romance", value: "70017" },
+        { label: "Sports", value: "70007" },
+        { label: "Teen", value: "70018" },
+        { label: "Urban", value: "70001" },
+        { label: "Urban Romance", value: "70014" },
+        { label: "War", value: "70013" },
       ],
     },
     {
@@ -94,23 +109,13 @@ Register(JSON.stringify({
 }));
 
 var BASE_URL = "https://m.webnovel.com/";
-var WWW_BASE_URL = "https://www.webnovel.com/";
 
-// www.webnovel.com redirects any Android-looking User-Agent to the m. subdomain (whose ranking
-// pages don't actually paginate - see file header). Spoofing a desktop UA for requests that need
-// to stay on www. avoids that redirect; confirmed Kizuna's shared OkHttp client only fills in its
-// own UA when a request doesn't already carry one, so this override sticks.
-var DESKTOP_HEADERS = JSON.stringify({
-  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-});
-
+// The JSON endpoints answer a plain client without a token (checked 2026-12-09), but inside a
+// browser that holds the _csrfToken cookie they want it sent back, so it's sent whenever there is
+// one. (This used to load a page to get the cookie, a page that redirects to www., the part of the
+// site behind Cloudflare checks.)
 function csrfToken() {
-  var token = Http.getCookie(BASE_URL, "_csrfToken");
-  if (!token) {
-    Http.get(BASE_URL + "stories/novel", "{}");
-    token = Http.getCookie(BASE_URL, "_csrfToken");
-  }
-  return token;
+  return Http.getCookie(BASE_URL, "_csrfToken") || "";
 }
 
 function absoluteUrl(url) {
@@ -164,27 +169,37 @@ function parseChapterUrl(url) {
   };
 }
 
-// www.webnovel.com's /stories/{genre} listing pages - real server-rendered HTML, genuinely
-// paginated (unlike the m. ranking pages this used to scrape). Matches LNReader's real plugin's
-// selectors exactly.
-function parseListing(html) {
-  var urls = selectAllAttr(html, ".g_thumb", "href");
-  var titles = selectAllAttr(html, ".g_thumb", "title");
-  var covers = selectAllAttr(html, ".g_thumb > img", "data-original");
-
-  var novels = urls.map(function (url, i) {
-    var cover = covers[i] || null;
-    if (cover && cover.indexOf("http") !== 0) cover = "https:" + cover;
+// One page of the site's own listing API (what m.webnovel.com's category page loads): 20 books
+// sorted by orderBy (1 popular, 2 recommended, 3 most collections, 4 rating, 5 time updated),
+// optionally one genre (categoryId). JSON, so it reads the same whether the app fetched it directly
+// or through its WebView (see the header's note #4).
+function listing(orderBy, categoryId, page) {
+  var get = function () {
+    var url = BASE_URL + "go/pcm/category/categoryAjax?categoryType=1" +
+      "&orderBy=" + encodeURIComponent(orderBy || "1") +
+      "&pageIndex=" + page +
+      (categoryId ? "&categoryId=" + encodeURIComponent(categoryId) : "") +
+      "&_csrfToken=" + csrfToken();
+    try {
+      var j = JSON.parse(Http.get(url, "{}"));
+      return j && j.code === 0 ? j.data : null;
+    } catch (e) { return null; }
+  };
+  // In the app's WebView (Cloudflare) the site wants the token whenever its cookie is set, and the
+  // first request of a session can go out before the app knows to read the cookie from there:
+  // a failed first answer is asked again, with the token that's there now.
+  var data = get() || get();
+  var items = (data && data.items) || [];
+  var novels = items.map(function (b) {
     return {
-      title: titles[i] || "",
-      url: absoluteUrl(url),
-      cover: cover,
+      title: b.bookName || "",
+      url: BASE_URL + "book/" + b.bookId,
+      cover: coverUrl(b.bookId, b.coverUpdateTime),
     };
-  }).filter(function (n) { return n.title && n.url; });
-
+  }).filter(function (n) { return n.title; });
   return JSON.stringify({
     novels: novels,
-    hasNextPage: novels.length > 0,
+    hasNextPage: !!data && !data.isLast && novels.length > 0,
   });
 }
 
@@ -199,7 +214,8 @@ function formatChapterBody(info) {
   var body = paragraphs
     .map(function (p) { return p.replace(/\r\n|\r|\n/g, "").trim(); })
     .filter(function (p) { return p; })
-    .map(function (p) { return "<p>" + p + "</p>"; })
+    // some books' paragraphs already come as "<p>…</p>"; wrapping those again nested them
+    .map(function (p) { return /^<p[\s>]/i.test(p) ? p : "<p>" + p + "</p>"; })
     .join("");
 
   return info.chapterName ? ("<h2>" + info.chapterName + "</h2>" + body) : body;
@@ -208,30 +224,23 @@ function formatChapterBody(info) {
 globalThis.source = {
 
   popularNovels: function (page) {
-    var url = WWW_BASE_URL + "stories/novel?orderBy=1&pageIndex=" + page;
-    return parseListing(Http.get(url, DESKTOP_HEADERS));
+    return listing("1", "", page);
   },
 
   latestNovels: function (page) {
-    var url = WWW_BASE_URL + "stories/novel?orderBy=5&pageIndex=" + page;
-    return parseListing(Http.get(url, DESKTOP_HEADERS));
+    return listing("5", "", page);
   },
 
   // IMPORTANT: the app's filter sheet (genre/sort above) always calls searchNovels, never
-  // popularNovels/latestNovels directly - Mihon's source model only ever threads FilterList
-  // through the search entry point, confirmed by reading BrowseSourceViewModel.Listing. So genre/
-  // sort browsing (no keyword) is handled here too, via the same www. stories/{genre} listing
-  // popularNovels uses, rather than the go/pcm keyword-search JSON API (which ignores a
-  // categoryId param entirely and changes response shape when keywords is empty - confirmed live
-  // that it isn't a usable filtered-browse path at all).
+  // popularNovels/latestNovels directly. So genre/sort browsing (no keyword) goes to the listing
+  // API here too; the keyword-search API ignores categoryId.
   searchNovels: function (query, page, filtersJson) {
     var filters = JSON.parse(filtersJson || "{}");
 
-    if (!query && (filters.genre || filters.sort)) {
-      var path = filters.genre || "novel";
-      var orderBy = filters.sort || "1";
-      var url = WWW_BASE_URL + "stories/" + path + "?orderBy=" + orderBy + "&pageIndex=" + page;
-      return parseListing(Http.get(url, DESKTOP_HEADERS));
+    if (!query) {
+      // Filters saved before 4.6.0 held www. genre slugs ("novel-fantasy-male"); only ids work now.
+      var genre = /^\d+$/.test(filters.genre || "") ? filters.genre : "";
+      return listing(filters.sort || "1", genre, page);
     }
 
     var searchUrl = BASE_URL + "go/pcm/search/result" +
@@ -315,6 +324,26 @@ globalThis.source = {
         chapterName: title ? decode(title[1]).trim() : "",
         locked: /#i-lock/.test(body),
       });
+    }
+    // The m. layout (what the app's WebView gets, see the header's note #4):
+    //   <a ... href="https://m.webnovel.com/book/{bookId}/{chapterId}"><i class="styles_num__…"><span>{index}</span></i>
+    //     [<svg …lock icon…>] <div><strong …><span>{name}</span></strong></div></a>
+    // An <svg> in the row is the lock (3195 of Shadow Slave's 3245 chapters on both layouts).
+    if (!chapters.length) {
+      var mre = new RegExp('<a[^>]*href="[^"]*/book/' + bookId + '/(\\d+)"[^>]*>([\\s\\S]*?)</a>', "g");
+      while ((m = mre.exec(html))) {
+        var mcid = m[1], mbody = m[2];
+        if (seen[mcid]) continue;
+        seen[mcid] = true;
+        var mnum = mbody.match(/class="[^"]*\bstyles_num[^"]*"[^>]*>\s*(?:<span>)?\s*(\d+)/);
+        var mtitle = mbody.match(/<strong[^>]*>(?:\s*<span>)?([\s\S]*?)(?:<\/span>\s*)?<\/strong>/);
+        chapters.push({
+          chapterId: mcid,
+          chapterIndex: mnum ? parseInt(mnum[1], 10) : 0,
+          chapterName: mtitle ? decode(mtitle[1].replace(/<[^>]*>/g, "")).trim() : "",
+          locked: /<svg\b/.test(mbody),
+        });
+      }
     }
     chapters = chapters
       .filter(function (ch) { return ch.chapterIndex >= 1; })

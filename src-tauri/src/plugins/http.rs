@@ -130,19 +130,16 @@ impl HttpClient {
     /// Value of cookie `name` that would be sent to `url`, or "" (matches Android's contract).
     pub fn get_cookie(&self, url: &str, name: &str) -> String {
         let Ok(parsed) = Url::parse(url) else { return String::new() };
-        let own = {
+        // A site fetched through the browser window (Cloudflare) gets that window's cookies with
+        // each request, so those come first: a token from this client's own jar could differ from
+        // the cookie actually sent, and the site rejects the pair (Webnovel's _csrfToken did).
+        let via_browser = crate::browser::available() && crate::browser::host_needs_browser(url);
+        let browser = || if via_browser { crate::browser::cookie(url, name) } else { None };
+        let own = || {
             let store = self.jar.lock().expect("cookie jar poisoned");
             store.matches(&parsed).into_iter().find(|c| c.name() == name).map(|c| c.value().to_string())
         };
-        // A site fetched through the browser window (Cloudflare) sets its cookies there instead.
-        own.or_else(|| {
-            if crate::browser::available() && crate::browser::host_needs_browser(url) {
-                crate::browser::cookie(url, name)
-            } else {
-                None
-            }
-        })
-        .unwrap_or_default()
+        (if via_browser { browser().or_else(own) } else { own() }).unwrap_or_default()
     }
 
     /// Sends with rate-limit retries: (status, cf-mitigated header, body).
