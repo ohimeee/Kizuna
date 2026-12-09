@@ -2022,16 +2022,29 @@ fn backup_bytes(s: &AppState) -> anyhow::Result<(Vec<u8>, crate::backup::ExportS
 /// Returns the new backup's name, or null when none was due.
 #[tauri::command]
 pub async fn backup_auto_run(state: Shared<'_>, hours: u32, keep: usize, force: Option<bool>) -> CmdResult<Option<String>> {
-    blocking(&state, move |s| {
-        let now = db::now_ms();
-        if force != Some(true) && !crate::autobackup::due(&crate::autobackup::list(&s.backups), hours, now) {
-            return Ok(None);
-        }
-        let (bytes, _) = backup_bytes(s)?;
-        let path = crate::autobackup::write(&s.backups, &bytes, now, keep)?;
-        Ok(path.file_name().map(|n| n.to_string_lossy().into_owned()))
-    })
-    .await
+    blocking(&state, move |s| auto_backup(s, hours, keep, force == Some(true))).await
+}
+
+/// One automatic backup if due (or `force`); the new file's name. Shared with Android's
+/// background BackupJob (android_bg.rs).
+pub fn auto_backup(s: &AppState, hours: u32, keep: usize, force: bool) -> anyhow::Result<Option<String>> {
+    let now = db::now_ms();
+    if !force && !crate::autobackup::due(&crate::autobackup::list(&s.backups), hours, now) {
+        return Ok(None);
+    }
+    let (bytes, _) = anyhow::Context::context(backup_bytes(s), "Couldn't read the library for the backup")?;
+    let path = anyhow::Context::context(crate::autobackup::write(&s.backups, &bytes, now, keep), "Couldn't save the backup file")?;
+    Ok(path.file_name().map(|n| n.to_string_lossy().into_owned()))
+}
+
+/// Android: the background automatic backup (BackupJob), checked about every `hours / 2`
+/// (0 = off). Elsewhere a no-op: the app checks while it's open.
+#[tauri::command]
+pub fn backup_schedule(hours: u32) -> CmdResult<()> {
+    #[cfg(target_os = "android")]
+    crate::android_bg::schedule_backups(hours).map_err(|e| format!("{e:#}"))?;
+    let _ = hours;
+    Ok(())
 }
 
 #[tauri::command]

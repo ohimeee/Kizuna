@@ -18,6 +18,7 @@ static BRIDGE: OnceLock<GlobalRef> = OnceLock::new();
 static SCHEDULER: OnceLock<GlobalRef> = OnceLock::new();
 static DOWNLOAD_SERVICE: OnceLock<GlobalRef> = OnceLock::new();
 static WIDGET: OnceLock<GlobalRef> = OnceLock::new();
+static BACKUP_JOB: OnceLock<GlobalRef> = OnceLock::new();
 
 /// KizunaNative.initBridge: called from the main thread at startup, where app classes can be found
 /// (a Rust-spawned thread only sees the system class loader).
@@ -41,6 +42,8 @@ fn init_bridge(env: &mut JNIEnv) -> anyhow::Result<()> {
     let _ = DOWNLOAD_SERVICE.set(env.new_global_ref(service)?);
     let widget = env.find_class("app/kizuna/beta/UpdatesWidget")?;
     let _ = WIDGET.set(env.new_global_ref(widget)?);
+    let backup = env.find_class("app/kizuna/beta/BackupJob")?;
+    let _ = BACKUP_JOB.set(env.new_global_ref(backup)?);
     crate::manga::host::set_android_backend(Box::new(bridge_call));
     Ok(())
 }
@@ -80,6 +83,20 @@ pub fn schedule_updates(hours: u32, wifi_only: bool, charging: bool) -> anyhow::
     let mut env = vm.attach_current_thread_permanently()?;
     let class = JClass::from(env.new_local_ref(class.as_obj())?);
     let r = env.call_static_method(&class, "schedulePeriodic", "(IZZ)V", &[(hours as i32).into(), wifi_only.into(), charging.into()]);
+    if r.is_err() {
+        let _ = env.exception_describe();
+        let _ = env.exception_clear();
+    }
+    r?;
+    Ok(())
+}
+
+/// Schedules (hours > 0) or cancels (0) the background automatic backup (BackupJob).
+pub fn schedule_backups(hours: u32) -> anyhow::Result<()> {
+    let (vm, class) = JVM.get().zip(BACKUP_JOB.get()).ok_or_else(|| anyhow::anyhow!("not ready"))?;
+    let mut env = vm.attach_current_thread_permanently()?;
+    let class = JClass::from(env.new_local_ref(class.as_obj())?);
+    let r = env.call_static_method(&class, "schedulePeriodic", "(I)V", &[(hours as i32).into()]);
     if r.is_err() {
         let _ = env.exception_describe();
         let _ = env.exception_clear();
@@ -234,6 +251,35 @@ pub extern "system" fn Java_app_kizuna_beta_LibraryUpdateJob_00024Updater_native
             eprintln!("widget: {e:#}");
         }
         Ok(serde_json::to_string(&res)?)
+    })()
+    .unwrap_or_else(|e| serde_json::json!({ "error": format!("{e:#}") }).to_string());
+    env.new_string(out).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+// ---- background automatic backup ---------------------------------------------------------
+
+/// BackupJob.nativeBackup: makes an automatic backup if one is due, with the hours and count from
+/// the app's settings. Returns `{"name": ...}` (made), `{"name": null}` (not due) or `{"error": ...}`.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_kizuna_beta_BackupJob_00024Companion_nativeBackup<'l>(
+    mut env: JNIEnv<'l>,
+    _this: JObject<'l>,
+    data_dir: JString<'l>,
+    cache_dir: JString<'l>,
+) -> jstring {
+    let data_dir: String = env.get_string(&data_dir).map(Into::into).unwrap_or_default();
+    let cache_dir: String = env.get_string(&cache_dir).map(Into::into).unwrap_or_default();
+    let out = (|| -> anyhow::Result<String> {
+        let state = crate::commands::AppState::open(Path::new(&data_dir), Path::new(&cache_dir).join("image-cache"))?;
+        let settings = state.db.settings()?;
+        let num = |k: &str, d: u64| settings.get(k).and_then(Value::as_u64).unwrap_or(d);
+        let hours = num("autoBackupHours", 168) as u32;
+        if hours == 0 {
+            return Ok(serde_json::json!({ "name": null }).to_string());
+        }
+        let name = crate::commands::auto_backup(&state, hours, num("autoBackupKeep", 5) as usize, false)?;
+        eprintln!("background backup: {}", name.as_deref().unwrap_or("not due"));
+        Ok(serde_json::json!({ "name": name }).to_string())
     })()
     .unwrap_or_else(|e| serde_json::json!({ "error": format!("{e:#}") }).to_string());
     env.new_string(out).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())

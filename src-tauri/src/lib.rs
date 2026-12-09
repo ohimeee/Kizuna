@@ -230,6 +230,7 @@ pub fn run() {
             commands::backup_import,
             commands::backup_create,
             commands::backup_auto_run,
+            commands::backup_schedule,
             commands::backup_auto_list,
             commands::backup_auto_read,
             commands::backup_auto_save,

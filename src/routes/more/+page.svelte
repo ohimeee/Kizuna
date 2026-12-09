@@ -623,7 +623,10 @@
         </button>
         <Select variant="row" icon="schedule" title="Automatic backups" description="Kept in the app; save one elsewhere to survive an uninstall"
           value={settings.values.autoBackupHours} options={[[0, "Off"], [12, "Every 12 hours"], [24, "Daily"], [48, "Every 2 days"], [168, "Weekly"]]}
-          onchange={(v) => settings.set("autoBackupHours", v)} />
+          onchange={(v) => {
+            settings.set("autoBackupHours", v);
+            api.scheduleBackups(v).catch((e) => toast(`Couldn't change automatic backups: ${e}`));
+          }} />
         <button class="row link btn-row" onclick={openAutoBackups}>
           <Icon name="history" /><span class="two-line"><span>Saved automatic backups</span><span class="body-small muted">Save one elsewhere, or restore from it</span></span>
         </button>

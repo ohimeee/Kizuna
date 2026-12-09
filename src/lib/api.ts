@@ -219,6 +219,8 @@ export const api = {
   /** Android: background update every `hours` (0 = off), optionally only on Wi-Fi / while charging. */
   scheduleLibraryUpdates: (hours: number, wifiOnly = false, charging = false) =>
     invoke<void>("library_schedule_updates", { hours, wifiOnly, charging }),
+  /** Android: background automatic backups for an interval of `hours` (0 = off). */
+  scheduleBackups: (hours: number) => invoke<void>("backup_schedule", { hours }),
   categoriesList: () => invoke<Category[]>("categories_list"),
   categoryCreate: (name: string) => invoke<Category>("category_create", { name }),
   categoryRename: (id: number, name: string) => invoke<void>("category_rename", { id, name }),

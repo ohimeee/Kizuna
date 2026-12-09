@@ -27,6 +27,7 @@ object KizunaNative {
       app.kizuna.mihon.MihonBridge.init(context)
       LibraryUpdateJob.appContext = context.applicationContext
       DownloadService.createChannel(context.applicationContext)
+      BackupJob.createChannel(context.applicationContext)
       initBridge()
       ready = true
     }

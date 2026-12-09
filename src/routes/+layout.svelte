@@ -3,10 +3,10 @@
   import { page } from "$app/state";
   import NavRail from "$lib/components/NavRail.svelte";
   import Icon from "$lib/components/Icon.svelte";
-  import Toasts from "$lib/components/Toasts.svelte";
+  import Toasts, { toast } from "$lib/components/Toasts.svelte";
   import ErrorLog from "$lib/components/ErrorLog.svelte";
   import { isAndroid, isIOS, isMobile } from "$lib/platform";
-  import { api } from "$lib/api";
+  import { api, errorText } from "$lib/api";
   import { invoke } from "@tauri-apps/api/core";
   import { swipeBack } from "$lib/swipeBack";
   import * as haptics from "$lib/haptics";
@@ -61,6 +61,7 @@
         // Background library update (LibraryWorker); keeps an existing schedule's timing.
         const v = settings.values;
         api.scheduleLibraryUpdates(v.libraryUpdateHours, v.updateOnlyWifi, v.updateOnlyCharging).catch(() => {});
+        api.scheduleBackups(v.autoBackupHours).catch(() => {});
         // Notifications open a screen through this (MainActivity.openPendingRoute).
         (window as Window & { __kizunaNavigate?: (r: string) => void }).__kizunaNavigate = (r) => goto(r);
       }
@@ -106,7 +107,8 @@
   onMount(() => {
     const autoBackup = () => {
       const v = settings.values;
-      if (settings.loaded && v.autoBackupHours > 0) api.backupAutoRun(v.autoBackupHours, v.autoBackupKeep).catch(() => {});
+      if (settings.loaded && v.autoBackupHours > 0)
+        api.backupAutoRun(v.autoBackupHours, v.autoBackupKeep).catch((e) => toast(`Automatic backup failed: ${errorText(e)}`, undefined, 9000));
     };
     // Settings load asynchronously: give them a moment before the first check.
     const first = setTimeout(autoBackup, 15000);
