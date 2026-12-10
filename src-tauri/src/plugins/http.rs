@@ -147,9 +147,14 @@ impl HttpClient {
     /// Sends with rate-limit retries: (status, cf-mitigated header, body).
     fn execute(&self, build: impl Fn() -> RequestBuilder) -> Result<(u16, Option<String>, String)> {
         let mut retries = 0;
+        let started = std::time::Instant::now();
         loop {
-            let response = build().send().map_err(friendly_error)?;
+            let response = build().send().map_err(|e| {
+                crate::log_info!("http", "{}: failed after {} ms: {e}", e.url().map(|u| u.host_str().unwrap_or("").to_string() + u.path()).unwrap_or_default(), started.elapsed().as_millis());
+                friendly_error(e)
+            })?;
             let status = response.status().as_u16();
+            crate::log_info!("http", "{}{}: {status} in {} ms{}", response.url().host_str().unwrap_or(""), response.url().path(), started.elapsed().as_millis(), if retries > 0 { format!(" (retry {retries})") } else { String::new() });
             let retry_after = response
                 .headers()
                 .get(RETRY_AFTER)
