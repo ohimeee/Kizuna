@@ -347,8 +347,10 @@ pub async fn chapter_save_progress(
     percent: i64,
     mark_read: bool,
 ) -> CmdResult<()> {
-    blocking(&state, move |s| s.db.save_progress(chapter_id, paragraph, percent, mark_read)).await?;
-    if mark_read {
+    let newly_read = blocking(&state, move |s| s.db.save_progress(chapter_id, paragraph, percent, mark_read)).await?;
+    // The widget lists unread updates: only a chapter that just became read changes it, not every
+    // progress save while reading (that redrew it about every second).
+    if newly_read {
         crate::widget::schedule(Arc::clone(state.inner()));
     }
     Ok(())

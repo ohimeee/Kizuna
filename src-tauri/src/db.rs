@@ -635,8 +635,13 @@ impl Db {
 
     /// Saves the reader position. `mark_read` only ever sets read (never clears it), matching
     /// Android: reaching the end marks read; scrolling back doesn't unmark.
-    pub fn save_progress(&self, chapter_id: i64, paragraph: i64, percent: i64, mark_read: bool) -> Result<()> {
+    /// Returns true when this save marked the chapter read (it wasn't before).
+    pub fn save_progress(&self, chapter_id: i64, paragraph: i64, percent: i64, mark_read: bool) -> Result<bool> {
         let conn = self.conn();
+        let was_read: bool = conn
+            .query_row("SELECT read FROM chapters WHERE id = ?1", params![chapter_id], |r| r.get(0))
+            .optional()?
+            .unwrap_or(false);
         conn.execute(
             "UPDATE chapters SET last_paragraph = ?2, progress = ?3,
                read = CASE WHEN ?4 = 1 THEN 1 ELSE read END WHERE id = ?1",
@@ -647,7 +652,7 @@ impl Db {
              ON CONFLICT(chapter_id) DO UPDATE SET last_read = excluded.last_read",
             params![chapter_id, now_ms()],
         )?;
-        Ok(())
+        Ok(mark_read && !was_read)
     }
 
     // ---- library -----------------------------------------------------------------------
@@ -1104,6 +1109,20 @@ mod tests {
         assert_eq!((u.days[0].novel, u.days[0].manga, u.days[0].other), (30, 120, 610));
         assert_eq!(u.total, 90 + 760);
         assert_eq!(u.first_day.as_deref(), Some("2026-11-27"));
+        drop(db);
+        let _ = std::fs::remove_file(dir);
+    }
+
+    #[test]
+    fn save_progress_reports_newly_read() {
+        let dir = std::env::temp_dir().join(format!("kizuna-test-np-{}.db", now_ms()));
+        let db = Db::open(&dir).unwrap();
+        let id = db.upsert_listed_novel("1", "/n", "N", None).unwrap();
+        db.sync_chapters(id, &[ch("a")]).unwrap();
+        let a = db.chapters(id).unwrap()[0].id;
+        assert!(!db.save_progress(a, 1, 10, false).unwrap(), "progress only");
+        assert!(db.save_progress(a, 9, 100, true).unwrap(), "just finished");
+        assert!(!db.save_progress(a, 3, 30, true).unwrap(), "already read: rereading saves don't count");
         drop(db);
         let _ = std::fs::remove_file(dir);
     }

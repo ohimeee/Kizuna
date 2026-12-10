@@ -54,7 +54,9 @@
       await tick();
       // Startup is quicker than a blink, so hold the splash long enough to be seen (asked
       // 2026-11-26: ~0.8 s). The app keeps loading underneath; nothing waits on this.
-      const SPLASH_MIN_MS = 800;
+      // Android: 0.3 s (2026-12-10). The system splash is up from the tap and fades out, and a
+      // phone takes longer than this to load anyway, so it's only a floor for very fast phones.
+      const SPLASH_MIN_MS = isAndroid ? 300 : 800;
       await new Promise((r) => setTimeout(r, Math.max(0, SPLASH_MIN_MS - (performance.now() - shownAt))));
       // Android: MainActivity keeps the system splash up until this is set, then fades it out.
       (window as Window & { __kizunaReady?: boolean }).__kizunaReady = true;
