@@ -17,7 +17,7 @@ use std::collections::{HashMap, VecDeque};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use serde::Serialize;
@@ -27,8 +27,17 @@ use crate::commands::AppState;
 use crate::db::{Chapter, Db, Novel};
 use crate::plugins;
 
+/// Pauses between chapters and after each page, for JS plugins and novels only: they have no rate
+/// limiter of their own. Mihon extensions don't get them: like Mihon, Kizuna relies on the
+/// extension's own rate-limit interceptor, and the fixed sleeps only added latency (measured
+/// ~2x slower than Mihon on the same source).
 const PAUSE_BETWEEN_CHAPTERS: Duration = Duration::from_millis(400);
 const PAUSE_BETWEEN_PAGES: Duration = Duration::from_millis(150);
+/// Android: fetch the next queued chapter's page list (same source) while the current chapter's
+/// images download, so the next chapter starts with its pages known instead of a round trip.
+const PREFETCH_PAGE_LISTS: bool = cfg!(target_os = "android");
+/// A prefetched page list older than this is fetched again (image URLs can be signed and expire).
+const PREFETCH_MAX_AGE: Duration = Duration::from_secs(120);
 /// A page that fails is tried this many more times (flaky mobile data, an app just resumed).
 const PAGE_RETRIES: u32 = 2;
 const PAGE_RETRY_WAIT: Duration = Duration::from_millis(1500);
@@ -79,6 +88,14 @@ pub struct Downloads {
     dir: Mutex<PathBuf>,
     inner: Mutex<Inner>,
     wake: Condvar,
+    /// Page lists being fetched or fetched ahead for queued chapters (chapter id ->), see
+    /// PREFETCH_PAGE_LISTS.
+    prefetched: Mutex<HashMap<i64, Prefetch>>,
+}
+
+struct Prefetch {
+    started: Instant,
+    handle: std::thread::JoinHandle<Result<Vec<crate::manga::PageDto>>>,
 }
 
 // ---- names ----------------------------------------------------------------------------------
@@ -113,7 +130,7 @@ fn is_plain_relative(rel: &str) -> bool {
 impl Downloads {
     pub fn new(dir: PathBuf) -> Result<Self> {
         std::fs::create_dir_all(&dir)?;
-        Ok(Self { dir: Mutex::new(dir), inner: Mutex::new(Inner::default()), wake: Condvar::new() })
+        Ok(Self { dir: Mutex::new(dir), inner: Mutex::new(Inner::default()), wake: Condvar::new(), prefetched: Mutex::default() })
     }
 
     pub fn dir(&self) -> PathBuf {
@@ -366,6 +383,7 @@ impl Downloads {
     }
 
     pub fn cancel(&self, chapter_ids: &[i64], app: &AppHandle) {
+        self.prefetched.lock().unwrap().retain(|id, _| !chapter_ids.contains(id));
         let mut inner = self.inner.lock().unwrap();
         inner.queue.retain(|q| {
             let keep = !chapter_ids.contains(&q.chapter_id);
@@ -477,6 +495,10 @@ impl Downloads {
                 dl.inner.lock().unwrap().pages.insert(chapter_id, (done, total));
                 let _ = app.emit("download-progress", Progress::Progress { chapter_id, done, total });
             };
+            let pause = needs_pause(&state, &item);
+            if PREFETCH_PAGE_LISTS {
+                Self::prefetch_next(&state, &item);
+            }
             let result = fetch_and_save(&state, &item, &progress);
             {
                 let mut inner = dl.inner.lock().unwrap();
@@ -493,9 +515,58 @@ impl Downloads {
                 Err(e) => Progress::Failed { chapter_id: item.chapter_id, error: format!("{e:#}") },
             };
             let _ = app.emit("download-progress", event);
-            std::thread::sleep(PAUSE_BETWEEN_CHAPTERS);
+            if pause {
+                std::thread::sleep(PAUSE_BETWEEN_CHAPTERS);
+            }
             dl.wake.notify_all();
         }
+    }
+
+    /// Starts fetching the page list of the chapter that comes after `current` from the same
+    /// source (the first one queued), if it's a Mihon extension's manga chapter and isn't being
+    /// fetched already. `save_manga_chapter` picks it up with `take_prefetched`.
+    fn prefetch_next(state: &Arc<AppState>, current: &QueueItem) {
+        let dl = &state.downloads;
+        let next = {
+            let inner = dl.inner.lock().unwrap();
+            let src = inner.sources.get(&current.novel_id);
+            inner
+                .queue
+                .iter()
+                .find(|q| q.novel_id == current.novel_id || (src.is_some() && inner.sources.get(&q.novel_id) == src))
+                .cloned()
+        };
+        let Some(next) = next else { return };
+        {
+            let mut pre = dl.prefetched.lock().unwrap();
+            // Leftovers (a chapter taken from the queue some other way): drop them.
+            pre.retain(|_, p| p.started.elapsed() < PREFETCH_MAX_AGE);
+            if pre.contains_key(&next.chapter_id) {
+                return;
+            }
+        }
+        let (Ok(chapter), Ok(novel)) = (state.db.chapter(next.chapter_id), state.db.novel(next.novel_id)) else { return };
+        if novel.kind != "manga" || state.plugins.path_for(&novel.source_id).is_ok() {
+            return;
+        }
+        let st = Arc::clone(state);
+        let spawned = std::thread::Builder::new().name("downloads-prefetch".into()).spawn(move || {
+            let memo = st.db.chapter_memo(chapter.id)?;
+            crate::manga::pages(&st.manga, &novel.source_id, &chapter.url, &memo)
+        });
+        if let Ok(handle) = spawned {
+            dl.prefetched.lock().unwrap().insert(next.chapter_id, Prefetch { started: Instant::now(), handle });
+        }
+    }
+
+    /// A chapter's prefetched page list (waiting for it if the fetch is still running), or None
+    /// when there is none, it failed or it's too old: the caller then fetches it itself.
+    fn take_prefetched(&self, chapter_id: i64) -> Option<Vec<crate::manga::PageDto>> {
+        let p = self.prefetched.lock().unwrap().remove(&chapter_id)?;
+        if p.started.elapsed() > PREFETCH_MAX_AGE {
+            return None;
+        }
+        p.handle.join().ok()?.ok().filter(|list| !list.is_empty())
     }
 
     /// Android: keeps the "Downloading" notification (and with it the foreground service that lets
@@ -505,13 +576,15 @@ impl Downloads {
         let state = app.state::<Arc<AppState>>().inner().clone();
         let mut last: Option<(bool, String, String, usize, usize, usize)> = None;
         loop {
+            // Read before taking the queue lock: page workers report progress under that lock,
+            // and a database query held there would stall them whenever the database is busy.
+            let hide = state.db.settings().ok().and_then(|s| s.get("hideNotificationContent").and_then(|v| v.as_bool())) == Some(true);
             let now = {
                 let inner = state.downloads.inner.lock().unwrap();
                 let left = inner.queue.len() + inner.active.len();
                 let show = !inner.paused && left > 0;
                 let first = inner.active.first();
                 let (done, total) = first.and_then(|a| inner.pages.get(&a.chapter_id).copied()).unwrap_or((0, 0));
-                let hide = state.db.settings().ok().and_then(|s| s.get("hideNotificationContent").and_then(|v| v.as_bool())) == Some(true);
                 let (title, text) = match first {
                     _ if inner.waiting_wifi => ("Waiting for Wi-Fi".to_string(), String::new()),
                     Some(a) if !hide => (a.novel_title.clone(), a.chapter_name.clone()),
@@ -538,6 +611,23 @@ pub(crate) fn pause_from_notification() {
         app.state::<Arc<AppState>>().downloads.set_paused(true);
         let _ = app.emit("download-paused", true);
     }
+}
+
+/// Whether a chapter gets PAUSE_BETWEEN_CHAPTERS after it: everything but Mihon extensions' manga,
+/// which are paced by the extension's own rate limiter (as in Mihon).
+fn needs_pause(state: &AppState, item: &QueueItem) -> bool {
+    match state.db.novel(item.novel_id) {
+        Ok(n) => !(n.kind == "manga" && state.plugins.path_for(&n.source_id).is_err()),
+        Err(_) => true,
+    }
+}
+
+/// The first bytes of a file, enough to tell its image type.
+fn file_head(path: &Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut head = Vec::with_capacity(16);
+    std::fs::File::open(path)?.take(16).read_to_end(&mut head)?;
+    Ok(head)
 }
 
 /// A 1..=MAX_PARALLEL setting (default 1).
@@ -679,18 +769,29 @@ enum PageSource {
 /// Saves every page of a manga chapter: JS plugins fetch directly (with the plugin's Referer and
 /// image headers, as the reader does), Mihon extensions through the extension host.
 fn save_manga_chapter(state: &AppState, novel: &Novel, chapter: &Chapter, progress: &(dyn Fn(usize, usize) + Sync)) -> Result<()> {
+    let started = Instant::now();
     let plugin = state.plugins.path_for(&novel.source_id).ok();
+    let mut prefetched = false;
     let pages: Vec<PageSource> = match &plugin {
         Some(path) => plugins::pages(path, &chapter.url)?.into_iter().map(PageSource::Plugin).collect(),
         None => {
-            let memo = state.db.chapter_memo(chapter.id)?;
-            crate::manga::pages(&state.manga, &novel.source_id, &chapter.url, &memo)?
-                .into_iter()
+            let list = match state.downloads.take_prefetched(chapter.id) {
+                Some(list) => {
+                    prefetched = true;
+                    list
+                }
+                None => {
+                    let memo = state.db.chapter_memo(chapter.id)?;
+                    crate::manga::pages(&state.manga, &novel.source_id, &chapter.url, &memo)?
+                }
+            };
+            list.into_iter()
                 .map(|p| PageSource::Host { image: p.image_url.filter(|u| !u.is_empty()), page: p.url })
                 .collect()
         }
     };
     anyhow::ensure!(!pages.is_empty(), "the source returned no pages");
+    let listed_ms = started.elapsed().as_millis();
     let as_cbz = state.db.settings().ok().and_then(|s| s.get("downloadAsCbz").and_then(|v| v.as_bool())) == Some(true);
     let rel = state.downloads.target(&state.db, novel, chapter, as_cbz.then_some("cbz"))?;
     let out = state.downloads.dir().join(&rel);
@@ -725,7 +826,8 @@ fn save_manga_chapter(state: &AppState, novel: &Novel, chapter: &Chapter, progre
             saved = fetch();
         }
         saved.with_context(|| format!("page {} of {}", i + 1, pages.len()))?;
-        let ext = crate::manga::images::extension(&std::fs::read(&raw)?);
+        // Only the magic bytes are needed, not the whole image.
+        let ext = crate::manga::images::extension(&file_head(&raw)?);
         std::fs::rename(&raw, tmp.join(format!("{i:03}.{ext}")))?;
         Ok(())
     };
@@ -746,7 +848,9 @@ fn save_manga_chapter(state: &AppState, novel: &Novel, chapter: &Chapter, progre
                     return;
                 }
                 progress(done.fetch_add(1, Ordering::SeqCst) + 1, pages.len());
-                std::thread::sleep(PAUSE_BETWEEN_PAGES);
+                if matches!(p, PageSource::Plugin(_)) {
+                    std::thread::sleep(PAUSE_BETWEEN_PAGES);
+                }
             });
         }
     });
@@ -767,6 +871,16 @@ fn save_manga_chapter(state: &AppState, novel: &Novel, chapter: &Chapter, progre
         std::fs::rename(&tmp, &out)?;
     }
     state.db.set_download_path(chapter.id, Some(&rel))?;
+    // For timing downloads on a phone (logs/kizuna.log).
+    crate::log_info!(
+        "downloads",
+        "chapter {}: {} pages in {} ms (page list {} ms{}, {workers} at once, cbz {as_cbz})",
+        chapter.id,
+        pages.len(),
+        started.elapsed().as_millis(),
+        listed_ms,
+        if prefetched { ", prefetched" } else { "" }
+    );
     Ok(())
 }
 
@@ -866,6 +980,38 @@ mod tests {
         assert!(!d.dir().join(&rel).exists());
         drop(db);
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn prefetched_page_lists_are_handed_over_once_and_not_when_stale() {
+        let d = Downloads::new(std::env::temp_dir().join("kizuna-dl-prefetch-test")).unwrap();
+        let page = |i: i32| crate::manga::PageDto { index: i, url: format!("p{i}"), image_url: None };
+        let fresh = std::thread::spawn(move || Ok(vec![page(0), page(1)]));
+        let stale = std::thread::spawn(move || Ok(vec![page(0)]));
+        let failed = std::thread::spawn(|| Err(anyhow::anyhow!("offline")));
+        {
+            let mut pre = d.prefetched.lock().unwrap();
+            pre.insert(1, Prefetch { started: Instant::now(), handle: fresh });
+            pre.insert(2, Prefetch { started: Instant::now() - PREFETCH_MAX_AGE - Duration::from_secs(1), handle: stale });
+            pre.insert(3, Prefetch { started: Instant::now(), handle: failed });
+        }
+        assert_eq!(d.take_prefetched(1).map(|l| l.len()), Some(2));
+        assert!(d.take_prefetched(1).is_none(), "taken once");
+        assert!(d.take_prefetched(2).is_none(), "too old: fetched again");
+        assert!(d.take_prefetched(3).is_none(), "a failed prefetch falls back to a normal fetch");
+        assert!(d.take_prefetched(4).is_none());
+    }
+
+    #[test]
+    fn file_head_reads_only_the_magic_bytes() {
+        let p = std::env::temp_dir().join(format!("kizuna-dl-head-{}.img", std::process::id()));
+        let mut bytes = b"RIFF\0\0\0\0WEBPVP8 ".to_vec();
+        bytes.extend(std::iter::repeat_n(7u8, 4096));
+        std::fs::write(&p, &bytes).unwrap();
+        let head = file_head(&p).unwrap();
+        assert_eq!(head.len(), 16);
+        assert_eq!(crate::manga::images::extension(&head), "webp");
+        let _ = std::fs::remove_file(p);
     }
 
     #[test]
