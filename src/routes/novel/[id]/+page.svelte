@@ -23,7 +23,7 @@
   import { downloads } from "$lib/downloads.svelte";
   import { settings } from "$lib/settings.svelte";
   import { DOWNLOADS_DELETED } from "$lib/reader/device";
-  import { isIOS, isMobile } from "$lib/platform";
+  import { isAndroid, isIOS, isMobile } from "$lib/platform";
   import { webUrl } from "$lib/webUrl";
   import { scanlatorsOf, withoutExcluded } from "$lib/scanlators";
   import { anyFilter, applyChapterPrefs, chapterLabel, DEFAULT_CHAPTER_PREFS, nextTri, type ChapterPrefs } from "$lib/chapterPrefs";
@@ -71,6 +71,18 @@
     selected = new Set();
     showDlMenu = false;
     toast(`Downloading ${todo.length} chapter${todo.length === 1 ? "" : "s"}`);
+  }
+
+  // Android: deleting downloads asks first (the chapter ids waiting for "Delete").
+  let confirmDeleteOpen = $state(false);
+  let confirmDelete = $state<number[]>([]);
+  function askDeleteDownloads(ids: number[]) {
+    const have = ids.filter((i) => downloaded.has(i));
+    if (!have.length) return;
+    if (isAndroid) {
+      confirmDelete = have;
+      confirmDeleteOpen = true;
+    } else deleteDownloads(have);
   }
 
   async function deleteDownloads(ids: number[]) {
@@ -640,7 +652,7 @@
                 {#if isLocal}
                   <!-- local files are already on the phone: nothing to download -->
                 {:else if downloaded.has(c.id)}
-                  <DownloadCircle state="done" title="Downloaded (click to delete)" onclick={() => deleteDownloads([c.id])} />
+                  <DownloadCircle state="done" title="Downloaded (click to delete)" onclick={() => askDeleteDownloads([c.id])} />
                 {:else if dl === "downloading"}
                   <DownloadCircle state="downloading" progress={downloads.progress[c.id]} title="Downloading…" />
                 {:else if dl === "queued"}
@@ -676,12 +688,20 @@
 {#snippet selActions()}
   <button class="icon-btn" title="Download" onclick={() => download([...selected])}><Icon name="download" /></button>
   {#if selectedList.some((c) => downloaded.has(c.id))}
-    <button class="icon-btn" title="Delete downloads" onclick={() => deleteDownloads([...selected])}><Icon name="delete" /></button>
+    <button class="icon-btn" title="Delete downloads" onclick={() => askDeleteDownloads([...selected])}><Icon name="delete" /></button>
   {/if}
   <button class="icon-btn" title="Bookmark" onclick={() => setBookmark([...selected], !selectedList.every((c) => c.bookmark))}><Icon name="bookmark" /></button>
   <button class="icon-btn" title="Mark as read" onclick={() => setRead([...selected], true)}><Icon name="done_all" /></button>
   <button class="icon-btn" title="Mark as unread" onclick={() => setRead([...selected], false)}><Icon name="remove_done" /></button>
 {/snippet}
+
+<Dialog bind:open={confirmDeleteOpen} title="Delete downloads?" width={340}>
+  {confirmDelete.length === 1 ? "The downloaded copy of this chapter" : `The downloaded copies of ${confirmDelete.length} chapters`} will be removed from this device. Read marks and progress are kept.
+  {#snippet actions()}
+    <button class="btn text" onclick={() => (confirmDeleteOpen = false)}>Cancel</button>
+    <button class="btn" onclick={() => { confirmDeleteOpen = false; deleteDownloads(confirmDelete); }}>Delete</button>
+  {/snippet}
+</Dialog>
 
 <Dialog bind:open={rangeDialog} title="Select range" width={340}>
   <form id="range-form" onsubmit={(e) => { e.preventDefault(); applyRange(); }}>
