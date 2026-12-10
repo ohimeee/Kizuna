@@ -287,65 +287,87 @@ pub fn pages(path: &Path, url: &str) -> Result<Vec<PageItem>> {
 
 // ---- installed plugin store --------------------------------------------------------------
 
+/// One plugin file as last seen: its modification time and size, and its info (or the error).
+struct Scanned {
+    path: PathBuf,
+    stamp: (Option<std::time::SystemTime>, u64),
+    info: std::result::Result<SourceInfo, String>,
+}
+
 pub struct PluginStore {
     dir: PathBuf,
-    /// Source id -> plugin file, with the folder's files and modification times it was built from.
-    /// Finding a plugin means running each script for its info, which the image route would
-    /// otherwise do for every cover it fetches.
-    ids: std::sync::Mutex<Option<(Vec<(PathBuf, Option<std::time::SystemTime>)>, std::collections::HashMap<String, PathBuf>)>>,
+    /// Every plugin file's info, from the last scan of the folder. Reading a plugin's info means
+    /// running its whole script in a fresh engine, so this is reused while a file's modification
+    /// time and size are unchanged: a search over 30 sources, the image route (every cover) and
+    /// each browse call would otherwise run every script again.
+    scanned: std::sync::Mutex<Vec<Scanned>>,
 }
 
 impl PluginStore {
     pub fn new(dir: PathBuf) -> Result<Self> {
         std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-        Ok(Self { dir, ids: Default::default() })
+        Ok(Self { dir, scanned: Default::default() })
     }
 
     pub fn dir(&self) -> &Path {
         &self.dir
     }
 
-    pub fn list(&self) -> Vec<(PathBuf, Result<SourceInfo>)> {
-        let mut out = Vec::new();
-        if let Ok(entries) = std::fs::read_dir(&self.dir) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.extension().is_some_and(|e| e == "js") {
-                    let info = load_info(&path);
-                    out.push((path, info));
-                }
-            }
+    /// Brings the cached scan up to date with the folder (re-reading only new or changed files)
+    /// and runs `f` on it.
+    fn with_scan<T>(&self, f: impl FnOnce(&[Scanned]) -> T) -> T {
+        let mut files: Vec<(PathBuf, (Option<std::time::SystemTime>, u64))> = std::fs::read_dir(&self.dir)
+            .map(|it| {
+                it.flatten()
+                    .map(|e| e.path())
+                    .filter(|p| p.extension().is_some_and(|e| e == "js"))
+                    .map(|p| {
+                        let m = std::fs::metadata(&p).ok();
+                        let stamp = (m.as_ref().and_then(|m| m.modified().ok()), m.map_or(0, |m| m.len()));
+                        (p, stamp)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        files.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut scanned = self.scanned.lock().unwrap_or_else(|e| e.into_inner());
+        let fresh = scanned.len() == files.len() && scanned.iter().zip(&files).all(|(s, (p, st))| s.path == *p && s.stamp == *st);
+        if !fresh {
+            let mut old: std::collections::HashMap<PathBuf, Scanned> = scanned.drain(..).map(|s| (s.path.clone(), s)).collect();
+            *scanned = files
+                .into_iter()
+                .map(|(path, stamp)| match old.remove(&path) {
+                    Some(s) if s.stamp == stamp && stamp.0.is_some() => s,
+                    _ => {
+                        let info = load_info(&path).map_err(|e| format!("{e:#}"));
+                        Scanned { path, stamp, info }
+                    }
+                })
+                .collect();
         }
-        out.sort_by(|a, b| a.0.cmp(&b.0));
-        out
+        f(&scanned)
+    }
+
+    pub fn list(&self) -> Vec<(PathBuf, Result<SourceInfo>)> {
+        self.with_scan(|all| {
+            all.iter()
+                .map(|s| (s.path.clone(), s.info.clone().map_err(|e| anyhow!(e))))
+                .collect()
+        })
     }
 
     /// Path of the installed plugin with this numeric source id.
     pub fn path_for(&self, source_id: &str) -> Result<PathBuf> {
-        let files: Vec<(PathBuf, Option<std::time::SystemTime>)> = {
-            let mut v: Vec<_> = std::fs::read_dir(&self.dir)
-                .map(|it| {
-                    it.flatten()
-                        .map(|e| e.path())
-                        .filter(|p| p.extension().is_some_and(|e| e == "js"))
-                        .map(|p| {
-                            let m = std::fs::metadata(&p).and_then(|m| m.modified()).ok();
-                            (p, m)
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            v.sort();
-            v
-        };
-        let mut ids = self.ids.lock().unwrap();
-        if ids.as_ref().is_none_or(|(f, _)| *f != files) {
-            let map = self.list().into_iter().filter_map(|(p, info)| info.ok().map(|i| (i.id, p))).collect();
-            *ids = Some((files, map));
-        }
-        ids.as_ref()
-            .and_then(|(_, map)| map.get(source_id).cloned())
-            .ok_or_else(|| anyhow!("source {source_id} is not installed"))
+        self.info_for(source_id).map(|(p, _)| p)
+    }
+
+    /// Path and info of the installed plugin with this numeric source id.
+    pub fn info_for(&self, source_id: &str) -> Result<(PathBuf, SourceInfo)> {
+        self.with_scan(|all| {
+            all.iter()
+                .find_map(|s| s.info.as_ref().ok().filter(|i| i.id == source_id).map(|i| (s.path.clone(), i.clone())))
+                .ok_or_else(|| anyhow!("source {source_id} is not installed"))
+        })
     }
 
     pub fn install(&self, entry: &IndexEntry) -> Result<SourceInfo> {
@@ -391,6 +413,28 @@ mod tests {
         assert!(a > 0);
         assert_eq!(a, generate_id("RoyalRoad", "en"));
         assert_ne!(a, generate_id("royalroad", "es"));
+    }
+
+    #[test]
+    fn store_reuses_info_until_a_file_changes() {
+        let dir = std::env::temp_dir().join(format!("kizuna-test-store-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = PluginStore::new(dir.clone()).unwrap();
+        let script = |name: &str| {
+            format!(r#"Register('{{"id":"demo","name":"{name}","lang":"en","baseUrl":"https://example.com"}}'); globalThis.source = {{}};"#)
+        };
+        std::fs::write(dir.join("demo.js"), script("Demo")).unwrap();
+        std::fs::write(dir.join("broken.js"), "this is not a plugin(").unwrap();
+        let id = generate_id("demo", "en").to_string();
+        let (path, info) = store.info_for(&id).unwrap();
+        assert_eq!((info.name.as_str(), path.file_name().unwrap().to_str().unwrap()), ("Demo", "demo.js"));
+        assert_eq!(store.list().iter().filter(|(_, i)| i.is_err()).count(), 1);
+        // A changed file (here a different size) is read again.
+        std::fs::write(dir.join("demo.js"), script("Demo Renamed")).unwrap();
+        assert_eq!(store.info_for(&id).unwrap().1.name, "Demo Renamed");
+        std::fs::remove_file(dir.join("demo.js")).unwrap();
+        assert!(store.path_for(&id).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Live check of the MangaDex manga plugin through the real engine and HTTP client:

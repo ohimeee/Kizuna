@@ -172,9 +172,11 @@ pub enum BrowseQuery {
 #[tauri::command]
 pub async fn source_browse(state: Shared<'_>, source_id: String, query: BrowseQuery, page: i32) -> CmdResult<BrowsePage> {
     blocking(&state, move |s| {
-        let path = s.plugins.path_for(&source_id)?;
+        let t = std::time::Instant::now();
         // A JS manga plugin lists manga: saved as such so they open in the manga reader.
-        let kind = plugins::load_info(&path).map(|i| i.kind).unwrap_or_else(|_| "novel".into());
+        // (Path and kind come from the store's cached info, not another run of the script.)
+        let (path, info) = s.plugins.info_for(&source_id)?;
+        let kind = info.kind;
         let result: NovelPage = match &query {
             BrowseQuery::Popular => plugins::popular(&path, page)?,
             BrowseQuery::Latest => plugins::latest(&path, page)?,
@@ -182,12 +184,22 @@ pub async fn source_browse(state: Shared<'_>, source_id: String, query: BrowseQu
                 plugins::search(&path, query, page, &serde_json::Value::Object(filters.clone()).to_string())?
             }
         };
-        let urls: Vec<String> = result.novels.iter().map(|n| n.url.clone()).collect();
-        let favorites = s.db.favorites_among(&source_id, &urls)?;
-        let mut novels = Vec::with_capacity(result.novels.len());
-        for n in result.novels {
-            let id = s.db.upsert_listed(&source_id, &n.url, &n.title, n.cover.as_deref(), &kind)?;
-            novels.push(BrowseItem { id, favorite: favorites.contains(&n.url), title: n.title, url: n.url, cover: n.cover });
+        let fetched_ms = t.elapsed().as_millis();
+        let listed: Vec<db::ListedItem> = result
+            .novels
+            .iter()
+            .map(|n| db::ListedItem { url: &n.url, title: &n.title, cover: n.cover.as_deref(), memo: None })
+            .collect();
+        let saved = s.db.upsert_listed_page(&source_id, &kind, &listed)?;
+        drop(listed);
+        let novels: Vec<BrowseItem> = result
+            .novels
+            .into_iter()
+            .zip(saved)
+            .map(|(n, (id, favorite))| BrowseItem { id, favorite, title: n.title, url: n.url, cover: n.cover })
+            .collect();
+        if matches!(query, BrowseQuery::Search { .. }) {
+            crate::log_info!("search", "{}: {} results in {fetched_ms} ms (+{} ms saving)", info.name, novels.len(), t.elapsed().as_millis() - fetched_ms);
         }
         Ok(BrowsePage { novels, has_next_page: result.has_next_page })
     })
@@ -226,7 +238,7 @@ fn novel_view(s: &AppState, id: i64) -> anyhow::Result<NovelView> {
     let source = if novel.kind == "manga" {
         None
     } else {
-        s.plugins.path_for(&novel.source_id).ok().and_then(|p| plugins::load_info(&p).ok())
+        s.plugins.info_for(&novel.source_id).ok().map(|(_, i)| i)
     };
     let source_name = if novel.kind == "manga" {
         manga_source_name(s, &novel.source_id)
@@ -581,6 +593,13 @@ pub fn auto_download_items(s: &AppState, res: &LibraryUpdateResult) -> anyhow::R
 /// Checks every library title (or one category's: -1 = titles without a category) for new
 /// chapters. `progress(done, total, title)` is called before each title. Shared by the in-app
 /// update and Android's background update.
+/// Sources checked at once by a library update (Mihon also runs 5).
+const UPDATE_PARALLEL_SOURCES: usize = 5;
+/// Settings key: sources whose site timed out during an update (source id -> ms).
+const UNREACHABLE_KEY: &str = "updateUnreachableSources";
+/// How long an update skips a source whose site timed out.
+const UNREACHABLE_FOR_MS: i64 = 3 * 3_600_000;
+
 pub fn update_library(
     s: &AppState,
     category: Option<i64>,
@@ -611,32 +630,110 @@ pub fn update_library(
     }
     res.skipped = before - library.len();
     let total = library.len();
+    // Sources run in parallel (up to UPDATE_PARALLEL_SOURCES at once), each source's titles one
+    // after another, as Mihon does: a slow or dead site only holds up its own titles, and no site
+    // gets more than one request at a time from the update.
+    let mut groups: Vec<Vec<(usize, crate::db::LibraryItem)>> = Vec::new();
+    let mut group_of: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let source_of: std::collections::HashMap<i64, String> = library.iter().map(|i| (i.novel.id, i.novel.source_id.clone())).collect();
     for (i, item) in library.into_iter().enumerate() {
-        let n = item.novel;
-        let category_ids = item.category_ids;
-        progress(i, total, &n.title);
+        let g = *group_of.entry(item.novel.source_id.clone()).or_insert_with(|| {
+            groups.push(Vec::new());
+            groups.len() - 1
+        });
+        groups[g].push((i, item));
+    }
+    // Sources whose site timed out in a recent update (source id -> ms): their titles are skipped
+    // for UNREACHABLE_FOR instead of each waiting out the connect timeout again.
+    let now = db::now_ms();
+    let unreachable: std::collections::HashMap<String, i64> = s
+        .db
+        .settings()?
+        .get(UNREACHABLE_KEY)
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .unwrap_or_default();
+    let next_group = std::sync::atomic::AtomicUsize::new(0);
+    let started = std::sync::atomic::AtomicUsize::new(0);
+    // (library position, outcome) per title, put back in library order afterwards.
+    let outcomes: std::sync::Mutex<Vec<(usize, String, i64, Vec<i64>, anyhow::Result<usize>)>> = std::sync::Mutex::new(Vec::with_capacity(total));
+    // Workers report each title they start here; `progress` runs on this thread (the background
+    // job's callback holds a JNIEnv, which can't move between threads).
+    let (tx, rx) = std::sync::mpsc::channel::<(usize, String)>();
+    let check = |n: &crate::db::Novel| -> anyhow::Result<usize> {
+        if let Some(&at) = unreachable.get(&n.source_id)
+            && now - at < UNREACHABLE_FOR_MS
+        {
+            let mins = (now - at) / 60_000;
+            anyhow::bail!("skipped: the site didn't answer {mins} min ago (a site that times out is tried again after {} h)", UNREACHABLE_FOR_MS / 3_600_000);
+        }
         // Never refreshed here (e.g. imported from a phone backup): also fetch details once,
         // since a backup's cover URL may be long gone from the site (HTTP 410).
         let details = n.last_update == 0 || rules.refresh_details;
-        let outcome = (|| -> anyhow::Result<usize> {
-            if n.kind == "manga" && !is_js_source(s, &n.source_id) {
-                return manga_refresh(s, &n, details, true);
+        if n.kind == "manga" && !is_js_source(s, &n.source_id) {
+            return manga_refresh(s, n, details, true);
+        }
+        let path = s.plugins.path_for(&n.source_id)?;
+        if details {
+            s.db.apply_details(n.id, &plugins::details(&path, &n.url)?)?;
+        }
+        let list = plugins::chapters(&path, &n.url)?;
+        s.db.sync_chapters(n.id, &list)
+    };
+    std::thread::scope(|scope| {
+        for _ in 0..UPDATE_PARALLEL_SOURCES.min(groups.len()) {
+            let tx = tx.clone();
+            let (groups, next_group, started, outcomes, check) = (&groups, &next_group, &started, &outcomes, &check);
+            scope.spawn(move || {
+                while let Some(group) = groups.get(next_group.fetch_add(1, std::sync::atomic::Ordering::SeqCst)) {
+                    for (i, item) in group {
+                        let n = &item.novel;
+                        let k = started.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        let _ = tx.send((k, n.title.clone()));
+                        let t = std::time::Instant::now();
+                        let outcome = check(n);
+                        crate::log_info!("update", "{} ({}): {} ms, {}", n.title, n.source_id, t.elapsed().as_millis(), match &outcome {
+                            Ok(c) => format!("{c} new"),
+                            Err(e) => format!("failed: {e:#}"),
+                        });
+                        outcomes.lock().unwrap().push((*i, n.title.clone(), n.id, item.category_ids.clone(), outcome));
+                    }
+                }
+            });
+        }
+        drop(tx);
+        for (k, title) in rx {
+            progress(k, total, &title);
+        }
+    });
+    let mut outcomes = outcomes.into_inner().unwrap();
+    outcomes.sort_by_key(|o| o.0);
+    // Remember sources that timed out (connecting, not "offline"), forget ones that answered.
+    let mut marks = unreachable.clone();
+    for (_, _, id, _, outcome) in &outcomes {
+        let Some(src) = source_of.get(id) else { continue };
+        match outcome {
+            Ok(_) => {
+                marks.remove(src);
             }
-            let path = s.plugins.path_for(&n.source_id)?;
-            if details {
-                s.db.apply_details(n.id, &plugins::details(&path, &n.url)?)?;
+            Err(e) if format!("{e:#}").contains("connection timed out") => {
+                marks.insert(src.clone(), now);
             }
-            let list = plugins::chapters(&path, &n.url)?;
-            s.db.sync_chapters(n.id, &list)
-        })();
+            Err(_) => {}
+        }
+    }
+    marks.retain(|_, at| now - *at < UNREACHABLE_FOR_MS);
+    if marks != unreachable {
+        s.db.set_setting(UNREACHABLE_KEY, &serde_json::to_value(&marks)?)?;
+    }
+    for (_, title, id, category_ids, outcome) in outcomes {
         res.checked += 1;
         match outcome {
             Ok(0) => {}
             Ok(c) => {
                 res.new_chapters += c;
-                res.updated.push(UpdatedTitle { id: n.id, title: n.title.clone(), new_chapters: c, category_ids });
+                res.updated.push(UpdatedTitle { id, title, new_chapters: c, category_ids });
             }
-            Err(e) => res.errors.push(format!("{}: {e:#}", n.title)),
+            Err(e) => res.errors.push(format!("{title}: {e:#}")),
         }
     }
     progress(total, total, "");
@@ -1519,16 +1616,24 @@ pub async fn manga_browse(
     query: Option<String>,
 ) -> CmdResult<BrowsePage> {
     blocking(&state, move |s| {
+        let t = std::time::Instant::now();
         let res = manga::browse(&s.manga, &source_id, &kind, page, query.as_deref().unwrap_or(""))?;
-        let urls: Vec<String> = res.mangas.iter().map(|m| m.url.clone()).collect();
-        let favorites = s.db.favorites_among(&source_id, &urls)?;
-        let mut novels = Vec::with_capacity(res.mangas.len());
-        for m in res.mangas {
-            let id = s.db.upsert_listed(&source_id, &m.url, &m.title, m.thumbnail_url.as_deref(), "manga")?;
-            if let Some(memo) = manga::memo_text(&m.memo) {
-                s.db.set_novel_memo(id, &memo)?;
-            }
-            novels.push(BrowseItem { id, favorite: favorites.contains(&m.url), title: m.title, url: m.url, cover: m.thumbnail_url });
+        let fetched_ms = t.elapsed().as_millis();
+        let listed: Vec<db::ListedItem> = res
+            .mangas
+            .iter()
+            .map(|m| db::ListedItem { url: &m.url, title: &m.title, cover: m.thumbnail_url.as_deref(), memo: manga::memo_text(&m.memo) })
+            .collect();
+        let saved = s.db.upsert_listed_page(&source_id, "manga", &listed)?;
+        drop(listed);
+        let novels: Vec<BrowseItem> = res
+            .mangas
+            .into_iter()
+            .zip(saved)
+            .map(|(m, (id, favorite))| BrowseItem { id, favorite, title: m.title, url: m.url, cover: m.thumbnail_url })
+            .collect();
+        if kind == "search" {
+            crate::log_info!("search", "{source_id}: {} results in {fetched_ms} ms (+{} ms saving)", novels.len(), t.elapsed().as_millis() - fetched_ms);
         }
         Ok(BrowsePage { novels, has_next_page: res.has_next_page })
     })
@@ -1807,9 +1912,26 @@ pub async fn backup_import(state: Shared<'_>, request: tauri::ipc::Request<'_>) 
         }
     };
     let res = blocking_widget(&state, move |s| {
+        let t = std::time::Instant::now();
+        // The novel source catalog (see `source_kinds`) downloads while the file is parsed; it's
+        // only waited for when the backup uses a source that isn't installed here.
+        let index = std::thread::spawn(|| plugins::fetch_index(plugins::DEFAULT_INDEX_URL));
         let backup = crate::backup::parse(&bytes)?;
-        let kinds = source_kinds(s, &backup)?;
+        let parsed_ms = t.elapsed().as_millis();
+        let kinds = source_kinds_with(s, &backup, move || {
+            index.join().unwrap_or_else(|_| Err(anyhow::anyhow!("loading the novel source list failed")))
+        })?;
+        let kinds_ms = t.elapsed().as_millis();
         let (summary, repos) = crate::backup::import(&s.db, &backup, &kinds)?;
+        crate::log_info!(
+            "backup",
+            "restore: {} titles, {} chapters in {} ms (parse {parsed_ms} ms, sources {} ms, database {} ms)",
+            summary.novels + summary.manga,
+            summary.chapters,
+            t.elapsed().as_millis(),
+            kinds_ms - parsed_ms,
+            t.elapsed().as_millis() - kinds_ms,
+        );
         Ok(BackupImportResult { summary, repos })
     })
     .await;
@@ -1833,6 +1955,16 @@ pub async fn backup_import(state: Shared<'_>, request: tauri::ipc::Request<'_>) 
 
 /// Which of a backup's sources are novels, and what's installed here.
 fn source_kinds(s: &AppState, backup: &crate::backup::Backup) -> anyhow::Result<crate::backup::SourceKinds> {
+    source_kinds_with(s, backup, || plugins::fetch_index(plugins::DEFAULT_INDEX_URL))
+}
+
+/// `source_kinds`, with the novel catalog from `index`, which is only called when the backup uses
+/// a source that isn't installed here (with every source installed the catalog changes nothing).
+fn source_kinds_with(
+    s: &AppState,
+    backup: &crate::backup::Backup,
+    index: impl FnOnce() -> anyhow::Result<Vec<IndexEntry>>,
+) -> anyhow::Result<crate::backup::SourceKinds> {
     let installed_novel: std::collections::HashSet<String> =
         s.plugins.list().into_iter().filter_map(|(_, info)| info.ok().map(|i| i.id)).collect();
     let installed_manga: std::collections::HashSet<String> = s
@@ -1843,14 +1975,12 @@ fn source_kinds(s: &AppState, backup: &crate::backup::Backup) -> anyhow::Result<
         .map(|m| m.keys().cloned().collect())
         .unwrap_or_default();
     let mut novel = installed_novel.clone();
-    match plugins::fetch_index(plugins::DEFAULT_INDEX_URL) {
-        Ok(index) => novel.extend(index.iter().map(|e| plugins::generate_id(&e.id, &e.lang).to_string())),
-        Err(e) => {
+    let unknown = backup.manga.iter().map(|m| m.source.to_string()).any(|id| !novel.contains(&id) && !installed_manga.contains(&id));
+    if unknown {
+        match index() {
+            Ok(index) => novel.extend(index.iter().map(|e| plugins::generate_id(&e.id, &e.lang).to_string())),
             // Without the catalog, an uninstalled novel plugin would look like a manga source.
-            let unknown = backup.manga.iter().map(|m| m.source.to_string()).any(|id| !novel.contains(&id) && !installed_manga.contains(&id));
-            if unknown {
-                return Err(e.context("couldn't load the novel source list to tell novels from manga; check your connection"));
-            }
+            Err(e) => return Err(e.context("couldn't load the novel source list to tell novels from manga; check your connection")),
         }
     }
     Ok(crate::backup::SourceKinds { novel, installed_novel, installed_manga })

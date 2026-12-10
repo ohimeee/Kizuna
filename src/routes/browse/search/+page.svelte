@@ -16,10 +16,13 @@
   import { sources } from "$lib/sources.svelte";
   import { settings } from "$lib/settings.svelte";
   import { mangaApi, mangaCover, mangaSourceFilter, type CachedSource } from "$lib/manga";
-  import { hasMihon } from "$lib/platform";
+  import { hasMihon, isAndroid } from "$lib/platform";
+  import { splitPinned } from "$lib/pins";
+  import { log } from "$lib/applog";
 
-  /** At most this many sources are searched at once (some sites are slow). */
-  const PARALLEL = 5;
+  /** At most this many sources are searched at once (some sites are slow; Mihon runs 5). Each
+   * source's results show as soon as it answers. Android goes wider (beat-Mihon work). */
+  const PARALLEL = isAndroid ? 8 : 5;
 
   type Row = { id: string; name: string; lang: string; state: "waiting" | "loading" | "done" | "error"; items: BrowseItem[]; error?: string };
 
@@ -97,8 +100,15 @@
     else input?.focus();
   });
 
-  /** The sources one search goes to, A-Z within the kind. */
+  /** The sources one search goes to, A-Z within the kind; on Android pinned ones first (searched
+   * first and listed first, like Mihon). */
   function targets(): { id: string; name: string; lang: string }[] {
+    if (!isAndroid) return allTargets();
+    const { pinned, rest } = splitPinned(allTargets(), settings.values.pinnedSources);
+    return [...pinned, ...rest];
+  }
+
+  function allTargets(): { id: string; name: string; lang: string }[] {
     const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true });
     const own = from?.novel.sourceId;
     if (kind === "manga" && hasMihon) {
@@ -157,10 +167,21 @@
     // Keep the URL in step, so going back to this page shows the same search.
     goto(`?kind=${kind}&q=${encodeURIComponent(q)}${migrateId ? `&migrate=${migrateId}` : ""}`, { replaceState: true, keepFocus: true, noScroll: true });
     let next = 0;
+    // Timing for the log (with Verbose logging on): first source with results, and all done.
+    const t0 = performance.now();
+    let first = 0;
     const worker = async () => {
-      while (gen === generation && next < rows.length) await searchOne(rows[next++], q, gen);
+      while (gen === generation && next < rows.length) {
+        const row = rows[next++];
+        await searchOne(row, q, gen);
+        if (!first && row.items.length) first = performance.now() - t0;
+      }
     };
     await Promise.all(Array.from({ length: PARALLEL }, worker));
+    if (gen === generation && rows.length) {
+      const failed = rows.filter((r) => r.state === "error").length;
+      log("info", `global search (${kind}): ${rows.length} sources, first results in ${Math.round(first)} ms, all in ${Math.round(performance.now() - t0)} ms, ${failed} failed`);
+    }
   }
 
   function submit(e: Event) {

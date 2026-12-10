@@ -387,7 +387,7 @@ pub fn import(db: &Db, backup: &Backup, kinds: &SourceKinds) -> Result<(ImportSu
             };
             let genres = serde_json::to_string(&m.genres)?;
             let date_added = if m.date_added > 0 { m.date_added } else { now };
-            tx.execute(
+            tx.prepare_cached(
                 "INSERT INTO novels (source_id, url, title, cover, author, description, genres, status, favorite,
                                      initialized, date_added, kind, memo)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, CASE WHEN ?9 = 1 THEN ?11 ELSE 0 END, ?12, COALESCE(?13, '{}'))
@@ -401,7 +401,8 @@ pub fn import(db: &Db, backup: &Backup, kinds: &SourceKinds) -> Result<(ImportSu
                    date_added = CASE WHEN favorite = 0 AND excluded.favorite = 1 THEN excluded.date_added ELSE date_added END,
                    favorite = MAX(favorite, excluded.favorite),
                    memo = CASE WHEN memo = '{}' THEN excluded.memo ELSE memo END",
-                params![
+            )?
+            .execute(params![
                     source_id,
                     m.url,
                     if m.title.is_empty() { &m.url } else { &m.title },
@@ -415,10 +416,10 @@ pub fn import(db: &Db, backup: &Backup, kinds: &SourceKinds) -> Result<(ImportSu
                     date_added,
                     kind,
                     m.memo,
-                ],
-            )?;
-            let novel_id: i64 =
-                tx.query_row("SELECT id FROM novels WHERE source_id = ?1 AND url = ?2", params![source_id, m.url], |r| r.get(0))?;
+                ])?;
+            let novel_id: i64 = tx
+                .prepare_cached("SELECT id FROM novels WHERE source_id = ?1 AND url = ?2")?
+                .query_row(params![source_id, m.url], |r| r.get(0))?;
             if kind == "novel" {
                 sum.novels += 1;
             } else {
@@ -427,7 +428,8 @@ pub fn import(db: &Db, backup: &Backup, kinds: &SourceKinds) -> Result<(ImportSu
 
             for order in &m.categories {
                 if let Some(cat) = cat_by_order.get(order) {
-                    tx.execute("INSERT OR IGNORE INTO novel_categories (novel_id, category_id) VALUES (?1, ?2)", params![novel_id, cat])?;
+                    tx.prepare_cached("INSERT OR IGNORE INTO novel_categories (novel_id, category_id) VALUES (?1, ?2)")?
+                        .execute(params![novel_id, cat])?;
                 }
             }
 
@@ -466,14 +468,15 @@ pub fn import(db: &Db, backup: &Backup, kinds: &SourceKinds) -> Result<(ImportSu
 
             for (url, at) in &m.history {
                 let chapter: Option<i64> = tx
-                    .query_row("SELECT id FROM chapters WHERE novel_id = ?1 AND url = ?2", params![novel_id, url], |r| r.get(0))
+                    .prepare_cached("SELECT id FROM chapters WHERE novel_id = ?1 AND url = ?2")?
+                    .query_row(params![novel_id, url], |r| r.get(0))
                     .optional()?;
                 if let (Some(chapter), true) = (chapter, *at > 0) {
-                    tx.execute(
+                    tx.prepare_cached(
                         "INSERT INTO history (chapter_id, last_read) VALUES (?1, ?2)
                          ON CONFLICT(chapter_id) DO UPDATE SET last_read = MAX(last_read, excluded.last_read)",
-                        params![chapter, at],
-                    )?;
+                    )?
+                    .execute(params![chapter, at])?;
                     sum.history += 1;
                 }
             }

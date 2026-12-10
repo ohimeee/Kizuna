@@ -94,6 +94,14 @@ pub struct Db {
     conn: Mutex<Connection>,
 }
 
+/// One title from a source listing, for `Db::upsert_listed_page`.
+pub struct ListedItem<'a> {
+    pub url: &'a str,
+    pub title: &'a str,
+    pub cover: Option<&'a str>,
+    pub memo: Option<String>,
+}
+
 // ---- row types -------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Serialize)]
@@ -382,6 +390,38 @@ impl Db {
             params![source_id, url],
             |r| r.get(0),
         )?)
+    }
+
+    /// `upsert_listed` and `favorites_among` for a whole page of source results, in one
+    /// transaction with cached statements (one disk sync per page instead of one per title, and the
+    /// lock taken once: global search saves pages from several sources at the same time). A
+    /// `Some` memo is stored on the row. Returns each item's (id, in library), in order.
+    pub fn upsert_listed_page(&self, source_id: &str, kind: &str, items: &[ListedItem<'_>]) -> Result<Vec<(i64, bool)>> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let mut out = Vec::with_capacity(items.len());
+        {
+            let mut fav = tx.prepare_cached("SELECT 1 FROM novels WHERE source_id = ?1 AND url = ?2 AND favorite = 1")?;
+            let favorites: Vec<bool> = items.iter().map(|it| fav.exists(params![source_id, it.url])).collect::<rusqlite::Result<_>>()?;
+            let mut upsert = tx.prepare_cached(
+                "INSERT INTO novels (source_id, url, title, cover, kind) VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(source_id, url) DO UPDATE SET
+                   title = CASE WHEN favorite = 0 THEN excluded.title ELSE title END,
+                   cover = CASE WHEN favorite = 0 AND excluded.cover IS NOT NULL THEN excluded.cover ELSE cover END",
+            )?;
+            let mut id_of = tx.prepare_cached("SELECT id FROM novels WHERE source_id = ?1 AND url = ?2")?;
+            let mut set_memo = tx.prepare_cached("UPDATE novels SET memo = ?2 WHERE id = ?1")?;
+            for (it, favorite) in items.iter().zip(favorites) {
+                upsert.execute(params![source_id, it.url, it.title, it.cover, kind])?;
+                let id: i64 = id_of.query_row(params![source_id, it.url], |r| r.get(0))?;
+                if let Some(memo) = &it.memo {
+                    set_memo.execute(params![id, memo])?;
+                }
+                out.push((id, favorite));
+            }
+        }
+        tx.commit()?;
+        Ok(out)
     }
 
     pub fn novel(&self, id: i64) -> Result<Novel> {
@@ -992,6 +1032,31 @@ mod tests {
 
     fn ch(url: &str) -> ChapterItem {
         ChapterItem { name: url.into(), url: url.into(), chapter_number: -1.0, date_upload: 0, locked: false, memo: None, scanlator: None }
+    }
+
+    #[test]
+    fn listed_page_saves_in_one_go_like_one_by_one() {
+        let dir = std::env::temp_dir().join(format!("kizuna-test-listed-{}.db", now_ms()));
+        let db = Db::open(&dir).unwrap();
+        let kept = db.upsert_listed("9", "/b", "Library Title", Some("http://c/b.jpg"), "manga").unwrap();
+        db.set_favorite(kept, true).unwrap();
+        let items = [
+            ListedItem { url: "/a", title: "A", cover: Some("http://c/a.jpg"), memo: Some(r#"{"k":1}"#.into()) },
+            ListedItem { url: "/b", title: "B renamed", cover: Some("http://c/b2.jpg"), memo: None },
+        ];
+        let saved = db.upsert_listed_page("9", "manga", &items).unwrap();
+        assert_eq!(saved.len(), 2);
+        assert!(!saved[0].1);
+        assert_eq!(saved[1], (kept, true));
+        let a = db.novel(saved[0].0).unwrap();
+        assert_eq!((a.title.as_str(), a.cover.as_deref(), a.kind.as_str()), ("A", Some("http://c/a.jpg"), "manga"));
+        assert_eq!(db.novel_memo(saved[0].0).unwrap(), r#"{"k":1}"#);
+        // A library title keeps its stored title and cover.
+        let b = db.novel(kept).unwrap();
+        assert_eq!((b.title.as_str(), b.cover.as_deref()), ("Library Title", Some("http://c/b.jpg")));
+        // Same ids the second time.
+        assert_eq!(db.upsert_listed_page("9", "manga", &items).unwrap(), saved);
+        let _ = std::fs::remove_file(&dir);
     }
 
     #[test]
