@@ -189,7 +189,10 @@
         else break;
       }
       current = found;
-      atEnd = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 8;
+      // Android: the bottom counts only once every page has its real height. Pages not fetched
+      // yet are 200 px placeholders, so a fling could reach the bottom from page 6 of 9 and mark
+      // the chapter read.
+      atEnd = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 8 && (!isAndroid || stripSized());
       scheduleSave();
     });
   }
@@ -892,6 +895,11 @@
       delete shown[i];
       settled.delete(i);
     }
+  }
+  /** Every page has its final height: sized once loaded (kept after release), or given up on. */
+  function stripSized() {
+    for (let i = 0; i < pages.length; i++) if (!dims[i] && !settled.has(i)) return false;
+    return true;
   }
   function revealPage(img: HTMLImageElement, i: number) {
     if (img.naturalWidth && !dims[i]) dims[i] = { w: img.naturalWidth, h: img.naturalHeight };
