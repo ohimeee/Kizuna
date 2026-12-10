@@ -30,4 +30,4 @@ done
 echo "$APP $VER webtoon ($LABEL, $N flings): memory samples MB:$samples"
 echo "  median $mid  peak $peak  end $end (app $a + renderer $r)"
 echo "  frames $frames  janky $janky  p50 ${p50}ms  p99 ${p99}ms"
-[ "$r" -gt 0 ] && echo "  note: WebView raster runs in the renderer, so gfxinfo undercounts its frame times (use frames.sh)"
+if [ "$r" -gt 0 ]; then echo "  note: WebView raster runs in the renderer, so gfxinfo undercounts its frame times (use frames.sh)"; fi
