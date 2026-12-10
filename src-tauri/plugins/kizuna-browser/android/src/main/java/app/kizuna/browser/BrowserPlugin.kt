@@ -18,6 +18,7 @@ import android.view.WindowManager
 import android.webkit.CookieManager
 import androidx.activity.result.ActivityResult
 import android.webkit.WebChromeClient
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
@@ -184,7 +185,14 @@ class BrowserPlugin(private val activity: Activity) : Plugin(activity) {
     val p = WebView(activity)
     p.settings.javaScriptEnabled = true
     p.settings.domStorageEnabled = true
-    p.webViewClient = WebViewClient()
+    p.webViewClient = object : WebViewClient() {
+      // All of the app's WebViews share one renderer. Unhandled, its death kills the whole app; the
+      // app's own WebView restarts the app (MainActivity.onRendererGone), this page just goes away.
+      override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+        dropPage(view)
+        return true
+      }
+    }
     p.webChromeClient = WebChromeClient()
     CookieManager.getInstance().setAcceptThirdPartyCookies(p, true)
 
@@ -223,6 +231,16 @@ class BrowserPlugin(private val activity: Activity) : Plugin(activity) {
     page = p
     sheet = s
     return p
+  }
+
+  private fun dropPage(view: WebView) {
+    if (page !== view) return
+    sheet?.let { (it.parent as? ViewGroup)?.removeView(it) }
+    back.remove()
+    view.destroy()
+    page = null
+    sheet = null
+    open = false
   }
 
   private fun setShown(shown: Boolean) {

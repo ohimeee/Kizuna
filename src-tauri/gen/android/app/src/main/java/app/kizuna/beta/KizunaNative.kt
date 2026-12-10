@@ -1,10 +1,6 @@
 package app.kizuna.beta
 
 import android.content.Context
-import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /** Process-wide setup for the Rust core (src-tauri/src/android_bg.rs). */
 object KizunaNative {
@@ -43,11 +39,7 @@ object KizunaNative {
   private fun installCrashLog(app: Context) {
     val previous = Thread.getDefaultUncaughtExceptionHandler()
     Thread.setDefaultUncaughtExceptionHandler { thread, e ->
-      try {
-        val dir = File(app.dataDir, "logs").apply { mkdirs() }
-        val at = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
-        File(dir, "kizuna.log").appendText("$at E [crash] thread '${thread.name}' ${e.stackTraceToString().trimEnd()}\n")
-      } catch (_: Throwable) {}
+      AppLog.error(app, "crash", "thread '${thread.name}' ${e.stackTraceToString()}")
       previous?.uncaughtException(thread, e)
     }
   }

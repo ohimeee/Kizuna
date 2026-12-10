@@ -8,7 +8,11 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
+import android.widget.Toast
+import androidx.lifecycle.Lifecycle
 import androidx.activity.enableEdgeToEdge
 import androidx.core.app.ActivityCompat
 import androidx.core.view.ViewCompat
@@ -39,6 +43,9 @@ class MainActivity : TauriActivity() {
     super.onCreate(savedInstanceState)
     alive = true
     pendingRoute = routeOf(intent)
+    if (intent?.getBooleanExtra(EXTRA_RENDERER_RESTART, false) == true) {
+      Toast.makeText(this, "Kizuna restarted after its page stopped", Toast.LENGTH_LONG).show()
+    }
     if (BuildConfig.DEBUG) DebugHooks.run(this, intent)
   }
 
@@ -64,6 +71,9 @@ class MainActivity : TauriActivity() {
       val url = data.getQueryParameter("url")?.trim()?.take(500)?.takeIf { it.startsWith("https://") } ?: return null
       return "/browse?kind=manga&addRepo=" + java.net.URLEncoder.encode(url, "UTF-8").replace("+", "%20")
     }
+    // Back to the page that was open when the renderer died (onRendererGone). Only characters that
+    // can't end the JS string openPendingRoute puts it in.
+    intent?.getStringExtra(EXTRA_RESUME_ROUTE)?.takeIf { it.length <= 300 && it.matches(Regex("^/[A-Za-z0-9/_.?=&%-]*$")) }?.let { return it }
     // A notification or the home-screen widget (UpdatesWidget: /novel/<id>).
     return intent?.getStringExtra(LibraryUpdateJob.EXTRA_ROUTE)?.takeIf { it.matches(Regex("^/[a-z0-9/-]*$")) }
   }
@@ -103,6 +113,37 @@ class MainActivity : TauriActivity() {
       insets
     }
     waitForPage(webView)
+    // wry sets its WebViewClient right after this callback, in the same main-thread task.
+    main.post { guardRenderer(webView) }
+  }
+
+  private fun guardRenderer(webView: WebView) {
+    val inner = webView.webViewClient
+    if (inner is RendererGuardClient) return
+    webView.webViewClient = RendererGuardClient(inner) { view, detail -> onRendererGone(view, detail) }
+  }
+
+  /** The WebView's renderer is gone (see RendererGuardClient): this WebView can't be used again and
+   *  Tauri can't make a new one, so start the app again on the same page. In the background Android
+   *  won't let an app start an activity; ending the process then is an ordinary process death, and
+   *  the app starts fresh next time it's opened. */
+  private fun onRendererGone(view: WebView, detail: RenderProcessGoneDetail) {
+    val why = if (detail.didCrash()) "crashed" else "was stopped by the system"
+    val uri = view.url?.let(android.net.Uri::parse)
+    val route = uri?.path?.let { p -> p + (uri.encodedQuery?.let { "?$it" } ?: "") }?.takeIf { it != "/" }
+    val inFront = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+    AppLog.error(this, "webview", "renderer $why on ${route ?: "?"}; ${if (inFront) "restarting the app" else "ending the app (in the background)"}")
+    (view.parent as? ViewGroup)?.removeView(view)
+    view.destroy()
+    if (inFront) {
+      startActivity(
+        Intent(this, MainActivity::class.java)
+          .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+          .putExtra(EXTRA_RESUME_ROUTE, route)
+          .putExtra(EXTRA_RENDERER_RESTART, true),
+      )
+    }
+    android.os.Process.killProcess(android.os.Process.myPid())
   }
 
   // app.css reads --safe-* (WebView before 140 gets env(safe-area-inset-*) wrong), so set them from
@@ -144,6 +185,8 @@ class MainActivity : TauriActivity() {
 
   companion object {
     private const val SPLASH_TIMEOUT_MS = 6000L
+    private const val EXTRA_RESUME_ROUTE = "app.kizuna.RESUME_ROUTE"
+    private const val EXTRA_RENDERER_RESTART = "app.kizuna.RENDERER_RESTART"
     @Volatile @JvmStatic var alive = false
   }
 }
