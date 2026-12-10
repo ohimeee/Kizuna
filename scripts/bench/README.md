@@ -44,7 +44,12 @@ Apps are named `kizuna` (app.kizuna) or `mihon` (app.mihon); any other package n
   (long-press the chapter, then "mark unread").
 - Delete test downloads (select the chapters, then delete).
 - In Mihon, find screens by text with `uiautomator dump`. Kizuna's WebView exposes no text, so tap
-  it by coordinates from a screenshot (`adb exec-out screencap -p`).
+  it by coordinates from a screenshot (`adb exec-out screencap -p`). Kizuna's chapter selection
+  bar only shows Delete when a selected chapter is downloaded, so the buttons shift: a blind tap
+  meant for Delete once bookmarked all 342 chapters. Screenshot before tapping it. On Android,
+  Delete then asks for confirmation.
+- Kizuna's app log goes to logcat in every Android build: `adb logcat -s Kizuna` shows per-title
+  update times (`[update]`), per-chapter download times (`[downloads]`), search and restore timings.
 
 ## Gotchas
 
