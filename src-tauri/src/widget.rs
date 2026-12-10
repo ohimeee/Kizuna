@@ -55,7 +55,7 @@ pub fn schedule(state: std::sync::Arc<AppState>) {
         use std::sync::atomic::{AtomicU8, Ordering};
         // 0 idle, 1 running, 2 running and asked again.
         static RUN: AtomicU8 = AtomicU8::new(0);
-        if RUN.fetch_update(Ordering::AcqRel, Ordering::Acquire, |v| Some(if v == 0 { 1 } else { 2 })).unwrap_or(0) != 0 {
+        if RUN.try_update(Ordering::AcqRel, Ordering::Acquire, |v| Some(if v == 0 { 1 } else { 2 })).unwrap_or(0) != 0 {
             return;
         }
         std::thread::spawn(move || loop {

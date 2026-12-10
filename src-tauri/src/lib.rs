@@ -68,6 +68,7 @@ pub fn breadcrumb(msg: &str) {
             }
         }
     }
+    #[cfg(not(target_os = "ios"))]
     applog::write(applog::Level::Info, "startup", msg);
 }
 
@@ -115,7 +116,17 @@ pub fn run() {
             app.manage(state.clone());
             breadcrumb("setup: state ready");
             // The home-screen widget (Android): catch up on anything changed while the app was closed.
+            // A few seconds in, so it doesn't compete with the library's first paint.
+            #[cfg(not(target_os = "android"))]
             widget::schedule(state.clone());
+            #[cfg(target_os = "android")]
+            {
+                let state = state.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(3));
+                    widget::schedule(state);
+                });
+            }
             // iOS: downloaded chapters stay out of iCloud backups (they can be fetched again).
             // Off the main thread: setup runs on it, and the plugin call waits for Swift.
             #[cfg(target_os = "ios")]
@@ -126,7 +137,7 @@ pub fn run() {
                     if let Some(b) = handle.try_state::<tauri_plugin_kizuna_browser::Browser<tauri::Wry>>()
                         && let Err(e) = b.exclude_from_backup(&dir.to_string_lossy())
                     {
-                        crate::log_warn!("ios", "excluding downloads from backup: {e}");
+                        eprintln!("excluding downloads from backup: {e}");
                     }
                 });
             }
@@ -135,9 +146,12 @@ pub fn run() {
                 smoke::start(state, data_dir.join("smoke.json"));
             }
             downloads::Downloads::start(app.handle().clone());
-            // The UI shows the (initially hidden) window once its splash is painted. Safety
-            // net in case the frontend fails to load: show it anyway after a few seconds.
+            // The UI shows the (initially hidden) window once its splash is painted. Safety net in
+            // case the frontend fails to load: show it anyway after a few seconds. Not on Android,
+            // where the window is always shown and MainActivity's splash has its own timeout.
+            #[cfg(not(target_os = "android"))]
             let handle = app.handle().clone();
+            #[cfg(not(target_os = "android"))]
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_secs(4));
                 match handle.get_webview_window("main") {

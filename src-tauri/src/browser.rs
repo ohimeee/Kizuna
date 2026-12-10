@@ -10,7 +10,7 @@
 //! shown as a sheet for the check. The logic below only talks to a [`PageOps`].
 
 use std::collections::HashSet;
-use std::sync::{LazyLock, Mutex, OnceLock, mpsc};
+use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -20,6 +20,7 @@ use tauri::AppHandle;
 use tauri::{Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use url::Url;
 
+#[cfg(desktop)]
 const LABEL: &str = "browser";
 /// How long the user gets to solve a check.
 const SOLVE_TIMEOUT: Duration = Duration::from_secs(180);
@@ -420,7 +421,7 @@ fn page_fetch(w: &Page, url: &str, method: &str, body: Option<&str>, headers: &[
 fn eval(w: &WebviewWindow, js: &str) -> Result<serde_json::Value> {
     use webview2_com::{CoTaskMemPWSTR, ExecuteScriptCompletedHandler};
 
-    let (tx, rx) = mpsc::channel::<Result<String, String>>();
+    let (tx, rx) = std::sync::mpsc::channel::<Result<String, String>>();
     let js = js.to_string();
     w.with_webview(move |pw| unsafe {
         let fail = tx.clone();
