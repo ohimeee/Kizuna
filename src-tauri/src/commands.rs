@@ -33,6 +33,8 @@ impl AppState {
         let db = Db::open(&data_dir.join("kizuna.db"))?;
         let verbose = db.settings().ok().and_then(|s| s.get(crate::applog::VERBOSE_SETTING).and_then(|v| v.as_bool())) == Some(true);
         crate::applog::init(data_dir, verbose);
+        let doh = db.settings().ok().and_then(|s| s.get(crate::doh::SETTING).and_then(|v| v.as_str().map(String::from))).unwrap_or_default();
+        crate::doh::init(data_dir, &doh);
         let plugins = PluginStore::new(data_dir.join("sources"))?;
         // The download folder the user picked (More -> Library), else the default.
         let default_downloads = data_dir.join("downloads");
@@ -910,6 +912,9 @@ pub async fn settings_set(state: Shared<'_>, key: String, value: serde_json::Val
     let lock = key == "appLock";
     if key == crate::applog::VERBOSE_SETTING {
         crate::applog::set_verbose(value.as_bool() == Some(true));
+    }
+    if key == crate::doh::SETTING {
+        crate::doh::set(value.as_str().unwrap_or(""));
     }
     blocking(&state, move |s| s.db.set_setting(&key, &value)).await?;
     if lock {
@@ -1799,13 +1804,29 @@ pub async fn backup_import(state: Shared<'_>, request: tauri::ipc::Request<'_>) 
             base64::engine::general_purpose::STANDARD.decode(text).map_err(|e| format!("the backup file is damaged ({e})"))?
         }
     };
-    blocking_widget(&state, move |s| {
+    let res = blocking_widget(&state, move |s| {
         let backup = crate::backup::parse(&bytes)?;
         let kinds = source_kinds(s, &backup)?;
         let (summary, repos) = crate::backup::import(&s.db, &backup, &kinds)?;
         Ok(BackupImportResult { summary, repos })
     })
-    .await
+    .await;
+    // A big restore can outlast a trip to another app: say when it's done (Android posts this only
+    // while Kizuna isn't in front; in front, the restore dialog shows the result).
+    #[cfg(target_os = "android")]
+    match &res {
+        Ok(r) => {
+            let s = &r.summary;
+            let n = |count: usize, word: &str| format!("{count} {word}{}", if count == 1 { "" } else { "s" });
+            let mut text = format!("{} and {} manga, {}", n(s.novels, "novel"), s.manga, n(s.chapters, "chapter"));
+            if !s.missing_sources.is_empty() {
+                text.push_str(&format!(". {} to install", n(s.missing_sources.len(), "source")));
+            }
+            crate::android_bg::notify_restore("Restore complete", &text);
+        }
+        Err(e) => crate::android_bg::notify_restore("Restore failed", e),
+    }
+    res
 }
 
 /// Which of a backup's sources are novels, and what's installed here.

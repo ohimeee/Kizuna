@@ -102,6 +102,37 @@ class BackupJob : JobService() {
             )
         }
 
+        private const val RESTORE_ID = 4
+
+        /** Called from Rust when a restore finishes (commands::backup_import). Only while the app
+         *  isn't in front: in front, the restore dialog shows the result. Tap = open Kizuna. */
+        @SuppressLint("MissingPermission")
+        @JvmStatic
+        fun notifyRestore(title: String, text: String) {
+            if (MainActivity.resumed) return
+            val ctx = LibraryUpdateJob.appContext ?: return
+            if (Build.VERSION.SDK_INT >= 33 &&
+                ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) return
+            createChannel(ctx)
+            val open = PendingIntent.getActivity(
+                ctx, RESTORE_ID,
+                Intent(ctx, MainActivity::class.java).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            ctx.getSystemService(NotificationManager::class.java).notify(
+                RESTORE_ID,
+                NotificationCompat.Builder(ctx, CHANNEL)
+                    .setSmallIcon(R.drawable.ic_stat_kizuna)
+                    .setContentTitle(title)
+                    .setContentText(text)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                    .setContentIntent(open)
+                    .setAutoCancel(true)
+                    .build(),
+            )
+        }
+
         /** Called from Rust (backup_schedule): about every `hours / 2`, or off with 0. */
         @JvmStatic
         fun schedulePeriodic(hours: Int) {

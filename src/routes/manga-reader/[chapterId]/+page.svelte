@@ -974,6 +974,26 @@
 
   // An error screen always keeps the top bar: without it there is no way back (no pages to tap).
   const chromeVisible = $derived((showControls || !!error) && !showChapterList);
+  // E-ink flash on page turns (paged modes): a full-screen colour for 100 ms each, after the turn.
+  let flash = $state<string | null>(null);
+  let flashTimers: ReturnType<typeof setTimeout>[] = [];
+  let lastFlashKey: string | null = null;
+  $effect(() => {
+    const key = `${chapterId}:${current}:${half}`;
+    const mode = s.mangaFlash;
+    untrack(() => {
+      const first = lastFlashKey === null || !lastFlashKey.startsWith(`${chapterId}:`);
+      const changed = key !== lastFlashKey;
+      lastFlashKey = key;
+      if (first || !changed || mode === "off" || !paged) return;
+      flashTimers.forEach(clearTimeout);
+      const colours = mode === "whiteblack" ? ["#fff", "#000"] : [mode === "white" ? "#fff" : "#000"];
+      flash = colours[0];
+      flashTimers = colours.map((_, i) => setTimeout(() => (flash = colours[i + 1] ?? null), 100 * (i + 1)));
+    });
+  });
+  $effect(() => () => flashTimers.forEach(clearTimeout));
+
   /** Grayscale / invert as one CSS filter on the page images (none when both are off). */
   const pageFilter = $derived([s.mangaGrayscale && "grayscale(1)", s.mangaInvert && "invert(1)"].filter(Boolean).join(" ") || "none");
   /** The fit in effect: the strip has no screen/stretch fit (they mean width there). */
@@ -997,6 +1017,7 @@
 <div class="reader">
   {#if s.mangaColorFilter && s.mangaFilterAlpha > 0}<div class="tint" style:background={s.mangaFilterColor} style:opacity={s.mangaFilterAlpha / 100} style:mix-blend-mode={s.mangaFilterBlend}></div>{/if}
   {#if s.mangaDim > 0}<div class="dim" style:opacity={s.mangaDim / 100}></div>{/if}
+  {#if flash}<div class="flash" style:background={flash}></div>{/if}
   {#if zonesShown}
     <div class="zones" aria-hidden="true">
       {#each tapRects(tapLayout, s.mangaTapInvert).filter((r) => r[4] !== "menu") as [x0, y0, x1, y1, r]}
@@ -1161,6 +1182,14 @@
       </div>
       <label class="row-s"><span>Grayscale</span><input type="checkbox" checked={s.mangaGrayscale} onchange={(e) => settings.set("mangaGrayscale", (e.target as HTMLInputElement).checked)} /></label>
       <label class="row-s"><span>Invert colours</span><input type="checkbox" checked={s.mangaInvert} onchange={(e) => settings.set("mangaInvert", (e.target as HTMLInputElement).checked)} /></label>
+      {#if paged}
+        <div class="row-s"><span>Flash on page turn</span></div>
+        <div class="seg">
+          {#each [["off", "Off"], ["black", "Black"], ["white", "White"], ["whiteblack", "White, black"]] as [m, label]}
+            <button class:on={s.mangaFlash === m} onclick={() => settings.set("mangaFlash", m as typeof s.mangaFlash)}>{label}</button>
+          {/each}
+        </div>
+      {/if}
       <label class="row-s"><span>Colour filter</span><input type="checkbox" checked={s.mangaColorFilter} onchange={(e) => settings.set("mangaColorFilter", (e.target as HTMLInputElement).checked)} /></label>
       {#if s.mangaColorFilter}
         <div class="row-s"><span>Colour</span>
@@ -1259,6 +1288,7 @@
   .stage.bg-white { background: #fff; }
   .stage :global(img.page) { filter: var(--page-filter, none); }
   .dim { position: absolute; inset: 0; z-index: 15; background: #000; pointer-events: none; }
+  .flash { position: absolute; inset: 0; z-index: 16; pointer-events: none; }
   .menu-scrim { position: absolute; inset: 0; z-index: 60; background: rgb(0 0 0 / 0.4); display: flex; align-items: flex-end; justify-content: center; }
   .page-menu { width: min(100%, 480px); padding: 12px 0 calc(12px + var(--safe-bottom)); border-radius: var(--radius-l) var(--radius-l) 0 0; background: var(--surface-container-low); color: var(--on-surface); animation: from-bottom 200ms var(--ease); }
   .menu-title { padding: 8px 24px 12px; color: var(--on-surface-variant); }

@@ -178,6 +178,16 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  override fun onResume() {
+    super.onResume()
+    resumed = true
+  }
+
+  override fun onPause() {
+    resumed = false
+    super.onPause()
+  }
+
   override fun onDestroy() {
     alive = false
     super.onDestroy()
@@ -188,5 +198,7 @@ class MainActivity : TauriActivity() {
     private const val EXTRA_RESUME_ROUTE = "app.kizuna.RESUME_ROUTE"
     private const val EXTRA_RENDERER_RESTART = "app.kizuna.RENDERER_RESTART"
     @Volatile @JvmStatic var alive = false
+    /** In front right now (BackupJob.notifyRestore skips its notification then). */
+    @Volatile @JvmStatic var resumed = false
   }
 }

@@ -119,6 +119,8 @@ export const defaults = {
   pinnedSources: [] as string[],
   /** Browse: leave titles already in the library out of source listings. */
   browseHideInLibrary: false,
+  /** DNS over HTTPS provider ("" = the system's DNS); src-tauri/src/doh.rs. */
+  dohProvider: "" as "" | "cloudflare" | "google" | "adguard",
 
   // Manga
   mangaRepos: [] as string[],
@@ -149,6 +151,8 @@ export const defaults = {
   mangaBackground: "black" as "black" | "gray" | "white",
   mangaDim: 0,
   mangaGrayscale: false,
+  /** E-ink: flash the screen on each paged page turn to clear ghosting (100 ms per colour). */
+  mangaFlash: "off" as "off" | "black" | "white" | "whiteblack",
   mangaInvert: false,
   /** Colour filter: a tinted layer over the pages (colour, 0-100 % strength, CSS blend mode). */
   mangaColorFilter: false,

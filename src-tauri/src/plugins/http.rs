@@ -35,6 +35,8 @@ impl HttpClient {
         let client = Client::builder()
             .user_agent(USER_AGENT)
             .cookie_provider(jar.clone())
+            // DNS over HTTPS when it's turned on (crate::doh), else the system's DNS.
+            .dns_resolver(Arc::new(crate::doh::Resolver))
             .connect_timeout(Duration::from_secs(20))
             .timeout(Duration::from_secs(60))
             .build()

@@ -105,6 +105,27 @@ pub fn schedule_backups(hours: u32) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// A restore finished (BackupJob.notifyRestore: only posted while the app isn't in front).
+pub fn notify_restore(title: &str, text: &str) {
+    let r = (|| -> anyhow::Result<()> {
+        let (vm, class) = JVM.get().zip(BACKUP_JOB.get()).ok_or_else(|| anyhow::anyhow!("not ready"))?;
+        let mut env = vm.attach_current_thread_permanently()?;
+        let class = JClass::from(env.new_local_ref(class.as_obj())?);
+        let t = env.new_string(title)?;
+        let x = env.new_string(text)?;
+        let r = env.call_static_method(&class, "notifyRestore", "(Ljava/lang/String;Ljava/lang/String;)V", &[(&t).into(), (&x).into()]);
+        if r.is_err() {
+            let _ = env.exception_describe();
+            let _ = env.exception_clear();
+        }
+        r?;
+        Ok(())
+    })();
+    if let Err(e) = r {
+        crate::log_warn!("backup", "restore notification: {e:#}");
+    }
+}
+
 /// Shows or updates (`show`) or removes the download notification, which keeps downloads running
 /// in the background (DownloadService).
 pub fn download_notification(show: bool, title: &str, text: &str, done: usize, total: usize, left: usize) {

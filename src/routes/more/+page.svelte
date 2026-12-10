@@ -603,6 +603,9 @@
           <input type="checkbox" checked={settings.values.browseHideInLibrary} onchange={(e) => settings.set("browseHideInLibrary", (e.target as HTMLInputElement).checked)} />
           <span class="switch"></span>
         </label>
+        <Select variant="row" icon="public" title="DNS over HTTPS" description="Can help when your network blocks a site"
+          value={settings.values.dohProvider} options={[["", "Off"], ["cloudflare", "Cloudflare"], ["google", "Google"], ["adguard", "AdGuard"]]}
+          onchange={(v) => settings.set("dohProvider", v)} />
       </section>
       {/if}
 

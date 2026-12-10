@@ -5,6 +5,7 @@ pub mod backup;
 pub mod browser;
 pub mod commands;
 pub mod db;
+pub mod doh;
 pub mod downloads;
 pub mod legacy;
 pub mod legacy_downloads;
