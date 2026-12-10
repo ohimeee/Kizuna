@@ -112,8 +112,31 @@ fn repeat_check(key: String) -> Option<u32> {
     Some(0)
 }
 
-/// One line (or a multi-line block) in the log; also printed to stderr (logcat in debug builds).
+/// Android: every line also goes to logcat (tag "Kizuna"), also in release builds, so phone
+/// benchmarks can read timings over adb without a debuggable build.
+#[cfg(target_os = "android")]
+fn logcat(level: Level, tag: &str, msg: &str) {
+    unsafe extern "C" {
+        fn __android_log_write(prio: i32, tag: *const std::ffi::c_char, text: *const std::ffi::c_char) -> i32;
+    }
+    // android/log.h: INFO 4, WARN 5, ERROR 6.
+    let prio = match level {
+        Level::Info => 4,
+        Level::Warn => 5,
+        _ => 6,
+    };
+    let text = std::ffi::CString::new(format!("[{tag}] {msg}").replace('\0', " ")).unwrap_or_default();
+    unsafe {
+        __android_log_write(prio, c"Kizuna".as_ptr(), text.as_ptr());
+    }
+}
+
+/// One line (or a multi-line block) in the log; also printed to stderr (logcat in debug builds,
+/// and in every build on Android through `logcat`).
 pub fn write(level: Level, tag: &str, msg: &str) {
+    #[cfg(target_os = "android")]
+    logcat(level, tag, msg);
+    #[cfg(not(target_os = "android"))]
     eprintln!("Kizuna [{tag}] {msg}");
     if level == Level::Info && !verbose() {
         return;
