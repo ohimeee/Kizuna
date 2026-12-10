@@ -875,7 +875,26 @@
   let shown = $state<Record<number, true>>({});
   let stripReady = $state(false);
   let startPage = 0;
+  // Webtoon memory: every loaded page used to stay decoded until the chapter closed (a long chapter
+  // took the WebView from ~100 MB to ~270 MB). Pages more than a few positions from the one on
+  // screen let go of their image; their natural size stays on the <img> (width/height attributes),
+  // so the strip keeps its exact layout, and coming back reloads them from the disk cache.
+  const KEEP_BEHIND = 4;
+  const KEEP_AHEAD = PRELOAD_AHEAD * 2 + 4;
+  let dims = $state<Record<number, { w: number; h: number }>>({});
+  function releaseFarPages() {
+    if (paged) return;
+    for (const k of Object.keys(requested)) {
+      const i = +k;
+      if (i >= current - KEEP_BEHIND && i <= current + KEEP_AHEAD) continue;
+      if (!settled.has(i) || !dims[i]) continue; // still loading, or never sized: leave it
+      delete requested[i];
+      delete shown[i];
+      settled.delete(i);
+    }
+  }
   function revealPage(img: HTMLImageElement, i: number) {
+    if (img.naturalWidth && !dims[i]) dims[i] = { w: img.naturalWidth, h: img.naturalHeight };
     img.decode().catch(() => {}).then(() => {
       shown[i] = true;
       if (i === startPage || i === current) stripReady = true;
@@ -888,6 +907,7 @@
   }
   function resetPageQueue() {
     shown = {};
+    dims = {};
     stripReady = false;
     requested = {};
     settled = new Set();
@@ -936,7 +956,10 @@
     void pageReady;
     void paged;
     void loading;
-    untrack(pumpPages);
+    untrack(() => {
+      releaseFarPages();
+      pumpPages();
+    });
   });
 
   $effect(() => {
@@ -1061,6 +1084,8 @@
             <img
               class="page"
               src={requested[i] ? src(p, i) : undefined}
+              width={dims[i]?.w}
+              height={dims[i]?.h}
               alt="Page {i + 1}"
               decoding="async"
               draggable="false"
