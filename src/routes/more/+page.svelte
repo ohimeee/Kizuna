@@ -140,6 +140,29 @@
   }
   let clearDbOpen = $state(false);
 
+  // Logs (More -> Data and storage): src-tauri/src/applog.rs.
+  let logBytes = $state<number | null>(null);
+  $effect(() => {
+    if (shows("data")) untrack(() => api.logSize().then((b) => (logBytes = b)).catch(() => {}));
+  });
+  async function shareLogs() {
+    try {
+      if (isAndroid) {
+        await api.logShare(await envLine());
+      } else {
+        await navigator.clipboard.writeText(`${await envLine()}\n\n${await api.logRead()}`);
+        toast("Logs copied");
+      }
+    } catch (e) {
+      toast(`Couldn't share the logs: ${errorText(e)}`);
+    }
+  }
+  async function clearLogs() {
+    await api.logClear().catch(() => {});
+    logBytes = 0;
+    toast("Logs cleared");
+  }
+
   /** App lock: turning it on needs a screen lock on the phone and one successful unlock. */
   async function toggleAppLock(e: Event) {
     const box = e.target as HTMLInputElement;
@@ -213,12 +236,15 @@
   let feedbackOpen = $state(false);
   let feedbackKind = $state<"bug" | "idea">("bug");
   let env = $state("");
-  async function openIssue(kind: "bug" | "idea") {
-    env = isAndroid
+  async function envLine() {
+    return isAndroid
       ? `Kizuna for Android ${version} · ${androidVersion()}`
       : isMobile
         ? `Kizuna for iOS ${version} · ${iosVersion()}`
         : `Kizuna Desktop ${version} · ${await windowsVersion()}`;
+  }
+  async function openIssue(kind: "bug" | "idea") {
+    env = await envLine();
     feedbackKind = kind;
     feedbackOpen = true;
   }
@@ -649,6 +675,20 @@
             <span class="two-line"><span>Clear cookies</span><span class="body-small muted">Signs you out of sites; can help when a source keeps failing after a check</span></span>
           </button>
         {/if}
+        <h3 class="group label-medium">Logs</h3>
+        <label class="row link toggle">
+          <Icon name="article" />
+          <span class="two-line"><span>Verbose logging</span><span class="body-small muted">Also log pages opened and background jobs, not just errors</span></span>
+          <input type="checkbox" checked={settings.values.verboseLogging} onchange={(e) => settings.set("verboseLogging", (e.target as HTMLInputElement).checked)} />
+          <span class="switch"></span>
+        </label>
+        <button class="row link btn-row" onclick={shareLogs}>
+          <Icon name="share" />
+          <span class="two-line"><span>{isAndroid ? "Share logs" : "Copy logs"}</span><span class="body-small muted">For a bug report. May name titles and sites you opened{logBytes ? ` · ${sizeText(logBytes)}` : ""}</span></span>
+        </button>
+        <button class="row link btn-row" onclick={clearLogs}>
+          <Icon name="delete" /><span>Clear logs</span>
+        </button>
         <h3 class="group label-medium">Reset</h3>
         <button class="row link btn-row" onclick={resetSeriesSettings}>
           <Icon name="restart_alt" />

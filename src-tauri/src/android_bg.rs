@@ -25,7 +25,7 @@ static BACKUP_JOB: OnceLock<GlobalRef> = OnceLock::new();
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_kizuna_beta_KizunaNative_initBridge<'l>(mut env: JNIEnv<'l>, _class: JClass<'l>) {
     if let Err(e) = init_bridge(&mut env) {
-        eprintln!("Mihon bridge: {e:#}");
+        crate::log_error!("mihon", "bridge: {e:#}");
     }
 }
 
@@ -191,7 +191,7 @@ pub extern "system" fn Java_app_kizuna_beta_UpdatesWidget_00024Companion_nativeR
     let r = crate::commands::AppState::open(Path::new(&data_dir), Path::new(&cache_dir).join("image-cache"))
         .and_then(|state| crate::widget::refresh(&state));
     if let Err(e) = r {
-        eprintln!("widget: {e:#}");
+        crate::log_warn!("widget", "{e:#}");
     }
 }
 
@@ -229,11 +229,11 @@ pub extern "system" fn Java_app_kizuna_beta_LibraryUpdateJob_00024Updater_native
             }
         };
         let mut res = crate::commands::update_library(&state, None, |done, total, title| report(0, done, total, title))?;
-        eprintln!("background update: {} checked, {} new, {} errors in {} ms", res.checked, res.new_chapters, res.errors.len(), t.elapsed().as_millis());
+        crate::log_info!("update", "background: {} checked, {} new, {} errors in {} ms", res.checked, res.new_chapters, res.errors.len(), t.elapsed().as_millis());
         // "Download new chapters": right here, since the app's download queue may not be running.
         let mut items = crate::commands::auto_download_items(&state, &res)?;
         if !items.is_empty() && !crate::downloads::network_allowed(&state) {
-            eprintln!("background update: not on Wi-Fi, skipping {} downloads", items.len());
+            crate::log_info!("update", "background: not on Wi-Fi, skipping {} downloads", items.len());
             items.clear();
         }
         for (i, item) in items.iter().enumerate() {
@@ -245,14 +245,20 @@ pub extern "system" fn Java_app_kizuna_beta_LibraryUpdateJob_00024Updater_native
         }
         if !items.is_empty() {
             report(1, items.len(), items.len(), "");
-            eprintln!("background update: downloaded {}/{} new chapters", res.downloads, items.len());
+            crate::log_info!("update", "background: downloaded {}/{} new chapters", res.downloads, items.len());
         }
         if widget_count() > 0 && let Err(e) = crate::widget::refresh(&state) {
-            eprintln!("widget: {e:#}");
+            crate::log_warn!("widget", "{e:#}");
+        }
+        for e in &res.errors {
+            crate::log_warn!("update", "background: {e}");
         }
         Ok(serde_json::to_string(&res)?)
     })()
-    .unwrap_or_else(|e| serde_json::json!({ "error": format!("{e:#}") }).to_string());
+    .unwrap_or_else(|e| {
+        crate::log_error!("update", "background: {e:#}");
+        serde_json::json!({ "error": format!("{e:#}") }).to_string()
+    });
     env.new_string(out).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
 }
 
@@ -278,10 +284,13 @@ pub extern "system" fn Java_app_kizuna_beta_BackupJob_00024Companion_nativeBacku
             return Ok(serde_json::json!({ "name": null }).to_string());
         }
         let name = crate::commands::auto_backup(&state, hours, num("autoBackupKeep", 5) as usize, false)?;
-        eprintln!("background backup: {}", name.as_deref().unwrap_or("not due"));
+        crate::log_info!("backup", "background: {}", name.as_deref().unwrap_or("not due"));
         Ok(serde_json::json!({ "name": name }).to_string())
     })()
-    .unwrap_or_else(|e| serde_json::json!({ "error": format!("{e:#}") }).to_string());
+    .unwrap_or_else(|e| {
+        crate::log_error!("backup", "background: {e:#}");
+        serde_json::json!({ "error": format!("{e:#}") }).to_string()
+    });
     env.new_string(out).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
 }
 

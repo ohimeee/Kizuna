@@ -111,6 +111,9 @@ export const defaults = {
   secureScreen: false,
   /** Android: the background update's notification gives counts only, no titles. */
   hideNotificationContent: false,
+  /** More -> Data and storage: info lines (page changes, background job summaries) in the app
+   *  log too, not just errors (src-tauri/src/applog.rs reads it as well). */
+  verboseLogging: false,
 
   /** Browse: sources pinned to the top of the list (novel source ids and manga source ids). */
   pinnedSources: [] as string[],

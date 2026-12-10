@@ -1,11 +1,13 @@
 <script lang="ts" module>
-  // Snackbar-style messages. `toast("text")` from anywhere.
+  // Snackbar-style messages. `toast("text")` from anywhere. Failure toasts also go to the app log.
+  import { logToast } from "$lib/applog";
   interface Toast { id: number; text: string; action?: { label: string; run: () => void } }
   let list = $state<Toast[]>([]);
   let next = 0;
 
   export function toast(text: string, action?: Toast["action"], ms = 4000) {
     const id = next++;
+    logToast(text);
     list.push({ id, text, action });
     setTimeout(() => (list = list.filter((t) => t.id !== id)), ms);
   }

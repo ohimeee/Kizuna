@@ -1,5 +1,6 @@
 #[cfg(target_os = "android")]
 mod android_bg;
+pub mod applog;
 pub mod backup;
 pub mod browser;
 pub mod commands;
@@ -66,8 +67,7 @@ pub fn breadcrumb(msg: &str) {
             }
         }
     }
-    #[cfg(not(target_os = "ios"))]
-    eprintln!("Kizuna: {msg}");
+    applog::write(applog::Level::Info, "startup", msg);
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -125,7 +125,7 @@ pub fn run() {
                     if let Some(b) = handle.try_state::<tauri_plugin_kizuna_browser::Browser<tauri::Wry>>()
                         && let Err(e) = b.exclude_from_backup(&dir.to_string_lossy())
                     {
-                        eprintln!("excluding downloads from backup: {e}");
+                        crate::log_warn!("ios", "excluding downloads from backup: {e}");
                     }
                 });
             }
@@ -205,6 +205,11 @@ pub fn run() {
             commands::downloads_size,
             commands::settings_get,
             commands::settings_set,
+            commands::log_append,
+            commands::log_read,
+            commands::log_size,
+            commands::log_clear,
+            commands::log_share,
             commands::now_ms,
             commands::status_bar_set_hidden,
             commands::keep_screen_on,

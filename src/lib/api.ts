@@ -257,6 +257,12 @@ export const api = {
   shareLink: (url: string, title?: string) => invoke<void>("share_link", { url, title: title ?? null }),
   /** A startup step in the system log (iOS: visible in Appetize's Debug Logs). */
   logBreadcrumb: (msg: string) => invoke<void>("log_breadcrumb", { msg }).catch(() => {}),
+  /** The app log (src-tauri/src/applog.rs). */
+  logRead: () => invoke<string>("log_read"),
+  logSize: () => invoke<number>("log_size"),
+  logClear: () => invoke<void>("log_clear"),
+  /** Android: the log as a text file through the share sheet, `header` on top. */
+  logShare: (header: string) => invoke<void>("log_share", { header }),
   settingsGet: () => invoke<Record<string, unknown>>("settings_get"),
   settingsSet: (key: string, value: unknown) => invoke<void>("settings_set", { key, value }),
 };

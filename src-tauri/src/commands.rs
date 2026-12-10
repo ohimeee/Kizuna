@@ -31,6 +31,8 @@ impl AppState {
     pub fn open(data_dir: &std::path::Path, image_cache: std::path::PathBuf) -> anyhow::Result<Self> {
         std::fs::create_dir_all(data_dir)?;
         let db = Db::open(&data_dir.join("kizuna.db"))?;
+        let verbose = db.settings().ok().and_then(|s| s.get(crate::applog::VERBOSE_SETTING).and_then(|v| v.as_bool())) == Some(true);
+        crate::applog::init(data_dir, verbose);
         let plugins = PluginStore::new(data_dir.join("sources"))?;
         // The download folder the user picked (More -> Library), else the default.
         let default_downloads = data_dir.join("downloads");
@@ -906,11 +908,75 @@ pub async fn settings_get(state: Shared<'_>) -> CmdResult<serde_json::Map<String
 #[tauri::command]
 pub async fn settings_set(state: Shared<'_>, key: String, value: serde_json::Value) -> CmdResult<()> {
     let lock = key == "appLock";
+    if key == crate::applog::VERBOSE_SETTING {
+        crate::applog::set_verbose(value.as_bool() == Some(true));
+    }
     blocking(&state, move |s| s.db.set_setting(&key, &value)).await?;
     if lock {
         crate::widget::schedule(Arc::clone(state.inner()));
     }
     Ok(())
+}
+
+// ---- app log (src/applog.rs) ---------------------------------------------------------------
+
+/// A line from the web side: uncaught errors, failure toasts; info lines only when verbose.
+#[tauri::command]
+pub fn log_append(level: String, text: String) {
+    let text: String = text.chars().take(4000).collect();
+    crate::applog::write(crate::applog::Level::parse(&level), "ui", &text);
+}
+
+/// The log's last 400 KB (Desktop and iOS: Copy logs).
+#[tauri::command]
+pub fn log_read() -> String {
+    crate::applog::read(400 * 1024)
+}
+
+#[tauri::command]
+pub fn log_size() -> u64 {
+    crate::applog::size()
+}
+
+#[tauri::command]
+pub fn log_clear() {
+    crate::applog::clear();
+}
+
+/// Android: the log as a text file through the share sheet, with `header` (app and OS version)
+/// on top, so the user picks where it goes.
+#[tauri::command]
+pub async fn log_share(app: tauri::AppHandle, state: Shared<'_>, header: String) -> CmdResult<()> {
+    let path = blocking(&state, move |s| {
+        let body = crate::applog::read(800 * 1024);
+        let dir = s.image_cache.join("shared");
+        std::fs::create_dir_all(&dir)?;
+        // Only the latest shared file is kept (pages share this folder).
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for e in entries.flatten() {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+        let path = dir.join(format!("kizuna-log-{}.txt", chrono::Local::now().format("%Y%m%d-%H%M")));
+        let verbose = if crate::applog::verbose() { "on" } else { "off" };
+        let text = if body.is_empty() { "(the log is empty)\n".to_string() } else { body };
+        std::fs::write(&path, format!("{header}\nVerbose logging: {verbose}\n\n{text}"))?;
+        Ok(path)
+    })
+    .await?;
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        let b = app
+            .try_state::<tauri_plugin_kizuna_browser::Browser<tauri::Wry>>()
+            .ok_or_else(|| "sharing isn't available".to_string())?;
+        b.share_file(&path.to_string_lossy(), "text/plain", None)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, path);
+        Err("Sharing logs works on Android".to_string())
+    }
 }
 
 /// A step from the web side (UI loaded, settings loaded, window shown) for the system log.
@@ -1816,7 +1882,7 @@ pub async fn legacy_import(app: tauri::AppHandle, state: Shared<'_>) -> CmdResul
                             kinds.installed_novel.insert(info.id);
                             novel_sources_installed += 1;
                         }
-                        Err(err) => eprintln!("legacy import: installing {}: {err:#}", e.id),
+                        Err(err) => crate::log_warn!("legacy", "import: installing {}: {err:#}", e.id),
                     }
                 }
             }
@@ -1946,7 +2012,7 @@ pub async fn legacy_downloads(app: tauri::AppHandle, state: Shared<'_>, tree: Op
                 }
                 Err(e) => {
                     failed += 1;
-                    eprintln!("legacy downloads: {}: {e:#}", job.entry.name);
+                    crate::log_warn!("legacy", "downloads: {}: {e:#}", job.entry.name);
                 }
             }
         }

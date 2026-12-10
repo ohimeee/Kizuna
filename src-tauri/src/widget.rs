@@ -62,7 +62,7 @@ pub fn schedule(state: std::sync::Arc<AppState>) {
             if crate::android_bg::widget_count() > 0
                 && let Err(e) = refresh(&state)
             {
-                eprintln!("widget: {e:#}");
+                crate::log_warn!("widget", "{e:#}");
             }
             if RUN.compare_exchange(1, 0, Ordering::AcqRel, Ordering::Acquire).is_ok() {
                 break;
@@ -129,7 +129,7 @@ fn cover_file(state: &AppState, dir: &Path, e: &Entry) -> Option<String> {
     match made {
         Ok(()) => Some(name),
         Err(err) => {
-            eprintln!("widget cover for {}: {err:#}", e.title);
+            crate::log_warn!("widget", "cover for {}: {err:#}", e.title);
             None
         }
     }

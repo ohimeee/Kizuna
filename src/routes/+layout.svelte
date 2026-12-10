@@ -5,6 +5,7 @@
   import Icon from "$lib/components/Icon.svelte";
   import Toasts, { toast } from "$lib/components/Toasts.svelte";
   import ErrorLog from "$lib/components/ErrorLog.svelte";
+  import { installAppLog, log } from "$lib/applog";
   import { isAndroid, isIOS, isMobile } from "$lib/platform";
   import { api, errorText } from "$lib/api";
   import { invoke } from "@tauri-apps/api/core";
@@ -94,7 +95,11 @@
   });
 
   // The Updates tab's unread count: after each navigation and when the app comes back to the front.
-  afterNavigate(() => updatesBadge.refresh());
+  installAppLog();
+  afterNavigate((nav) => {
+    updatesBadge.refresh();
+    log("info", `page ${nav.to?.url.pathname ?? "?"}${nav.to?.url.search ?? ""}`);
+  });
   // Phones: holding a link or cover started Chromium's drag-and-drop, which floats a grey box with
   // the link's text and URL (http://tauri.localhost/...) under the finger. Nothing here is dragged.
   onMount(() => {
