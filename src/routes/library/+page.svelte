@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
+  import { markFirstScreen } from "$lib/firstScreen";
   import { legacyImport } from "$lib/legacyImport.svelte";
   import { goto } from "$app/navigation";
   import { api, errorText, readerHref, updateSummary, type Category, type LibraryItem } from "$lib/api";
@@ -33,6 +34,7 @@
   async function load() {
     [items, categories] = await Promise.all([api.libraryList(), api.categoriesList()]);
     loaded = true;
+    tick().then(markFirstScreen);
   }
 
   // Selection (Android: long-press a title, then taps add or remove titles), as in Mihon.

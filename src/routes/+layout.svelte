@@ -32,6 +32,7 @@
   import { startUsageTracking } from "$lib/usage.svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { handleAndroidBack } from "$lib/androidBack";
+  import { firstScreen } from "$lib/firstScreen";
 
   let { children } = $props();
 
@@ -52,12 +53,16 @@
       // Updated from the old Kotlin Kizuna: move its library in first (it skips onboarding).
       legacyImport.run().then((moved) => { if (!moved) onboarding.checkFirstRun(); });
       await tick();
-      // Startup is quicker than a blink, so hold the splash long enough to be seen (asked
-      // 2026-11-26: ~0.8 s). The app keeps loading underneath; nothing waits on this.
-      // Android: 0.3 s (2026-12-10). The system splash is up from the tap and fades out, and a
-      // phone takes longer than this to load anyway, so it's only a floor for very fast phones.
-      const SPLASH_MIN_MS = isAndroid ? 300 : 800;
-      await new Promise((r) => setTimeout(r, Math.max(0, SPLASH_MIN_MS - (performance.now() - shownAt))));
+      if (isAndroid) {
+        // The system splash is up from the tap: fade it as soon as the library has its titles
+        // (no minimum, 2026-12-10), capped in case the app starts on another screen.
+        await Promise.race([firstScreen, new Promise((r) => setTimeout(r, 800))]);
+      } else {
+        // Startup is quicker than a blink, so hold the splash long enough to be seen (asked
+        // 2026-11-26: ~0.8 s). The app keeps loading underneath; nothing waits on this.
+        const SPLASH_MIN_MS = 800;
+        await new Promise((r) => setTimeout(r, Math.max(0, SPLASH_MIN_MS - (performance.now() - shownAt))));
+      }
       // Android: MainActivity keeps the system splash up until this is set, then fades it out.
       (window as Window & { __kizunaReady?: boolean }).__kizunaReady = true;
       if (isAndroid) {
