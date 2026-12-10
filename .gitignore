@@ -18,3 +18,6 @@ HANDOFF.md
 
 # Gradle caches in the plugin builds
 .gradle/
+
+# Phone benchmark results and recordings
+scripts/bench/results/
