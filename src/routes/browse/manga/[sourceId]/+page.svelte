@@ -54,6 +54,8 @@
 
   function reset() {
     generation++;
+    // A new list (tab switch, search) starts at the top, not at the old list's scroll offset.
+    if (scrollEl) scrollEl.scrollTop = 0;
     items = [];
     pageNo = 0;
     hasNext = true;
