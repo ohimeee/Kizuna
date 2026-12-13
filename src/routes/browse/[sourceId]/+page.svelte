@@ -68,6 +68,8 @@
       if (gen !== generation) return;
       const seen = new Set(items.map((i) => i.url));
       const fresh = res.novels.filter((n) => !seen.has(n.url));
+      // A fling that began before the skeleton locked scrolling can still have moved the list.
+      if (!items.length && scrollEl) scrollEl.scrollTop = 0;
       items.push(...fresh);
       added = fresh.length;
       pageNo += 1;
@@ -173,7 +175,7 @@
     </div>
   {/if}
 
-  <div class="scroll" bind:this={scrollEl}>
+  <div class="scroll" class:locked={loading && !items.length} bind:this={scrollEl}>
     {#if items.length}
       <div class="grid">
         {#each settings.values.browseHideInLibrary ? items.filter((n) => !n.favorite) : items as n (n.url)}
@@ -200,6 +202,8 @@
 </div>
 
 <style>
+  /* Only the skeleton is showing: scrolling it would leave the results at that offset. */
+  .scroll.locked { overflow: hidden; }
   .search {
     display: flex;
     margin-left: auto;
