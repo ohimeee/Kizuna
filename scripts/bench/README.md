@@ -35,6 +35,9 @@ Apps are named `kizuna` (app.kizuna) or `mihon` (app.mihon); any other package n
   minutes (Mihon downloads: 29-70 s for the same 10 chapters).
 - Webtoon: open the chapter at page 1, run `webtoon.sh <app> 16 nano341`, then
   `frames.sh <app> 8 webtoon` from where it stopped. 24 flings stay inside chapter 341's 9 pages.
+- Mihon reopens a chapter at its saved page, and going back to page 1 inflates its memory (~360 instead
+  of 273 MB): use "Mark as unread" on the chapter first, then open it. Its incognito mode blanks
+  screenshots.
 - Library updates check different titles in each app (each skips titles by its own rules, and the
   libraries differ), so compare `seconds_per_item`, not `seconds`.
 
