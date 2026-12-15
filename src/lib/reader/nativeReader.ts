@@ -6,6 +6,18 @@ import { missingBetween, neighbour, type SkipRules } from "./chapterNav";
 import { dayKey } from "$lib/stats";
 import type { settings } from "$lib/settings.svelte";
 
+type Settings = typeof settings.values;
+export type NativeMode = Settings["mangaReaderMode"];
+
+/** Whether the native reader can show a title as it's set up. What it can't do yet stays in the web
+ *  reader, so turning it on never drops a setting. */
+export function nativeCanShow(mode: NativeMode, s: Settings): boolean {
+  if (s.mangaDim || s.mangaGrayscale || s.mangaInvert || s.mangaColorFilter) return false;
+  // The strip has no height or original fit there; the other fits mean width in a strip.
+  if (mode === "webtoon") return s.mangaFit !== "height" && s.mangaFit !== "original";
+  return !s.mangaCropBorders && s.mangaWidePages === "normal" && s.mangaFlash === "off";
+}
+
 type Row = { id: number; read: boolean; chapterNumber: number };
 
 /** The chapters reached from `currentId` by going next and previous over and over, in order, and
@@ -37,7 +49,8 @@ export function nativeSession(
   order: Chapter[],
   rules: SkipRules,
   hidden: (c: Chapter) => boolean,
-  s: typeof settings.values,
+  s: Settings,
+  mode: NativeMode,
 ) {
   const { trail, start } = chapterTrail(order, chapter.id, rules, hidden);
   const list = trail.length ? trail : [chapter];
@@ -47,6 +60,11 @@ export function nativeSession(
     start,
     chapters: list.map((c, i) => ({ id: c.id, name: c.name, missing: list[i + 1] ? missingBetween(c, list[i + 1]) : 0 })),
     settings: {
+      mode,
+      fit: s.mangaFit,
+      zoomStart: s.mangaZoomStart,
+      tapLayout: mode === "webtoon" ? s.mangaTapWebtoon : s.mangaTapPaged,
+      tapInvert: s.mangaTapInvert,
       background: s.mangaBackground,
       pageGap: s.mangaPageGap,
       maxWidth: s.mangaMaxWidth,

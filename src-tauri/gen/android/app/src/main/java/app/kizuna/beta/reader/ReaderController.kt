@@ -23,8 +23,12 @@ import kotlin.math.roundToInt
 class ReaderPage(val index: Int) {
   var image by mutableStateOf<PageImage?>(null)
   var error by mutableStateOf<String?>(null)
-  /** Decoded strips by position (see [WebtoonController.strip]). */
+  /** Decoded strips by position (see [ReaderController.forEachTile]). */
   val tiles = mutableStateMapOf<Int, Bitmap>()
+  /** What each strip was decoded at: 1 = full size, 2 = half, ... */
+  val samples = HashMap<Int, Int>()
+  /** Paged: zoomed into, so it's worth more detail than the screen shows at its fit. */
+  var sharp = false
   var fetching = false
   var decoding = false
   var refetched = false
@@ -33,13 +37,15 @@ class ReaderPage(val index: Int) {
 class LoadedChapter(val id: Long, val name: String, val pages: List<ReaderPage>, val startPage: Int, var read: Boolean)
 
 /**
- * The webtoon strip's state: the chapter being read, which pages to fetch, which strips of them to
- * keep decoded, and progress. Memory is bounded by distance from the screen, not by page count:
- * only strips within about two screens of what's visible stay decoded.
+ * The reader's state: the chapter being read, which pages to fetch, which strips of them to keep
+ * decoded, and progress. Memory is bounded by distance from the screen, not by page count: webtoon
+ * strips within about two screens of what's visible stay decoded, and in paged modes the page on
+ * screen and its neighbours.
  */
-class WebtoonController(
+class ReaderController(
   private val session: ReaderSession,
   private val scope: CoroutineScope,
+  private val density: Float,
   private val onError: (String, Throwable) -> Unit,
 ) {
   var chapter by mutableStateOf<LoadedChapter?>(null)
@@ -153,17 +159,63 @@ class WebtoonController(
     return (onScreen.toLong() * img.width / width).toInt().coerceAtLeast(64) / 16 * 16
   }
 
-  /** Calls `draw(bitmap, top, bottom)` for each decoded strip, in pixels of the shown page. Edges are
-   *  rounded the same way on both sides, so strips meet without a seam. */
-  fun forEachTile(page: ReaderPage, width: Int, screen: Int, draw: (Bitmap, Int, Int) -> Unit) {
+  private fun rowsOf(img: PageImage) = if (session.paged) PAGED_ROWS else strip(img, view.width, view.height)
+
+  /** Paged: a page's size on screen before any zoom. */
+  fun fitOf(img: PageImage, width: Int, height: Int): Pair<Int, Int> {
+    val iw = img.width.toDouble()
+    val ih = img.height.toDouble()
+    val scale = when (if (session.fit == "smart") (if (iw > ih) "height" else "screen") else session.fit) {
+      "width" -> width / iw
+      "height" -> height / ih
+      "original" -> density.toDouble() // a web page's px are dp
+      "stretch" -> return width to height
+      else -> minOf(width / iw, height / ih)
+    }
+    return maxOf(1, (iw * scale).roundToInt()) to maxOf(1, (ih * scale).roundToInt())
+  }
+
+  /** Paged: every strip is decoded, so the page can be shown whole. */
+  fun ready(page: ReaderPage): Boolean {
+    val img = page.image ?: return false
+    return page.tiles.size > (img.height - 1) / PAGED_ROWS
+  }
+
+  /** Calls `draw(bitmap, top, bottom)` for each decoded strip of a page shown `height` px tall. Edges
+   *  are rounded the same way on both sides, so strips meet without a seam. */
+  fun forEachTile(page: ReaderPage, height: Int, draw: (Bitmap, Int, Int) -> Unit) {
     val img = page.image ?: return
-    val rows = strip(img, width, screen)
-    val scale = width.toDouble() / img.width
+    if (view.width <= 0) return
+    val rows = rowsOf(img)
+    val scale = height.toDouble() / img.height
     page.tiles.forEach { (i, bitmap) ->
       val end = minOf((i + 1) * rows, img.height)
-      val bottom = if (end == img.height) heightOf(page, width, screen) else (end * scale).roundToInt()
+      val bottom = if (end == img.height) height else (end * scale).roundToInt()
       draw(bitmap, (i * rows * scale).roundToInt(), bottom)
     }
+  }
+
+  /** Paged: this page is on screen. */
+  fun onPage(width: Int, height: Int, page: Int) {
+    val ch = chapter ?: return
+    if (width <= 0 || height <= 0) return
+    if (width != view.width || height != view.height) ch.pages.forEach { p -> dropTiles(p) { true } }
+    view = View(width, height, page, 0)
+    val end = page == ch.pages.lastIndex
+    if (page != current || end != atEnd) {
+      current = page
+      atEnd = end
+      scheduleSave()
+    }
+    pump()
+    prepareNext(ch)
+  }
+
+  /** Paged: the page on screen is zoomed in. */
+  fun sharpen(page: ReaderPage) {
+    if (page.sharp) return
+    page.sharp = true
+    pump()
   }
 
   /** The strip moved or was laid out. `bottom`: it can't scroll further down. */
@@ -195,7 +247,14 @@ class WebtoonController(
   }
 
   // ---- fetching and decoding ---------------------------------------------------------------
-  private class Want(val page: ReaderPage, val tile: Int, val distance: Int)
+  private class Want(val page: ReaderPage, val tile: Int, val distance: Int, val sample: Int)
+
+  /** How far a page can be shrunk while decoding and still fill `width` px. */
+  private fun sampleFor(img: PageImage, width: Int): Int {
+    var sample = 1
+    while (img.width / (sample * 2) >= width) sample *= 2
+    return sample
+  }
 
   /** Starts the fetches and decodes that matter most for where the screen is now. */
   private fun pump() {
@@ -211,7 +270,7 @@ class WebtoonController(
       fetching++
       fetch(ch, p)
     }
-    if (view.width > 0) decode(ch)
+    if (view.width > 0) start(ch, if (session.paged) wantedPages(ch) else wantedStrips(ch))
   }
 
   private fun fetch(ch: LoadedChapter, p: ReaderPage) {
@@ -241,7 +300,30 @@ class WebtoonController(
     }
   }
 
-  private fun decode(ch: LoadedChapter) {
+  /** Paged: the page on screen, the next and the one before; every other page lets go of its strips. */
+  private fun wantedPages(ch: LoadedChapter): List<Want> {
+    val wanted = ArrayList<Want>()
+    for (p in ch.pages) {
+      val away = p.index - current
+      if (away !in -1..1) {
+        dropTiles(p) { true }
+        p.sharp = false
+        if (!p.decoding) p.image?.close()
+        continue
+      }
+      val img = p.image ?: continue
+      if (p.error != null) continue
+      val shown = fitOf(img, view.width, view.height).first
+      val sample = sampleFor(img, if (p.sharp) shown * 3 else shown)
+      val priority = if (away == 0) 0 else if (away > 0) 1 else 2
+      for (i in 0..(img.height - 1) / PAGED_ROWS) {
+        if ((p.samples[i] ?: Int.MAX_VALUE) > sample) wanted += Want(p, i, priority, sample)
+      }
+    }
+    return wanted
+  }
+
+  private fun wantedStrips(ch: LoadedChapter): List<Want> {
     val (w, h, first, offset) = view
     val wanted = ArrayList<Want>()
 
@@ -261,7 +343,7 @@ class WebtoonController(
         val d = distance(i)
         if (d > h * 3 / 2) break
         if (d < -h / 2 || p.tiles.containsKey(i)) continue
-        wanted += Want(p, i, if (d < 0) -d * 3 else d) // what's ahead comes before what's behind
+        wanted += Want(p, i, if (d < 0) -d * 3 else d, sampleFor(img, w)) // what's ahead comes before what's behind
       }
     }
 
@@ -286,20 +368,23 @@ class WebtoonController(
       dropTiles(p) { true }
       if (!p.decoding) p.image?.close()
     }
+    return wanted
+  }
+
+  private fun start(ch: LoadedChapter, wanted: List<Want>) {
     var busy = ch.pages.count { it.decoding }
     for (want in wanted.sortedBy { it.distance }) {
       if (busy >= MAX_DECODES) break
       if (want.page.decoding) continue // one at a time per page
       busy++
-      decodeTile(ch, want.page, want.tile, w, h)
+      decodeTile(ch, want.page, want.tile, want.sample)
     }
   }
 
-  private fun decodeTile(ch: LoadedChapter, p: ReaderPage, tile: Int, w: Int, h: Int) {
+  private fun decodeTile(ch: LoadedChapter, p: ReaderPage, tile: Int, sample: Int) {
     val img = p.image ?: return
-    val rows = strip(img, w, h)
-    var sample = 1
-    while (img.width / (sample * 2) >= w) sample *= 2
+    val at = view
+    val rows = rowsOf(img)
     p.decoding = true
     // Not tied to the chapter's job: a decode can't be interrupted, and its bitmap and decoder must
     // be let go when it ends.
@@ -320,7 +405,10 @@ class WebtoonController(
         return@launch
       }
       result.onSuccess { b ->
-        if (view.width == w && view.height == h && p.image === img) p.tiles[tile] = b else b.recycle()
+        if (view.width == at.width && view.height == at.height && p.image === img) {
+          p.samples[tile] = sample
+          p.tiles.put(tile, b)?.recycle()
+        } else b.recycle()
       }
       result.onFailure { e ->
         onError("decoding page ${p.index + 1} of chapter ${ch.id}", e)
@@ -338,7 +426,10 @@ class WebtoonController(
 
   private inline fun dropTiles(p: ReaderPage, which: (Int) -> Boolean) {
     if (p.tiles.isEmpty()) return
-    for (i in p.tiles.keys.toList()) if (which(i)) p.tiles.remove(i)?.recycle()
+    for (i in p.tiles.keys.toList()) if (which(i)) {
+      p.samples.remove(i)
+      p.tiles.remove(i)?.recycle()
+    }
   }
 
   /** Near the end, the next chapter's page list and first pages are fetched, so it opens at once. */
@@ -393,5 +484,7 @@ class WebtoonController(
     const val MAX_DECODES = 2
     const val FETCH_AHEAD = 8
     const val NEXT_PRELOAD_PAGES = 3
+    /** Source rows per strip in paged modes: most pages are one strip. */
+    const val PAGED_ROWS = 4096
   }
 }

@@ -1,10 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { chapterTrail } from "./nativeReader";
+import { chapterTrail, nativeCanShow } from "./nativeReader";
 import type { SkipRules } from "./chapterNav";
 
 const ch = (id: number, chapterNumber: number, read = false) => ({ id, chapterNumber, read });
 const none: SkipRules = { skipRead: false, skipFiltered: false, skipDuplicates: false };
 const ids = (t: { trail: { id: number }[] }) => t.trail.map((c) => c.id);
+
+describe("nativeCanShow", () => {
+  type S = Parameters<typeof nativeCanShow>[1];
+  const s = (o: Partial<S> = {}) =>
+    ({ mangaDim: 0, mangaGrayscale: false, mangaInvert: false, mangaColorFilter: false, mangaFit: "width", mangaCropBorders: false, mangaWidePages: "normal", mangaFlash: "off", ...o }) as S;
+
+  it("takes every mode with plain settings", () => {
+    for (const m of ["webtoon", "paged-ltr", "paged-rtl", "paged-vertical"] as const) expect(nativeCanShow(m, s())).toBe(true);
+  });
+
+  it("leaves what it can't show yet to the web reader", () => {
+    expect(nativeCanShow("webtoon", s({ mangaGrayscale: true }))).toBe(false);
+    expect(nativeCanShow("paged-ltr", s({ mangaDim: 20 }))).toBe(false);
+    expect(nativeCanShow("webtoon", s({ mangaFit: "original" }))).toBe(false);
+    expect(nativeCanShow("paged-ltr", s({ mangaFit: "original" }))).toBe(true);
+    // Paged-only settings don't keep a webtoon out.
+    expect(nativeCanShow("webtoon", s({ mangaCropBorders: true, mangaWidePages: "split" }))).toBe(true);
+    expect(nativeCanShow("paged-rtl", s({ mangaWidePages: "split" }))).toBe(false);
+  });
+});
 
 describe("chapterTrail", () => {
   const order = [ch(1, 1, true), ch(2, 2), ch(3, 2), ch(4, 3, true), ch(5, 4)];

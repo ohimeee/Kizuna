@@ -29,7 +29,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { webUrl } from "$lib/webUrl";
   import { appLock } from "$lib/appLock.svelte";
-  import { nativeSession, openNativeReader } from "$lib/reader/nativeReader";
+  import { nativeCanShow, nativeSession, openNativeReader } from "$lib/reader/nativeReader";
   import { readingOrder } from "$lib/scanlators";
   import { clamp, clampPan, DOUBLE_TAP_SCALE, MAX_SCALE, MIN_SCALE, scrollAfterZoom, swipeCommits, zoomAt } from "$lib/reader/zoom";
 
@@ -127,7 +127,7 @@
         sourceId = view.novel.sourceId;
         baseUrl = view.source?.baseUrl ?? null;
       }
-      if (isAndroid && settings.values.nativeMangaReader && !paged && !stayOnWeb) return void readNatively(ch);
+      if (isAndroid && settings.values.nativeMangaReader && !stayOnWeb && nativeCanShow(mode, s)) return void readNatively(ch);
       // Fetched ahead while the previous chapter was ending (see prepareNext), or now.
       const list = nextPages.get(id) ?? (await mangaApi.pages(id));
       nextPages.delete(id);
@@ -156,7 +156,7 @@
     }
   }
 
-  // ---- Android's native reader (webtoon titles, when turned on in More) --------------------
+  // ---- Android's native reader (when turned on in More) --------------------
   // It opens over this page, which stays on its spinner until the reader closes.
   let stayOnWeb = false;
   let left = false;
@@ -165,7 +165,7 @@
     appLock.nativeReaderOpened();
     let result;
     try {
-      result = await openNativeReader(nativeSession(title, ch, order, skipRules, isHidden, s));
+      result = await openNativeReader(nativeSession(title, ch, order, skipRules, isHidden, s, mode));
     } catch (e) {
       console.warn("native reader", e);
       appLock.nativeReaderClosed(false);

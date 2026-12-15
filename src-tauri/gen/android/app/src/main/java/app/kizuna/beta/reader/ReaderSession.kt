@@ -18,6 +18,23 @@ class ReaderSession(json: String) {
   }
   val start: Int = o.getInt("start").coerceIn(0, chapters.size - 1)
 
+  /** "webtoon", "paged-ltr", "paged-rtl" or "paged-vertical". */
+  val mode: String = s.optString("mode", "webtoon")
+  val paged: Boolean = mode != "webtoon"
+  val rtl: Boolean = mode == "paged-rtl"
+  val vertical: Boolean = mode == "paged-vertical"
+  /** Paged: "width", "height", "screen", "stretch", "original" or "smart". */
+  val fit: String = s.optString("fit", "screen")
+  /** Where a page wider than the screen starts: -1 = its left edge, 1 = its right, 0 = the centre. */
+  val startSide: Int = when (s.optString("zoomStart", "auto")) {
+    "left" -> -1
+    "right" -> 1
+    "center" -> 0
+    else -> if (rtl) 1 else -1
+  }
+  val tapLayout: String = s.optString("tapLayout", "off")
+  val tapInvert: String = s.optString("tapInvert", "none")
+
   val background: String = s.optString("background", "black")
   val pageGap: Boolean = s.optBoolean("pageGap")
   val maxWidth: Int = s.optInt("maxWidth", 900)

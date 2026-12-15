@@ -2,12 +2,15 @@ package app.kizuna.beta.reader
 
 import android.graphics.Paint
 import android.graphics.Rect
-import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +26,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -30,6 +34,8 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -42,34 +48,35 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private val Bar = Color(0xE61B1B1F)
+internal val Bar = Color(0xE61B1B1F)
+
+/** What the volume keys and tap zones do: 1 = later in the chapter, -1 = earlier. */
+typealias Step = (Int) -> Unit
 
 @Composable
-fun WebtoonScreen(
-  c: WebtoonController,
+fun ReaderScreen(
+  c: ReaderController,
   session: ReaderSession,
   controls: Boolean,
   onControls: (Boolean) -> Unit,
-  onList: (LazyListState) -> Unit,
+  onStep: (Step?) -> Unit,
   onBack: () -> Unit,
   onWebReader: () -> Unit,
 ) {
@@ -80,6 +87,7 @@ fun WebtoonScreen(
   }
   val ink = if (session.background == "white") Color.Black else Color.White
   val showBars = controls || c.error != null // an error always keeps the way back
+  val scope = rememberCoroutineScope()
   Box(Modifier.fillMaxSize().background(back)) {
     val ch = c.chapter
     val err = c.error
@@ -87,11 +95,38 @@ fun WebtoonScreen(
       err != null -> Message(err, ink, "Retry", c::retryChapter)
       ch == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
       else -> {
-        // A fresh list position per chapter, starting on the saved page.
-        val list = remember(ch) { LazyListState(ch.startPage, 0) }
-        LaunchedEffect(list) { onList(list) }
-        Strip(c, ch, list, session, ink) { onControls(!controls) }
-        if (showBars) BottomBar(c, ch, list, Modifier.align(Alignment.BottomCenter))
+        val seek: (Int) -> Unit
+        val step: Step
+        // `zoomed`: a tap on a zoomed page only opens the menu, as in the web reader.
+        fun tap(x: Float, y: Float, zoomed: Boolean, go: Step) {
+          val d = if (showBars || zoomed) 0 else TapZones.step(session.tapLayout, session.tapInvert, x, y, session.rtl)
+          if (d == 0) onControls(!showBars) else go(d)
+        }
+        // Either way a fresh position per chapter, starting on the saved page.
+        if (session.paged) {
+          val pager = remember(ch) { PagerState(ch.startPage) { ch.pages.size } }
+          seek = { i -> scope.launch { pager.scrollToPage(i) } }
+          step = { d ->
+            val to = pager.targetPage + d
+            when {
+              to < 0 -> c.open(c.position - 1)
+              to >= ch.pages.size -> c.finishAndNext()
+              else -> scope.launch { pager.animateScrollToPage(to) }
+            }
+          }
+          Pages(c, ch, pager, session, ink) { x, y, zoomed -> tap(x, y, zoomed, step) }
+        } else {
+          val list = remember(ch) { LazyListState(ch.startPage, 0) }
+          val zoom = remember(ch) { StripZoom(list) }
+          seek = { i -> scope.launch { list.scrollToItem(i) } }
+          step = { d -> scope.launch { list.animateScrollBy(d * list.layoutInfo.viewportSize.height * 0.75f / zoom.s) } }
+          Strip(c, ch, list, zoom, session, ink) { x, y -> tap(x, y, false, step) }
+        }
+        DisposableEffect(ch) {
+          onStep(step)
+          onDispose { onStep(null) }
+        }
+        if (showBars) BottomBar(c, ch, session.rtl, seek, Modifier.align(Alignment.BottomCenter))
         else Text(
           "${c.current + 1} / ${ch.pages.size}", color = Color.White, fontSize = 12.sp,
           modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp)
@@ -103,112 +138,149 @@ fun WebtoonScreen(
   }
 }
 
+/**
+ * Zoom of the webtoon strip: the list is drawn `s` times larger, moved by (x, y). Scrolling still
+ * scrolls the list; only at its ends does the enlarged list itself move, so every edge is reachable.
+ */
+class StripZoom(private val list: LazyListState) {
+  var s by mutableFloatStateOf(1f)
+    private set
+  var x by mutableFloatStateOf(0f)
+    private set
+  var y by mutableFloatStateOf(0f)
+    private set
+  var width = 0f
+  var height = 0f
+
+  fun panX(d: Float) {
+    x = (x + d).coerceIn(width * (1 - s), 0f)
+  }
+
+  /** Moves the enlarged list by up to `d` px; returns what it used. */
+  fun panY(d: Float): Float {
+    val before = y
+    y = (y + d).coerceIn(height * (1 - s), 0f)
+    return y - before
+  }
+
+  /** Moves the content by `d` px on screen: the list first, then the enlarged list. */
+  fun scrollY(d: Float) {
+    val used = list.dispatchRawDelta(-d / s)
+    panY(d + used * s)
+  }
+
+  fun atEdge(end: Boolean) = s <= 1.01f || (if (end) y <= height * (1 - s) + 1 else y >= -1)
+
+  /** Zooms to `to`, keeping the spot under the screen point `at` still. */
+  fun zoom(to: Float, at: Offset) {
+    val ns = to.coerceIn(1f, 4f)
+    val k = ns / s
+    val nx = at.x - k * (at.x - x)
+    val ny = at.y - k * (at.y - y)
+    s = ns
+    x = nx.coerceIn(width * (1 - ns), 0f)
+    y = ny.coerceIn(height * (1 - ns), 0f)
+    if (ny != y) list.dispatchRawDelta((y - ny) / ns) // the rest of the way by scrolling
+  }
+}
+
 private data class Place(val first: Int, val offset: Int, val bottom: Boolean, val laidOut: Int)
 
 @Composable
-private fun Strip(c: WebtoonController, ch: LoadedChapter, list: LazyListState, session: ReaderSession, ink: Color, onTap: () -> Unit) {
+private fun Strip(c: ReaderController, ch: LoadedChapter, list: LazyListState, zoom: StripZoom, session: ReaderSession, ink: Color, onTap: (Float, Float) -> Unit) {
   BoxWithConstraints(Modifier.fillMaxSize()) {
     val density = LocalDensity.current
     val screen = constraints.maxHeight
-    val width = minOf(constraints.maxWidth, with(density) { session.maxWidth.dp.roundToPx() })
+    val screenWidth = constraints.maxWidth
+    val width = minOf(screenWidth, with(density) { session.maxWidth.dp.roundToPx() })
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val tap by rememberUpdatedState(onTap)
+    zoom.width = screenWidth.toFloat()
+    zoom.height = screen.toFloat()
 
     LaunchedEffect(list, width, screen) {
       snapshotFlow {
         val info = list.layoutInfo
         Place(
           list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset,
-          info.totalItemsCount > 0 && !list.canScrollForward,
+          info.totalItemsCount > 0 && !list.canScrollForward && zoom.atEdge(true),
           info.visibleItemsInfo.sumOf { it.size }, // a page got its size: look again
         )
       }.collect { c.onViewport(width, screen, it.first, it.offset, it.bottom) }
     }
 
-    // Pull past either end for the next / previous chapter, as in the web reader (chapterPull.ts).
-    // `travel` is the finger's travel past the end in dp, positive towards the next chapter.
-    var travel by remember(ch) { mutableFloatStateOf(0f) }
     val pull = remember(ch) {
-      object : NestedScrollConnection {
-        var done = false
-        /** Where the strip was when the finger went down: a swipe that only reaches the end stops there. */
-        var fromTop = false
-        var fromBottom = false
-
-        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-          if (travel == 0f || done || source != NestedScrollSource.UserInput) return Offset.Zero
-          val d = -available.y / density.density
-          if (d * travel >= 0) return Offset.Zero
-          // Dragging back: undo the pull before the strip scrolls again.
-          val before = travel
-          travel = if (abs(d) >= abs(travel)) 0f else travel + d
-          return Offset(0f, -(travel - before) * density.density)
-        }
-
-        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-          if (done || source != NestedScrollSource.UserInput || available.y == 0f) return Offset.Zero
-          if (travel == 0f && !(if (available.y < 0) fromBottom else fromTop)) return Offset.Zero
-          travel += -available.y / density.density
-          val forward = travel > 0
-          val has = if (forward) c.next != null else c.previous != null
-          if (has && pullDistance(abs(travel), true) >= PULL_HARD) {
-            done = true
-            travel = 0f
-            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            if (forward) c.finishAndNext() else c.open(c.position - 1)
-          }
-          return available
-        }
-
-        override suspend fun onPreFling(available: Velocity): Velocity {
-          if (travel == 0f) return Velocity.Zero
-          scope.launch { animate(travel, 0f) { v, _ -> travel = v } }
-          return available
-        }
-      }
-    }
-
-    LazyColumn(
-      state = list,
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(if (session.pageGap) 12.dp else 0.dp),
-      overscrollEffect = null,
-      modifier = Modifier.fillMaxSize()
-        .nestedScroll(pull)
-        .pointerInput(pull) {
-          awaitEachGesture {
-            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            pull.fromTop = !list.canScrollBackward
-            pull.fromBottom = !list.canScrollForward
-          }
-        }
-        .pointerInput(Unit) { detectTapGestures { tap() } }
-        .graphicsLayer {
-          val has = if (travel > 0) c.next != null else c.previous != null
-          translationY = -pullDistance(abs(travel), has) * density.density * if (travel > 0) 1 else -1
-        },
-    ) {
-      items(ch.pages.size, key = { it }, contentType = { 0 }) { i -> PageStrip(c, ch.pages[i], width, screen, ink) }
-      item(key = "end", contentType = 1) { EndCard(c, ch, ink) }
-    }
-    if (travel != 0f) {
-      val target = if (travel > 0) c.next else c.previous
-      Text(
-        target?.let { "Keep pulling: ${it.name}" } ?: if (travel > 0) "No next chapter" else "No previous chapter",
-        color = Color.White, fontSize = 13.sp, textAlign = TextAlign.Center,
-        modifier = Modifier.align(if (travel > 0) Alignment.BottomCenter else Alignment.TopCenter)
-          .statusBarsPadding().navigationBarsPadding().padding(20.dp)
-          .background(Bar, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 8.dp),
+      ChapterPull(
+        c, list, horizontal = false, reversed = false, density.density, view, scope,
+        absorb = { d -> if (zoom.s > 1.01f) zoom.panY(d * zoom.s) / zoom.s else 0f },
+        atEdge = zoom::atEdge,
       )
     }
+
+    Box(
+      Modifier.fillMaxSize()
+        .pointerInput(zoom) {
+          // Two fingers zoom; one finger on a zoomed strip also moves it sideways, while the list
+          // scrolls up and down as usual.
+          awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            var pinching = false
+            while (true) {
+              val e = awaitPointerEvent(PointerEventPass.Initial)
+              val down = e.changes.count { it.pressed }
+              if (down == 0) break
+              if (down > 1) {
+                pinching = true
+                val at = e.calculateCentroid(useCurrent = false)
+                if (at != Offset.Unspecified) zoom.zoom(zoom.s * e.calculateZoom(), at)
+              }
+              val d = e.calculatePan()
+              if (zoom.s > 1.01f) zoom.panX(d.x)
+              if (pinching) {
+                zoom.scrollY(d.y)
+                e.changes.forEach { it.consume() }
+              }
+            }
+          }
+        }
+        .pointerInput(zoom) {
+          detectTapGestures(
+            onDoubleTap = { at ->
+              val to = if (zoom.s > 1.01f) 1f else 2f
+              scope.launch { animate(zoom.s, to) { s, _ -> zoom.zoom(s, at) } }
+            },
+            onTap = { at -> tap(at.x / size.width, at.y / size.height) },
+          )
+        },
+    ) {
+      LazyColumn(
+        state = list,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(if (session.pageGap) 12.dp else 0.dp),
+        overscrollEffect = null,
+        modifier = Modifier.fillMaxSize()
+          .graphicsLayer {
+            transformOrigin = TransformOrigin(0f, 0f)
+            scaleX = zoom.s
+            scaleY = zoom.s
+            translationX = zoom.x
+            translationY = zoom.y
+          }
+          .then(pull.modifier),
+      ) {
+        items(ch.pages.size, key = { it }, contentType = { 0 }) { i -> PageStrip(c, ch.pages[i], width, screen, ink) }
+        item(key = "end", contentType = 1) { EndCard(c, ch, ink) }
+      }
+    }
+    pull.Hint(this)
   }
 }
 
 private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
 
 @Composable
-private fun PageStrip(c: WebtoonController, page: ReaderPage, width: Int, screen: Int, ink: Color) {
+private fun PageStrip(c: ReaderController, page: ReaderPage, width: Int, screen: Int, ink: Color) {
   val height = c.heightOf(page, width, screen)
   Box(with(LocalDensity.current) { Modifier.width(width.toDp()).height(height.toDp()) }, contentAlignment = Alignment.Center) {
     val err = page.error
@@ -219,7 +291,7 @@ private fun PageStrip(c: WebtoonController, page: ReaderPage, width: Int, screen
         val dst = remember { Rect() }
         Canvas(Modifier.fillMaxSize()) {
           drawIntoCanvas { canvas ->
-            c.forEachTile(page, width, screen) { bitmap, top, bottom ->
+            c.forEachTile(page, height) { bitmap, top, bottom ->
               dst.set(0, top, width, bottom)
               canvas.nativeCanvas.drawBitmap(bitmap, null, dst, paint)
             }
@@ -231,7 +303,7 @@ private fun PageStrip(c: WebtoonController, page: ReaderPage, width: Int, screen
 }
 
 @Composable
-private fun EndCard(c: WebtoonController, ch: LoadedChapter, ink: Color) {
+private fun EndCard(c: ReaderController, ch: LoadedChapter, ink: Color) {
   Column(
     Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 64.dp).navigationBarsPadding(), // clear of the page counter
     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -263,8 +335,7 @@ private fun TopBar(title: String, chapter: String, modifier: Modifier, onBack: (
 }
 
 @Composable
-private fun BottomBar(c: WebtoonController, ch: LoadedChapter, list: LazyListState, modifier: Modifier) {
-  val scope = rememberCoroutineScope()
+private fun BottomBar(c: ReaderController, ch: LoadedChapter, rtl: Boolean, onSeek: (Int) -> Unit, modifier: Modifier) {
   Column(
     // Taps on the bar mustn't reach the strip behind it.
     modifier.fillMaxWidth().background(Bar).pointerInput(Unit) { detectTapGestures { } }
@@ -273,11 +344,14 @@ private fun BottomBar(c: WebtoonController, ch: LoadedChapter, list: LazyListSta
   ) {
     Text("${c.current + 1} / ${ch.pages.size}", color = Color.White, fontSize = 13.sp)
     if (ch.pages.size > 1) {
-      Slider(
-        value = c.current.toFloat(),
-        onValueChange = { v -> scope.launch { list.scrollToItem(v.roundToInt()) } },
-        valueRange = 0f..ch.pages.lastIndex.toFloat(),
-      )
+      // Right to left: the slider runs the way the pages do.
+      CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+        Slider(
+          value = c.current.toFloat(),
+          onValueChange = { v -> onSeek(v.roundToInt()) },
+          valueRange = 0f..ch.pages.lastIndex.toFloat(),
+        )
+      }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
       TextButton(enabled = c.previous != null, onClick = { c.open(c.position - 1) }) { Text("Previous") }
@@ -287,17 +361,9 @@ private fun BottomBar(c: WebtoonController, ch: LoadedChapter, list: LazyListSta
 }
 
 @Composable
-private fun Message(text: String, ink: Color, action: String, onAction: () -> Unit) {
+internal fun Message(text: String, ink: Color, action: String, onAction: () -> Unit) {
   Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
     Text(text, color = ink, textAlign = TextAlign.Center)
     Button(onClick = onAction) { Text(action) }
   }
-}
-
-// chapterPull.ts, in dp.
-private const val PULL_HARD = 70f
-private fun pullDistance(travel: Float, hasTarget: Boolean): Float = when {
-  !hasTarget -> minOf(travel * 0.2f, 36f)
-  travel <= 80f -> travel * 0.5f
-  else -> minOf(PULL_HARD, 40f + (travel - 80f) * 0.25f)
 }

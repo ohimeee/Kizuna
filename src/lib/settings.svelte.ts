@@ -129,7 +129,7 @@ export const defaults = {
   mangaLanguages: null as string[] | null,
   /** The default reading mode; a series picked in the reader keeps its own (mangaModeBySeries). */
   mangaReaderMode: "webtoon" as MangaMode,
-  /** Android: webtoon titles open in the native reader (ReaderActivity) instead of the web one. */
+  /** Android: manga opens in the native reader (ReaderActivity) where it can (nativeCanShow). */
   nativeMangaReader: false,
   /** Per-series reading mode by novel id (Mihon's per-series viewer). */
   mangaModeBySeries: {} as Record<string, MangaMode>,

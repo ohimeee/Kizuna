@@ -15,8 +15,6 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.LaunchedEffect
@@ -30,19 +28,18 @@ import androidx.lifecycle.lifecycleScope
 import app.kizuna.beta.AppLog
 import app.kizuna.beta.LibraryUpdateJob
 import app.kizuna.beta.MainActivity
-import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * The native manga reader (webtoon mode so far), drawn over MainActivity, whose page waits for
+ * The native manga reader, drawn over MainActivity, whose page waits for
  * [ReaderNative.closed]. Pages are decoded in strips here instead of in the WebView, which keeps
- * memory down on long chapters.
+ * memory down on long chapters. What it can't do yet stays in the web reader (nativeReader.ts).
  */
 class ReaderActivity : ComponentActivity() {
   private var session: ReaderSession? = null
-  private var controller: WebtoonController? = null
-  private var list: LazyListState? = null
+  private var controller: ReaderController? = null
+  private var step: Step? = null
   private var controls by mutableStateOf(false)
   private var reported = false
   private var stoppedAt = 0L
@@ -73,7 +70,7 @@ class ReaderActivity : ComponentActivity() {
       "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
       else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
-    val c = WebtoonController(session, lifecycleScope) { what, e ->
+    val c = ReaderController(session, lifecycleScope, resources.displayMetrics.density) { what, e ->
       Log.w("Kizuna", "reader: $what", e)
       AppLog.error(this, "reader", "$what: ${e.message ?: e}")
     }
@@ -83,7 +80,7 @@ class ReaderActivity : ComponentActivity() {
       MaterialTheme(colorScheme = darkColorScheme()) {
         BackHandler { close("back") }
         LaunchedEffect(controls) { systemBars(controls) }
-        WebtoonScreen(c, session, controls, { controls = it }, { list = it }, { close("back") }, { close("web") })
+        ReaderScreen(c, session, controls, { controls = it }, { step = it }, { close("back") }, { close("web") })
       }
     }
   }
@@ -119,11 +116,7 @@ class ReaderActivity : ComponentActivity() {
     val s = session
     val up = event.keyCode == KeyEvent.KEYCODE_VOLUME_UP
     if (s != null && s.volumeKeys && (up || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
-      val l = list
-      if (event.action == KeyEvent.ACTION_DOWN && l != null) {
-        val sign = if (up == s.volumeKeysInverted) 1 else -1
-        lifecycleScope.launch { l.animateScrollBy(sign * window.decorView.height * 0.75f) }
-      }
+      if (event.action == KeyEvent.ACTION_DOWN) step?.invoke(if (up == s.volumeKeysInverted) 1 else -1)
       return true
     }
     return super.dispatchKeyEvent(event)

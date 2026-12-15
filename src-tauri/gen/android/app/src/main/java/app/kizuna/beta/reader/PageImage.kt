@@ -12,7 +12,7 @@ import java.io.IOException
 
 /**
  * One page file, decoded a strip at a time at about screen resolution, so a long webtoon page never
- * sits in memory whole. Not thread-safe: [WebtoonController] runs one decode per page at a time.
+ * sits in memory whole. Not thread-safe: [ReaderController] runs one decode per page at a time.
  */
 class PageImage(private val path: String) {
   val width: Int
