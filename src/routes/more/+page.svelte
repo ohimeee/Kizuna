@@ -540,7 +540,7 @@
           onchange={(v) => settings.set("downloadAhead", v)} />
         {#if isAndroid}
           <label class="row link toggle">
-            <Icon name="speed" />
+            <Icon name="auto_stories" />
             <span class="two-line"><span>Native manga reader (beta)</span><span class="body-small muted">Opens webtoons in a faster reader that uses less memory. Tap zones, zoom and colour filters aren't in it yet</span></span>
             <input type="checkbox" checked={settings.values.nativeMangaReader} onchange={(e) => settings.set("nativeMangaReader", (e.target as HTMLInputElement).checked)} />
             <span class="switch"></span>
