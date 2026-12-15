@@ -685,12 +685,21 @@ pub fn update_library(
             let (groups, next_group, started, outcomes, check) = (&groups, &next_group, &started, &outcomes, &check);
             scope.spawn(move || {
                 while let Some(group) = groups.get(next_group.fetch_add(1, std::sync::atomic::Ordering::SeqCst)) {
+                    let mut down = false;
                     for (i, item) in group {
                         let n = &item.novel;
                         let k = started.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                         let _ = tx.send((k, n.title.clone()));
                         let t = std::time::Instant::now();
-                        let outcome = check(n);
+                        // The site didn't answer for an earlier title: don't wait it out again.
+                        let outcome = if down {
+                            Err(anyhow::anyhow!("skipped: the site isn't answering"))
+                        } else {
+                            check(n)
+                        };
+                        if cfg!(not(target_os = "ios")) && outcome.as_ref().is_err_and(|e| plugins::http::is_site_down(&format!("{e:#}"))) {
+                            down = true;
+                        }
                         crate::log_info!("update", "{} ({}): {} ms, {}", n.title, n.source_id, t.elapsed().as_millis(), match &outcome {
                             Ok(c) => format!("{c} new"),
                             Err(e) => format!("failed: {e:#}"),
@@ -715,7 +724,7 @@ pub fn update_library(
             Ok(_) => {
                 marks.remove(src);
             }
-            Err(e) if format!("{e:#}").contains("connection timed out") => {
+            Err(e) if plugins::http::is_site_down(&format!("{e:#}")) => {
                 marks.insert(src.clone(), now);
             }
             Err(_) => {}
