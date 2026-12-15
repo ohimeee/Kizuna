@@ -896,9 +896,11 @@
       settled.delete(i);
     }
   }
-  /** Every page has its final height: sized once loaded (kept after release), or given up on. */
+  /** The pages from the one on screen to the end have their final height: sized once loaded (kept
+   *  after release), or given up on. Earlier ones don't count: resuming mid-chapter never loads
+   *  them, so waiting for them kept a finished chapter unread. */
   function stripSized() {
-    for (let i = 0; i < pages.length; i++) if (!dims[i] && !settled.has(i)) return false;
+    for (let i = current; i < pages.length; i++) if (!dims[i] && !settled.has(i)) return false;
     return true;
   }
   function revealPage(img: HTMLImageElement, i: number) {
