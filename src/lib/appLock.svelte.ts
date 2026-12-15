@@ -9,6 +9,9 @@ class AppLockStore {
   /** The system prompt is up: its own pause/resume mustn't lock again. */
   private authenticating = false;
   private hiddenAt = 0;
+  /** The native manga reader is in front: this page is hidden but the app is in use. The reader
+   *  keeps the time itself and closes with "locked" when the lock is due. */
+  private nativeReader = false;
 
   /** At startup, once settings are loaded. */
   start() {
@@ -16,10 +19,21 @@ class AppLockStore {
   }
 
   onHidden() {
-    if (!this.authenticating) this.hiddenAt = Date.now();
+    if (!this.authenticating && !this.nativeReader) this.hiddenAt = Date.now();
+  }
+
+  nativeReaderOpened() {
+    this.nativeReader = true;
+  }
+
+  nativeReaderClosed(lock: boolean) {
+    this.nativeReader = false;
+    this.hiddenAt = 0;
+    if (lock && settings.values.appLock) this.locked = true;
   }
 
   onVisible() {
+    if (this.nativeReader) return;
     const after = settings.values.appLockAfter;
     if (!settings.values.appLock || this.authenticating || !this.hiddenAt) return;
     if (Date.now() - this.hiddenAt >= after * 60_000) this.locked = true;

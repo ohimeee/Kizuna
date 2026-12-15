@@ -12,6 +12,8 @@ pub mod legacy_downloads;
 pub mod library_csv;
 pub mod manga;
 pub mod migrate;
+#[cfg(target_os = "android")]
+mod native_reader;
 pub mod open_url;
 pub mod autobackup;
 pub mod plugins;
@@ -114,6 +116,8 @@ pub fn run() {
             let state = Arc::new(AppState::open(&data_dir, image_cache)?);
             breadcrumb(&format!("setup: database open in {}", data_dir.display()));
             app.manage(state.clone());
+            #[cfg(target_os = "android")]
+            native_reader::init(state.clone());
             breadcrumb("setup: state ready");
             // The home-screen widget (Android): catch up on anything changed while the app was closed.
             // A few seconds in, so it doesn't compete with the library's first paint.
@@ -274,6 +278,7 @@ pub fn run() {
             commands::manga_browse,
             commands::open_url,
             commands::manga_pages,
+            commands::native_reader_open,
             commands::manga_sources_cached,
             commands::local_folder_get,
             commands::local_folder_pick,

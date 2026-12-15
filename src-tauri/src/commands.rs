@@ -1794,50 +1794,72 @@ pub fn manga_refresh(s: &AppState, novel: &Novel, details: bool, chapters: bool)
     Ok(0)
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MangaPageRef {
-    index: i32,
+    pub index: i32,
     /// Direct image URL when the source already knows it; otherwise resolved from `page_url`.
-    image: Option<String>,
-    page_url: String,
+    pub image: Option<String>,
+    pub page_url: String,
     /// Downloaded copy, as `<chapter id>/<file>` for the kimg route's `l=`.
-    local: Option<String>,
+    pub local: Option<String>,
 }
 
 #[tauri::command]
 pub async fn manga_pages(state: Shared<'_>, chapter_id: i64) -> CmdResult<Vec<MangaPageRef>> {
-    blocking(&state, move |s| {
-        let chapter = s.db.chapter(chapter_id)?;
-        let novel = s.db.novel(chapter.novel_id)?;
-        // Downloaded: read the saved pages, no network or engine needed.
-        if let Some(files) = s.downloads.pages(&s.db, chapter.id) {
-            return Ok(files
-                .into_iter()
-                .enumerate()
-                .map(|(i, f)| MangaPageRef {
-                    index: i as i32,
-                    image: None,
-                    page_url: String::new(),
-                    local: Some(format!("{}/{f}", chapter.id)),
-                })
-                .collect());
-        }
-        if let Ok(path) = s.plugins.path_for(&novel.source_id) {
-            return Ok(plugins::pages(&path, &chapter.url)?
-                .into_iter()
-                .enumerate()
-                .map(|(i, p)| MangaPageRef { index: i as i32, image: Some(p.url.clone()), page_url: p.url, local: None })
-                .collect());
-        }
-        let memo = s.db.chapter_memo(chapter_id)?;
-        let pages = manga::pages(&s.manga, &novel.source_id, &chapter.url, &memo)?;
-        Ok(pages
+    blocking(&state, move |s| manga_page_list(s, chapter_id)).await
+}
+
+/// A manga chapter's pages: the saved copy when it's downloaded, else the source's list. Also
+/// used by Android's native reader (native_reader.rs).
+pub fn manga_page_list(s: &AppState, chapter_id: i64) -> anyhow::Result<Vec<MangaPageRef>> {
+    let chapter = s.db.chapter(chapter_id)?;
+    let novel = s.db.novel(chapter.novel_id)?;
+    // Downloaded: read the saved pages, no network or engine needed.
+    if let Some(files) = s.downloads.pages(&s.db, chapter.id) {
+        return Ok(files
             .into_iter()
-            .map(|p| MangaPageRef { index: p.index, image: p.image_url.filter(|u| !u.is_empty()), page_url: p.url, local: None })
-            .collect())
-    })
-    .await
+            .enumerate()
+            .map(|(i, f)| MangaPageRef {
+                index: i as i32,
+                image: None,
+                page_url: String::new(),
+                local: Some(format!("{}/{f}", chapter.id)),
+            })
+            .collect());
+    }
+    if let Ok(path) = s.plugins.path_for(&novel.source_id) {
+        return Ok(plugins::pages(&path, &chapter.url)?
+            .into_iter()
+            .enumerate()
+            .map(|(i, p)| MangaPageRef { index: i as i32, image: Some(p.url.clone()), page_url: p.url, local: None })
+            .collect());
+    }
+    let memo = s.db.chapter_memo(chapter_id)?;
+    let pages = manga::pages(&s.manga, &novel.source_id, &chapter.url, &memo)?;
+    Ok(pages
+        .into_iter()
+        .map(|p| MangaPageRef { index: p.index, image: p.image_url.filter(|u| !u.is_empty()), page_url: p.url, local: None })
+        .collect())
+}
+
+/// Android: opens the native manga reader (ReaderActivity) over the page and waits until it
+/// closes. `session` is what the web side worked out (chapter order, settings; see
+/// src/lib/reader/nativeReader.ts); the reply says where reading stopped and why it closed.
+#[tauri::command]
+pub async fn native_reader_open(session: serde_json::Value) -> CmdResult<serde_json::Value> {
+    #[cfg(target_os = "android")]
+    {
+        // Open for as long as the user reads: wait off the async runtime.
+        return tauri::async_runtime::spawn_blocking(move || crate::native_reader::open(&session).map_err(|e| format!("{e:#}")))
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = session;
+        Err("only on Android".into())
+    }
 }
 
 #[tauri::command]

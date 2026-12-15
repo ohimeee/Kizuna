@@ -538,6 +538,14 @@
         <Select variant="row" icon="download" title="Download ahead while reading" description="Library titles: the next unread chapters"
           value={settings.values.downloadAhead} options={[[0, "Off"], ...[2, 3, 5, 10].map((n) => [n, `Next ${n} chapters`] as const)]}
           onchange={(v) => settings.set("downloadAhead", v)} />
+        {#if isAndroid}
+          <label class="row link toggle">
+            <Icon name="speed" />
+            <span class="two-line"><span>Native manga reader (beta)</span><span class="body-small muted">Opens webtoons in a faster reader that uses less memory. Tap zones, zoom and colour filters aren't in it yet</span></span>
+            <input type="checkbox" checked={settings.values.nativeMangaReader} onchange={(e) => settings.set("nativeMangaReader", (e.target as HTMLInputElement).checked)} />
+            <span class="switch"></span>
+          </label>
+        {/if}
         <h3 class="group label-medium">Network and storage</h3>
         <label class="row link toggle">
           <Icon name="folder_zip" />

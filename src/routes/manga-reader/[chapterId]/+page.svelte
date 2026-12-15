@@ -28,6 +28,8 @@
   import { toast } from "$lib/components/Toasts.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { webUrl } from "$lib/webUrl";
+  import { appLock } from "$lib/appLock.svelte";
+  import { nativeSession, openNativeReader } from "$lib/reader/nativeReader";
   import { readingOrder } from "$lib/scanlators";
   import { clamp, clampPan, DOUBLE_TAP_SCALE, MAX_SCALE, MIN_SCALE, scrollAfterZoom, swipeCommits, zoomAt } from "$lib/reader/zoom";
 
@@ -125,6 +127,7 @@
         sourceId = view.novel.sourceId;
         baseUrl = view.source?.baseUrl ?? null;
       }
+      if (isAndroid && settings.values.nativeMangaReader && !paged && !stayOnWeb) return void readNatively(ch);
       // Fetched ahead while the previous chapter was ending (see prepareNext), or now.
       const list = nextPages.get(id) ?? (await mangaApi.pages(id));
       nextPages.delete(id);
@@ -151,6 +154,35 @@
         loading = false;
       }
     }
+  }
+
+  // ---- Android's native reader (webtoon titles, when turned on in More) --------------------
+  // It opens over this page, which stays on its spinner until the reader closes.
+  let stayOnWeb = false;
+  let left = false;
+  onMount(() => () => void (left = true));
+  async function readNatively(ch: Chapter) {
+    appLock.nativeReaderOpened();
+    let result;
+    try {
+      result = await openNativeReader(nativeSession(title, ch, order, skipRules, isHidden, s));
+    } catch (e) {
+      console.warn("native reader", e);
+      appLock.nativeReaderClosed(false);
+      stayOnWeb = true;
+      if (!left) load(ch.id);
+      return;
+    }
+    appLock.nativeReaderClosed(result.reason === "locked");
+    if (s.deleteAfterRead && result.visited.length) api.downloadsDeleteRead(result.visited).catch(() => {});
+    if (left) return; // a notification or the widget opened another page
+    // "web": the reader's own button. "cleared": the app was opened again from its icon, which
+    // closes the reader; carry on where it was.
+    if (result.reason === "web" || result.reason === "cleared") {
+      stayOnWeb = result.reason === "web";
+      if (result.chapterId === chapterId) load(chapterId);
+      else goto(`/manga-reader/${result.chapterId}`, { replaceState: true });
+    } else back();
   }
 
   // ---- progress ---------------------------------------------------------------------------

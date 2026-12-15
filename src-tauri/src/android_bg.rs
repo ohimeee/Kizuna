@@ -19,6 +19,7 @@ static SCHEDULER: OnceLock<GlobalRef> = OnceLock::new();
 static DOWNLOAD_SERVICE: OnceLock<GlobalRef> = OnceLock::new();
 static WIDGET: OnceLock<GlobalRef> = OnceLock::new();
 static BACKUP_JOB: OnceLock<GlobalRef> = OnceLock::new();
+static READER: OnceLock<GlobalRef> = OnceLock::new();
 
 /// KizunaNative.initBridge: called from the main thread at startup, where app classes can be found
 /// (a Rust-spawned thread only sees the system class loader).
@@ -44,6 +45,8 @@ fn init_bridge(env: &mut JNIEnv) -> anyhow::Result<()> {
     let _ = WIDGET.set(env.new_global_ref(widget)?);
     let backup = env.find_class("app/kizuna/beta/BackupJob")?;
     let _ = BACKUP_JOB.set(env.new_global_ref(backup)?);
+    let reader = env.find_class("app/kizuna/beta/reader/ReaderActivity")?;
+    let _ = READER.set(env.new_global_ref(reader)?);
     crate::manga::host::set_android_backend(Box::new(bridge_call));
     Ok(())
 }
@@ -101,6 +104,23 @@ pub fn schedule_backups(hours: u32) -> anyhow::Result<()> {
         let _ = env.exception_describe();
         let _ = env.exception_clear();
     }
+    r?;
+    Ok(())
+}
+
+/// Opens the native manga reader (ReaderActivity.open) with a session as JSON.
+pub fn open_reader(session: &str) -> anyhow::Result<()> {
+    let (vm, class) = JVM.get().zip(READER.get()).ok_or_else(|| anyhow::anyhow!("not ready"))?;
+    let mut env = vm.attach_current_thread_permanently()?;
+    let class = JClass::from(env.new_local_ref(class.as_obj())?);
+    let json = env.new_string(session)?;
+    let r = env.call_static_method(&class, "open", "(Ljava/lang/String;)V", &[(&json).into()]);
+    if r.is_err() {
+        let _ = env.exception_describe();
+        let _ = env.exception_clear();
+    }
+    let _ = env.delete_local_ref(json);
+    let _ = env.delete_local_ref(class);
     r?;
     Ok(())
 }

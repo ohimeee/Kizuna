@@ -13,6 +13,7 @@ import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
 import android.widget.Toast
 import androidx.lifecycle.Lifecycle
+import app.kizuna.beta.reader.ReaderActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.core.app.ActivityCompat
 import androidx.core.view.ViewCompat
@@ -132,19 +133,29 @@ class MainActivity : TauriActivity() {
     val uri = view.url?.let(android.net.Uri::parse)
     val route = uri?.path?.let { p -> p + (uri.encodedQuery?.let { "?$it" } ?: "") }?.takeIf { it != "/" }
     val inFront = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-    AppLog.error(this, "webview", "renderer $why on ${route ?: "?"}; ${if (inFront) "restarting the app" else "ending the app (in the background)"}")
+    AppLog.error(this, "webview", "renderer $why on ${route ?: "?"}; ${if (ReaderActivity.openNovelId != null) "restarting once the native reader closes" else if (inFront) "restarting the app" else "ending the app (in the background)"}")
     (view.parent as? ViewGroup)?.removeView(view)
     view.destroy()
-    if (inFront) {
-      startActivity(
-        Intent(this, MainActivity::class.java)
-          .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-          .putExtra(EXTRA_RESUME_ROUTE, route)
-          .putExtra(EXTRA_RENDERER_RESTART, true),
-      )
+    // The native reader is over this screen and doesn't need the WebView: let the user read on, and
+    // restart on the title's page once the reader closes (onResume).
+    ReaderActivity.openNovelId?.let { id ->
+      webView = null
+      restartRoute = "/novel/$id"
+      return
     }
+    if (inFront) restartOn(route)
     android.os.Process.killProcess(android.os.Process.myPid())
   }
+
+  /** Set when the renderer died behind the native reader: where to start again (onResume). */
+  private var restartRoute: String? = null
+
+  private fun restartOn(route: String?) = startActivity(
+    Intent(this, MainActivity::class.java)
+      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+      .putExtra(EXTRA_RESUME_ROUTE, route)
+      .putExtra(EXTRA_RENDERER_RESTART, true),
+  )
 
   // app.css reads --safe-* (WebView before 140 gets env(safe-area-inset-*) wrong), so set them from
   // the real insets: whenever they change, and again once the page is up (see waitForPage).
@@ -181,6 +192,10 @@ class MainActivity : TauriActivity() {
   override fun onResume() {
     super.onResume()
     resumed = true
+    restartRoute?.let {
+      restartOn(it)
+      android.os.Process.killProcess(android.os.Process.myPid())
+    }
   }
 
   override fun onPause() {

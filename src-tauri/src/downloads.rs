@@ -226,6 +226,15 @@ impl Downloads {
         std::fs::read(saved.join(file)).ok()
     }
 
+    /// The file of a downloaded page, for a chapter saved as a folder of images. None for a CBZ
+    /// (read the entry with `page_bytes`) or when `file` isn't one of its pages.
+    pub fn page_path(&self, db: &Db, chapter_id: i64, file: &str) -> Option<PathBuf> {
+        let saved = self.saved(db, chapter_id)?;
+        let plain = !file.is_empty() && !file.contains(['/', '\\']) && !file.starts_with('.');
+        let path = saved.join(file);
+        (plain && saved.is_dir() && path.is_file()).then_some(path)
+    }
+
     /// Chapter ids of a novel that have a saved copy.
     pub fn downloaded(&self, db: &Db, novel_id: i64) -> Vec<i64> {
         db.download_paths(novel_id)

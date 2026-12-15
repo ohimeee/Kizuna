@@ -4,6 +4,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
     id("rust")
 }
 
@@ -82,6 +83,7 @@ android {
     buildFeatures {
         buildConfig = true
         resValues = true
+        compose = true
     }
 }
 
@@ -103,6 +105,11 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-process:2.10.0")
     // Keeps the system splash up until the web page has drawn (MainActivity).
     implementation("androidx.core:core-splashscreen:1.0.1")
+    // The native manga reader (reader/).
+    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.activity:activity-compose:1.12.4")
     // Must match the rustls-platform-verifier-android version in src-tauri/Cargo.lock.
     implementation("org.rustls:rustls-platform-verifier:0.2.0")
     testImplementation("junit:junit:4.13.2")

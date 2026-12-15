@@ -15,4 +15,9 @@
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
     </style>
+
+    <!-- The native manga reader: dark in both themes, drawn under the bars and the camera cutout. -->
+    <style name="Theme.kizuna_reader" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
 </resources>

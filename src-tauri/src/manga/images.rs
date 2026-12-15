@@ -98,27 +98,7 @@ fn serve(
         }
     }
     let source = source.ok_or_else(|| anyhow!("missing source"))?;
-    let key = match (&image, &page) {
-        (Some(u), _) => format!("{source}|{u}"),
-        (None, Some(p)) => format!("{source}|page|{p}"),
-        _ => anyhow::bail!("missing image or page url"),
-    };
-    let path: PathBuf = cache_dir.join(format!("{:x}", md5::compute(key.as_bytes())));
-
-    if !path.is_file() && let Ok(plugin) = plugins.path_for(&source) {
-        let url = image.clone().or_else(|| page.clone()).ok_or_else(|| anyhow!("missing image url"))?;
-        std::fs::create_dir_all(cache_dir)?;
-        plugin_image(&plugin, &url, &HashMap::new(), &path)?;
-    }
-    if !path.is_file() {
-        let url = match (&image, &page) {
-            (Some(u), _) => u.clone(),
-            (None, Some(p)) => super::image_url(host, &source, p)?,
-            _ => unreachable!(),
-        };
-        std::fs::create_dir_all(cache_dir)?;
-        super::image(host, &source, &url, page.as_deref(), &path)?;
-    }
+    let path = cached_file(host, plugins, cache_dir, &source, image.as_deref(), page.as_deref())?;
     let thumb = parsed.query_pairs().any(|(k, v)| k == "t" && v == "1");
     if thumb && let Some(bytes) = thumbnail(&path) {
         return Ok((bytes, "image/jpeg"));
@@ -126,6 +106,40 @@ fn serve(
     let bytes = std::fs::read(&path)?;
     let mime = sniff(&bytes);
     Ok((bytes, mime))
+}
+
+/// The image cache's file for an image (`image` = its URL) or a reader page (`page` = its page URL),
+/// fetched first when it isn't there yet. Android's native reader decodes straight from this file.
+pub fn cached_file(
+    host: &ExtHost,
+    plugins: &crate::plugins::PluginStore,
+    cache_dir: &Path,
+    source: &str,
+    image: Option<&str>,
+    page: Option<&str>,
+) -> Result<PathBuf> {
+    let key = match (image, page) {
+        (Some(u), _) => format!("{source}|{u}"),
+        (None, Some(p)) => format!("{source}|page|{p}"),
+        _ => anyhow::bail!("missing image or page url"),
+    };
+    let path: PathBuf = cache_dir.join(format!("{:x}", md5::compute(key.as_bytes())));
+
+    if !path.is_file() && let Ok(plugin) = plugins.path_for(source) {
+        let url = image.or(page).ok_or_else(|| anyhow!("missing image url"))?;
+        std::fs::create_dir_all(cache_dir)?;
+        plugin_image(&plugin, url, &HashMap::new(), &path)?;
+    }
+    if !path.is_file() {
+        let url = match (image, page) {
+            (Some(u), _) => u.to_string(),
+            (None, Some(p)) => super::image_url(host, source, p)?,
+            _ => unreachable!(),
+        };
+        std::fs::create_dir_all(cache_dir)?;
+        super::image(host, source, &url, page, &path)?;
+    }
+    Ok(path)
 }
 
 /// Cover thumbnails: about the size a grid tile shows on a phone screen (3 per row at ~2.6x).

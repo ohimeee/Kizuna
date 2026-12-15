@@ -48,6 +48,13 @@
             </intent-filter>
         </activity>
 
+        <!-- The native manga reader, opened over MainActivity (src-tauri/src/native_reader.rs) -->
+        <activity
+            android:name=".reader.ReaderActivity"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|density|fontScale"
+            android:theme="@style/Theme.kizuna_reader"
+            android:exported="false" />
+
         <service
             android:name=".LibraryUpdateJob"
             android:permission="android.permission.BIND_JOB_SERVICE"
