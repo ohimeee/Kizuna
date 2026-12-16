@@ -17,6 +17,7 @@
   import IosUpdateDialog from "$lib/components/IosUpdateDialog.svelte";
   import { iosUpdate } from "$lib/iosUpdate.svelte";
   import Onboarding from "$lib/components/Onboarding.svelte";
+  import BackupProgressDialog from "$lib/components/BackupProgressDialog.svelte";
   import BackupImportDialog from "$lib/components/BackupImportDialog.svelte";
   import LegacyImportDialog from "$lib/components/LegacyImportDialog.svelte";
   import { legacyImport } from "$lib/legacyImport.svelte";
@@ -189,6 +190,8 @@
 
   // The reader is full-window, no rail.
   const immersive = $derived(page.url.pathname.startsWith("/reader") || page.url.pathname.startsWith("/manga-reader"));
+  // Android: a title or a source takes the whole screen too, without the tab bar.
+  const bare = $derived(isAndroid && !immersive && /^\/(novel|browse)\/./.test(page.url.pathname));
 </script>
 
 {#if settings.loaded}
@@ -213,16 +216,17 @@
       </button>
     {/if}
     <div class="app" class:immersive>
-      {#if !immersive}<NavRail />{/if}
-      <main use:swipeBack={{ enabled: canSwipeBack, onBack: swipedBack }}>{@render children()}</main>
+      {#if !immersive && !bare}<NavRail />{/if}
+      <main class:bare use:swipeBack={{ enabled: canSwipeBack, onBack: swipedBack }}>{@render children()}</main>
     </div>
   </div>
 {/if}
 {#if settings.loaded && onboarding.open}<Onboarding />{/if}
 {#if settings.loaded && appLock.locked}<AppLock />{/if}
 <BackupImportDialog />
+{#if isAndroid}<BackupProgressDialog />{/if}
 <LegacyImportDialog />
-<Toasts />
+<Toasts aboveTabs={isAndroid && !immersive && !bare} />
 <UpdateDialog />
 <IosUpdateDialog />
 <!-- The on-screen error log is for test builds; published APKs are built with VITE_SHIP=1. -->
@@ -283,6 +287,8 @@
     background: var(--background);
     view-transition-name: page;
   }
+
+  main.bare { box-sizing: border-box; padding-bottom: var(--safe-bottom); }
 
   /* Page transitions (phones): only the page area moves; the tab bar and the rest stay put. */
   /* The root isn't captured at all: the tab bar and status strip stay live instead of being

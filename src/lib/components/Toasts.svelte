@@ -1,6 +1,7 @@
 <script lang="ts" module>
   // Snackbar-style messages. `toast("text")` from anywhere. Failure toasts also go to the app log.
   import { logToast } from "$lib/applog";
+  import { isAndroid } from "$lib/platform";
   interface Toast { id: number; text: string; action?: { label: string; run: () => void } }
   let list = $state<Toast[]>([]);
   let next = 0;
@@ -8,12 +9,19 @@
   export function toast(text: string, action?: Toast["action"], ms = 4000) {
     const id = next++;
     logToast(text);
-    list.push({ id, text, action });
+    // Android: one message at a time, like a snackbar. Tapping fast used to fill the screen with them.
+    if (isAndroid) list = [{ id, text, action }];
+    else list.push({ id, text, action });
     setTimeout(() => (list = list.filter((t) => t.id !== id)), ms);
   }
 </script>
 
-<div class="toasts">
+<script lang="ts">
+  // `aboveTabs`: phones with the tab bar showing keep messages off it.
+  let { aboveTabs = false }: { aboveTabs?: boolean } = $props();
+</script>
+
+<div class="toasts" class:above-tabs={aboveTabs}>
   {#each list as t (t.id)}
     <div class="toast body-medium">
       <span>{t.text}</span>
@@ -35,6 +43,9 @@
     gap: 8px;
     z-index: 1000;
     pointer-events: none;
+  }
+  @media (max-width: 600px) {
+    .toasts.above-tabs { bottom: calc(88px + var(--safe-bottom)); }
   }
   .toast {
     display: flex;

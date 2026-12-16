@@ -90,6 +90,11 @@
     background: var(--secondary-container);
     color: var(--on-secondary-container);
   }
+  /* Android on its side: the five tabs fit the height (the last one was cut off). */
+  @media (min-width: 601px) and (max-height: 560px) {
+    :global(html.android) .rail { justify-content: space-evenly; gap: 0; padding: 4px 0 calc(4px + var(--safe-bottom)); overflow-y: auto; }
+    :global(html.android) .logo { display: none; }
+  }
   /* Phones: bottom tab bar (Android bottom bar sizes), above the home indicator. */
   @media (max-width: 600px) {
     .rail {

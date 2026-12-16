@@ -296,7 +296,8 @@
   // Phones get Android's More screen: a menu (logo, toggles, rows) whose entries open one part
   // of this page at a time (/more?section=...). Desktop and iPad keep the single wide page.
   let width = $state(typeof window === "undefined" ? 1024 : window.innerWidth);
-  const phone = $derived(isMobile && width <= 600);
+  // Android keeps its menu when turned sideways too.
+  const phone = $derived(isAndroid || (isMobile && width <= 600));
   type Section = "settings" | "appearance" | "library" | "downloads" | "browse" | "security" | "data" | "about" | "help";
   const SECTION_TITLES: Record<Section, string> = {
     settings: "Settings",
@@ -393,6 +394,11 @@
         <section class="menu">
           <a class="row link" href="/more?section=settings"><Icon name="settings" /><span>Settings</span></a>
           <button class="row link btn-row" onclick={() => openUrl(KOFI)}><Icon name="volunteer_activism" /><span>Support Us</span></button>
+          {#if isAndroid}
+          <button class="row link btn-row" disabled={updater.checking} onclick={checkUpdates}>
+            <Icon name="update" /><span>{updater.checking ? "Checking…" : "Check for updates"}</span>
+          </button>
+          {/if}
           <a class="row link" href="/more?section=about"><Icon name="info" /><span>About</span></a>
           <a class="row link" href="/more?section=help"><Icon name="help" /><span>Help</span></a>
         </section>
@@ -754,7 +760,9 @@
         <button class="row link btn-row" onclick={showWhatsNew}>
           <Icon name="article" /><span>What's new in {version}</span>
         </button>
-        {#if !isIOS}
+        {#if isAndroid}
+        <!-- in the More menu itself -->
+        {:else if !isIOS}
         <button class="row link btn-row" disabled={updater.checking} onclick={checkUpdates}>
           <Icon name="update" /><span>{updater.checking ? "Checking…" : "Check for updates"}</span>
         </button>
