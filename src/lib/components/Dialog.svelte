@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { sheetDrag } from "$lib/sheetDrag";
 
   let {
     open = $bindable(false),
@@ -20,7 +21,7 @@
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="scrim" onclick={() => (open = false)}>
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="dialog" style:width="{width}px" onclick={(e) => e.stopPropagation()} role="dialog" tabindex="-1" aria-modal="true" aria-label={title}>
+    <div class="dialog" style:width="{width}px" use:sheetDrag={() => (open = false)} onclick={(e) => e.stopPropagation()} role="dialog" tabindex="-1" aria-modal="true" aria-label={title}>
       <h2 class="title-large">{title}</h2>
       <div class="content body-medium">{@render children()}</div>
       {#if actions}<div class="actions">{@render actions()}</div>{/if}
