@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -61,12 +60,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,6 +76,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /** What the volume keys and tap zones do: 1 = later in the chapter, -1 = earlier. */
@@ -141,6 +143,7 @@ fun ReaderScreen(
       if (dim > 0) drawRect(Color.Black, alpha = dim / 100f)
       flash?.let { drawRect(it) }
     }
+    val stripScale = remember { floatArrayOf(1f) }
     Box(tinted.background(back)) {
       val err = c.error
       when {
@@ -191,7 +194,9 @@ fun ReaderScreen(
             Pages(c, ch, pager, session, ink, paint, hold) { x, y, zoomed -> tap(x, y, zoomed, step) }
           } else {
             val list = remember(ch, session.mode) { LazyListState(start, 0) }
-            val zoom = remember(list) { StripZoom(list) }
+            // Zoomed out stays so in the next chapter; zoomed in starts over.
+            val zoom = remember(list) { StripZoom(list, minOf(1f, stripScale[0])) }
+            DisposableEffect(zoom) { onDispose { stripScale[0] = zoom.s } }
             seek = { i -> scope.launch { list.scrollToItem(i) } }
             step = { d -> scope.launch { list.animateScrollBy(d * list.layoutInfo.viewportSize.height * 0.75f / zoom.s) } }
             Strip(c, ch, list, zoom, session, ink, paint, hold) { x, y -> tap(x, y, false, step) }
@@ -239,9 +244,10 @@ fun ReaderScreen(
 /**
  * Zoom of the webtoon strip: the list is drawn `s` times larger, moved by (x, y). Scrolling still
  * scrolls the list; only at its ends does the enlarged list itself move, so every edge is reachable.
+ * Below 1 the strip is smaller than the screen: centred, with a taller list laid out to fill it.
  */
-class StripZoom(private val list: LazyListState) {
-  var s by mutableFloatStateOf(1f)
+class StripZoom(private val list: LazyListState, start: Float) {
+  var s by mutableFloatStateOf(start)
     private set
   var x by mutableFloatStateOf(0f)
     private set
@@ -255,7 +261,9 @@ class StripZoom(private val list: LazyListState) {
 
   private fun fitX(x: Float, s: Float): Float {
     val extra = (maxOf(content, width) - width) / 2
-    return x.coerceIn(width - s * (width + extra), s * extra)
+    val min = width - s * (width + extra)
+    val max = s * extra
+    return if (min > max) (min + max) / 2 else x.coerceIn(min, max)
   }
 
   fun panX(d: Float) {
@@ -265,7 +273,7 @@ class StripZoom(private val list: LazyListState) {
   /** Moves the enlarged list by up to `d` px; returns what it used. */
   fun panY(d: Float): Float {
     val before = y
-    y = (y + d).coerceIn(height * (1 - s), 0f)
+    y = (y + d).coerceIn(minOf(0f, height * (1 - s)), 0f)
     return y - before
   }
 
@@ -279,16 +287,19 @@ class StripZoom(private val list: LazyListState) {
 
   /** Zooms to `to`, keeping the spot under the screen point `at` still. */
   fun zoom(to: Float, at: Offset) {
-    val ns = to.coerceIn(1f, 4f)
+    val ns = to.coerceIn(LEAST_STRIP, 4f)
     val k = ns / s
     val nx = at.x - k * (at.x - x)
     val ny = at.y - k * (at.y - y)
     s = ns
     x = fitX(nx, ns)
-    y = ny.coerceIn(height * (1 - ns), 0f)
+    y = ny.coerceIn(minOf(0f, height * (1 - ns)), 0f)
     if (ny != y) list.dispatchRawDelta((y - ny) / ns) // the rest of the way by scrolling
   }
 }
+
+/** How far out the strip zooms (Mihon's too). */
+private const val LEAST_STRIP = 0.5f
 
 private data class Place(val first: Int, val offset: Int, val bottom: Boolean, val laidOut: Int)
 
@@ -356,18 +367,20 @@ private fun Strip(c: ReaderController, ch: LoadedChapter, list: LazyListState, z
               val d = e.calculatePan()
               moved += d
               if (pinching || moved.getDistance() > viewConfiguration.touchSlop) dragged[0] = true
-              if (zoom.s > 1.01f || zoom.wide) zoom.panX(d.x)
+              if (zoom.s != 1f || zoom.wide) zoom.panX(d.x)
               if (pinching) {
                 zoom.scrollY(d.y)
                 e.changes.forEach { it.consume() }
               }
             }
+            // Nearly the normal size: exactly it.
+            if (pinching && zoom.s in 0.95f..1.05f) zoom.zoom(1f, Offset(zoom.width / 2, zoom.height / 2))
           }
         }
         .pointerInput(zoom) {
           detectTapGestures(
             onDoubleTap = { at ->
-              val to = if (zoom.s > 1.01f) 1f else 2f
+              val to = if (zoom.s > 1.01f || zoom.s < 0.99f) 1f else 2f
               scope.launch { animate(zoom.s, to) { s, _ -> zoom.zoom(s, at) } }
             },
             onLongPress = { at ->
@@ -393,7 +406,13 @@ private fun Strip(c: ReaderController, ch: LoadedChapter, list: LazyListState, z
             translationX = zoom.x
             translationY = zoom.y
           }
-          .requiredWidth(with(density) { content.toDp() })
+          .layout { measurable, c ->
+            // At least the screen's size after zooming, so a zoomed out strip has no dead edges.
+            val out = minOf(1f, zoom.s)
+            val w = maxOf(content, ceil(c.maxWidth / out).toInt())
+            val p = measurable.measure(Constraints.fixed(w, ceil(c.maxHeight / out).toInt()))
+            layout(c.maxWidth, c.maxHeight) { p.place((c.maxWidth - w) / 2, 0) }
+          }
           .then(pull.modifier),
       ) {
         items(ch.pages.size, key = { it }, contentType = { 0 }) { i -> PageStrip(c, session, ch.pages[i], width, screen, ink, paint) }

@@ -64,9 +64,14 @@ private class PageView {
     y = ny.coerceIn(-maxY, maxY)
   }
 
-  /** Zooms to `to`, keeping the spot under the screen point `at` still. */
-  fun zoom(to: Float, at: Offset) {
-    val ns = to.coerceIn(1f, MAX_SCALE)
+  /** The smallest zoom that stays: the whole page on the screen (a page taller or wider than it
+   *  at its fit), else the fit. */
+  val least get() = if (w > 0 && h > 0) minOf(1f, screenW / w, screenH / h) else 1f
+
+  /** Zooms to `to`, keeping the spot under the screen point `at` still. `give`: a pinch may go a
+   *  little smaller than `least`; the page springs back when the fingers lift. */
+  fun zoom(to: Float, at: Offset, give: Boolean = false) {
+    val ns = to.coerceIn(if (give) least * 0.6f else least, MAX_SCALE)
     val k = ns / s
     val fx = at.x - screenW / 2
     val fy = at.y - screenH / 2
@@ -171,7 +176,7 @@ private fun ZoomablePage(
                 ours = true
                 speed.resetTracking()
                 val at = e.calculateCentroid(useCurrent = false)
-                if (at != Offset.Unspecified) v.zoom(v.s * e.calculateZoom(), at)
+                if (at != Offset.Unspecified) v.zoom(v.s * e.calculateZoom(), at, give = true)
                 v.moveTo(v.x + d.x, v.y + d.y)
                 e.changes.forEach { it.consume() }
                 continue
@@ -191,6 +196,10 @@ private fun ZoomablePage(
               down[0].consume()
             }
             if (!ours) return@awaitEachGesture
+            if (v.s < v.least) {
+              fling = launch { animate(v.s, v.least) { s, _ -> v.zoom(s, Offset(v.screenW / 2, v.screenH / 2), give = true) } }
+              return@awaitEachGesture
+            }
             val vel = speed.calculateVelocity()
             if (abs(vel.x) + abs(vel.y) > 100f) fling = launch {
               var last = Offset.Zero
@@ -206,7 +215,7 @@ private fun ZoomablePage(
         detectTapGestures(
           onDoubleTap = { at ->
             if (page.image != null) scope.launch {
-              if (v.s > 1.01f) {
+              if (v.s > 1.01f || v.s < 0.99f) {
                 val (s0, x0, y0) = Triple(v.s, v.x, v.y)
                 animate(0f, 1f) { f, _ ->
                   v.s = s0 + (1 - s0) * f
