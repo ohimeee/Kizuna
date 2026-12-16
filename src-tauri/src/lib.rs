@@ -7,6 +7,8 @@ pub mod commands;
 pub mod db;
 pub mod doh;
 pub mod downloads;
+#[cfg(target_os = "android")]
+mod early;
 pub mod errors;
 pub mod fonts;
 pub mod legacy;
@@ -100,6 +102,15 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_kizuna_browser::init());
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_kizuna_mihon::init());
+    // Managed before the window exists, so the page can't ask before it's there.
+    #[cfg(target_os = "android")]
+    let builder = match early::take() {
+        Some(state) => {
+            breadcrumb("library opened early");
+            builder.manage(state)
+        }
+        None => builder,
+    };
     builder
         .setup(|app| {
             breadcrumb("setup: start");
@@ -115,7 +126,14 @@ pub fn run() {
             let image_cache = data_dir.join("image-cache");
             // Android: manga requests go to the extensions running inside the app over JNI
             // (android_bg, set up by KizunaNative.init), so background work can use them too.
-            let state = Arc::new(AppState::open(&data_dir, image_cache)?);
+            #[cfg(target_os = "android")]
+            let opened = app.try_state::<Arc<AppState>>().map(|s| s.inner().clone());
+            #[cfg(not(target_os = "android"))]
+            let opened: Option<Arc<AppState>> = None;
+            let state = match opened {
+                Some(state) => state,
+                None => Arc::new(AppState::open(&data_dir, image_cache)?),
+            };
             breadcrumb(&format!("setup: database open in {}", data_dir.display()));
             app.manage(state.clone());
             #[cfg(target_os = "android")]

@@ -1,3 +1,13 @@
+<script module lang="ts">
+  import { api as startApi } from "$lib/api";
+  import { isAndroid as onAndroid } from "$lib/platform";
+  import { warmSort } from "$lib/librarySort";
+  // Android's start: ask for the library while the page is still being put together.
+  let early = onAndroid && location.pathname === "/library" ? Promise.all([startApi.libraryList(), startApi.categoriesList()]) : null;
+  early?.catch(() => {});
+  if (early) setTimeout(warmSort);
+</script>
+
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
   import { markFirstScreen } from "$lib/firstScreen";
@@ -34,7 +44,9 @@
   });
 
   async function load() {
-    [items, categories] = await Promise.all([api.libraryList(), api.categoriesList()]);
+    const asked = early;
+    early = null;
+    [items, categories] = await (asked ?? Promise.all([api.libraryList(), api.categoriesList()]));
     loaded = true;
     tick().then(markFirstScreen);
   }

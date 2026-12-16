@@ -351,7 +351,10 @@ impl Db {
                 conn.execute_batch(&format!("ALTER TABLE novels ADD COLUMN {col} TEXT;"))?;
             }
         }
-        conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        // Only when it changed: a write here waits for the storage on every start.
+        if conn.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? != SCHEMA_VERSION {
+            conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        }
         Ok(Self { conn: Mutex::new(conn) })
     }
 

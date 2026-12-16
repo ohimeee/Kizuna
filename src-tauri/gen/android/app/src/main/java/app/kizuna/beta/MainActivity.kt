@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.ViewGroup
+import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
 import android.widget.Toast
@@ -28,19 +29,22 @@ class MainActivity : TauriActivity() {
   private val main = Handler(Looper.getMainLooper())
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    // The Rust core loads beside the web engine: one after the other cost ~0.1 s of the start.
+    val native = KizunaNative.startForScreen(this)
     val splash = installSplashScreen()
     splash.setKeepOnScreenCondition {
       !pageDrawn && SystemClock.uptimeMillis() - startedAt < SPLASH_TIMEOUT_MS
     }
-    // The only splash: fade it out over the ready library.
+    // The only splash: a quick fade over the ready library (220 ms kept the library waiting).
     splash.setOnExitAnimationListener { view ->
-      view.view.animate().alpha(0f).setDuration(220L).withEndAction {
+      view.view.animate().alpha(0f).setDuration(90L).withEndAction {
         view.remove()
         app.kizuna.browser.BrowserPlugin.reapplyAppearance(this)
       }.start()
     }
     enableEdgeToEdge()
-    KizunaNative.init(this) // before the Rust core makes any request
+    warmWebEngine()
+    native.join() // before the Rust core makes any request
     super.onCreate(savedInstanceState)
     alive = true
     pendingRoute = routeOf(intent)
@@ -48,6 +52,21 @@ class MainActivity : TauriActivity() {
       Toast.makeText(this, "Kizuna restarted after its page stopped", Toast.LENGTH_LONG).show()
     }
     if (BuildConfig.DEBUG) DebugHooks.run(this, intent)
+  }
+
+  /** Starting the web engine and its separate page process takes a few hundred ms, and the app's own
+   *  WebView only comes once the Rust core is up. An empty one gets both going; the real one then
+   *  uses the same process. Gone once the page is on screen. */
+  private var warmWebView: WebView? = null
+
+  private fun warmWebEngine() {
+    // No usable WebView on the phone: the real one reports that.
+    warmWebView = runCatching { WebView(applicationContext).apply { loadUrl("about:blank") } }.getOrNull()
+  }
+
+  private fun dropWarmWebView() {
+    warmWebView?.destroy()
+    warmWebView = null
   }
 
   // A notification (LibraryUpdateJob's "new chapters") or the widget opens a screen: right away if the page is up,
@@ -105,6 +124,10 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     this.webView = webView
+    // Before the page loads: +layout.svelte calls it when it sets window.__kizunaReady.
+    webView.addJavascriptInterface(object {
+      @JavascriptInterface fun ready() { main.post { waitForPage(webView, again = false) } }
+    }, "KizunaStart")
     ViewCompat.setOnApplyWindowInsetsListener(webView) { _, insets ->
       val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
       val d = resources.displayMetrics.density
@@ -170,21 +193,28 @@ class MainActivity : TauriActivity() {
   }
 
   // Wait until the layout says the app is ready (+layout.svelte sets window.__kizunaReady after
-  // settings load), then postVisualStateCallback fires once that state is on screen.
-  private fun waitForPage(webView: WebView) {
-    if (pageDrawn) return
+  // settings load), then postVisualStateCallback fires once that state is on screen. The page also
+  // calls KizunaStart.ready(); asking every so often is the fallback.
+  private var pageReady = false
+
+  private fun waitForPage(webView: WebView, again: Boolean = true) {
+    if (pageDrawn || pageReady) return
     webView.evaluateJavascript("window.__kizunaReady === true") { found ->
+      if (pageReady) return@evaluateJavascript
       if (found == "true") {
+        pageReady = true
         applySafeArea()
         webView.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
           override fun onComplete(requestId: Long) {
             pageDrawn = true
+            window.decorView.invalidate() // the splash checks pageDrawn when a frame is drawn
             openPendingRoute()
+            main.postDelayed({ dropWarmWebView() }, 1000)
             main.postDelayed({ askForNotifications() }, 800)
           }
         })
-      } else {
-        main.postDelayed({ waitForPage(webView) }, 32)
+      } else if (again) {
+        main.postDelayed({ waitForPage(webView) }, 100)
       }
     }
   }
@@ -205,6 +235,7 @@ class MainActivity : TauriActivity() {
 
   override fun onDestroy() {
     alive = false
+    dropWarmWebView()
     super.onDestroy()
   }
 

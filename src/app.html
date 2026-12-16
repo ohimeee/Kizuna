@@ -25,7 +25,13 @@
          layout sets window.__kizunaReady, so the web one never shows. */
       .android #splash { display: none; }
     </style>
-    <script>if (/Android/.test(navigator.userAgent)) document.documentElement.classList.add("android");</script>
+    <script>
+      if (/Android/.test(navigator.userAgent)) {
+        document.documentElement.classList.add("android");
+        // Start on the library itself: the redirect from / loads and shows a page for nothing.
+        if (location.pathname === "/") history.replaceState(null, "", "/library");
+      }
+    </script>
     %sveltekit.head%
   </head>
   <body data-sveltekit-preload-data="hover">

@@ -32,12 +32,18 @@ function shuffleKey(id: number, seed: number): number {
   return (h ^ (h >>> 16)) >>> 0;
 }
 
+const compareTitles = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base", numeric: true });
+
+/** The first comparison loads the language's sorting rules (~10 ms on a phone): done while the
+ *  library is still on its way. */
+export const warmSort = () => void compareTitles("a", "b");
+
 /**
  * Ascending is the natural first click: A-Z, most recent first for dates, most for counts
  * (as before). `desc` flips it. Ties fall back to the title.
  */
 export function sortLibrary(list: LibraryItem[], key: LibrarySort, desc: boolean, seed = 1): LibraryItem[] {
-  const byTitle = (a: LibraryItem, b: LibraryItem) => a.title.localeCompare(b.title, undefined, { sensitivity: "base", numeric: true });
+  const byTitle = (a: LibraryItem, b: LibraryItem) => compareTitles(a.title, b.title);
   const cmp: Record<LibrarySort, (a: LibraryItem, b: LibraryItem) => number> = {
     title: () => 0,
     lastRead: (a, b) => b.lastRead - a.lastRead,

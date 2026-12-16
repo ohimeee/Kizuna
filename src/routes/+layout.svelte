@@ -66,6 +66,7 @@
       }
       // Android: MainActivity keeps the system splash up until this is set, then fades it out.
       (window as Window & { __kizunaReady?: boolean }).__kizunaReady = true;
+      (window as Window & { KizunaStart?: { ready(): void } }).KizunaStart?.ready();
       if (isAndroid) {
         // Background library update (LibraryWorker); keeps an existing schedule's timing.
         const v = settings.values;

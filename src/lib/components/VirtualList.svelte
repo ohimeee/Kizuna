@@ -9,6 +9,7 @@
   // for 50 chapter rows on the emulator, so the screen ran ahead of the rows and went blank).
   // Row components must therefore cope with their props changing to another item.
   import { onMount, tick, untrack, type Snippet } from "svelte";
+  import { isAndroid } from "$lib/platform";
 
   let {
     items,
@@ -33,6 +34,9 @@
   let start = $state(0);
   let end = $state(0);
 
+  // Android: a list opens with just the rows in view; the extra ones follow once the page is up, or
+  // on the first scroll. Building them all first held up the app's start.
+  let opening = isAndroid;
   const h = $derived(rowHeight || estimate);
   const slice = $derived(items.slice(start, end));
 
@@ -52,12 +56,24 @@
     const viewHeight = isDoc ? window.innerHeight : s.clientHeight;
     // How far the list's top is above the scroller's visible top (negative: still below it).
     const scrolledInto = viewTop - root.getBoundingClientRect().top;
-    const first = Math.floor(scrolledInto / h) - overscan;
-    const last = Math.ceil((scrolledInto + viewHeight) / h) + overscan;
+    const extra = opening ? 0 : overscan;
+    const first = Math.floor(scrolledInto / h) - extra;
+    const last = Math.ceil((scrolledInto + viewHeight) / h) + extra;
     const n = items.length;
     const s0 = Math.max(0, Math.min(n, first));
     start = s0;
     end = Math.max(s0, Math.min(n, last));
+  }
+
+  function opened() {
+    if (!opening) return;
+    opening = false;
+    update();
+  }
+
+  function onScroll() {
+    opening = false;
+    update();
   }
 
   function measure() {
@@ -70,14 +86,15 @@
   }
 
   function rebind() {
-    scroller?.removeEventListener("scroll", update);
+    scroller?.removeEventListener("scroll", onScroll);
     scroller = findScroller();
-    scroller.addEventListener("scroll", update, { passive: true });
+    scroller.addEventListener("scroll", onScroll, { passive: true });
     update();
   }
 
   onMount(() => {
     rebind();
+    const rest = opening ? setTimeout(opened, 500) : undefined;
     // Width changes can change the row height (cover grids) or which ancestor scrolls (a
     // breakpoint), so look again on every resize. Next frame, not in the callback: the work
     // changes this element's height, and doing that inside the callback raised "ResizeObserver
@@ -92,9 +109,10 @@
     });
     ro.observe(root);
     return () => {
+      clearTimeout(rest);
       cancelAnimationFrame(raf);
       ro.disconnect();
-      scroller?.removeEventListener("scroll", update);
+      scroller?.removeEventListener("scroll", onScroll);
     };
   });
 
