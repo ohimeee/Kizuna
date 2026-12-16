@@ -36,8 +36,10 @@ VARIANT=Debug
 if [ "$PROFILE" = ship ]; then PROFILE=release; VARIANT=Release; export VITE_SHIP=1; fi
 FLAG=""; [ "$PROFILE" = debug ] && FLAG="--debug"
 # Builds the frontend and the Rust library, then fails at the symlink; that's expected.
-npx tauri android build $FLAG --apk --target "$ARCH" || true
+# The last build's library goes first, or a compile error would package the old one.
 LIB="src-tauri/target/$RUST_TARGET/$PROFILE/libkizuna_desktop_lib.so"
+rm -f "$LIB"
+npx tauri android build $FLAG --apk --target "$ARCH" || true
 [ -f "$LIB" ] || { echo "Rust build failed (no $LIB)"; exit 1; }
 
 cd src-tauri/gen/android
