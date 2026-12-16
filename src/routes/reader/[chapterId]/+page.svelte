@@ -62,6 +62,8 @@
   let firstVisible = $state(0);
   let atEnd = $state(false);
   let autoScrollPaused = $state(false);
+  // No space bar on a phone: there a tap brings the bars up and pauses, and the next one resumes.
+  const autoScrollHeld = $derived(autoScrollPaused || (isAndroid && showControls));
   let pull = $state(0);
 
   const index = $derived(chapters.findIndex((c) => c.id === chapterId));
@@ -360,7 +362,7 @@
 
   // ---- auto-scroll (per frame, clamped delta; paused by user input) ----------------------
   $effect(() => {
-    if (!s.autoScroll || loading || autoScrollPaused || showChapterList || showSettings) return;
+    if (!s.autoScroll || loading || autoScrollHeld || showChapterList || showSettings) return;
     let last = performance.now();
     let carry = 0;
     let raf = requestAnimationFrame(function frame(now) {
@@ -727,8 +729,8 @@
     </div>
   {/if}
 
-  {#if s.autoScroll && autoScrollPaused}
-    <div class="paused label-medium">Auto-scroll paused · Space to resume</div>
+  {#if s.autoScroll && autoScrollHeld && !(isAndroid && (loading || error || searchOpen || showChapterList || showSettings))}
+    <div class="paused label-medium" class:below-bar={isAndroid}>Auto-scroll paused · {isAndroid ? "Tap the page to resume" : "Space to resume"}</div>
   {/if}
 
   {#if showChapterList && chapter}
@@ -959,6 +961,13 @@
     border-radius: 16px;
     background: var(--inverse-surface);
     color: var(--inverse-on-surface);
+  }
+  /* Android: it shows while the bars are up, so it goes under the top one. */
+  .paused.below-bar {
+    top: calc(64px + 12px + var(--safe-top));
+    max-width: calc(100% - 32px);
+    white-space: nowrap;
+    pointer-events: none; /* a tap on it resumes too */
   }
   @keyframes from-top { from { transform: translateY(-100%); opacity: 0; } }
   @keyframes from-bottom { from { transform: translateY(100%); opacity: 0; } }
