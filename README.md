@@ -58,8 +58,9 @@ them together: one library, one set of categories, one history, one update check
 
 * **Novel reader:** font family and size, line height, padding, alignment, reading colours, bionic
   reading, auto-scroll, keep-screen-on and a vertical seekbar.
-* **Manga reader:** left to right, right to left or long strip. Pages load ahead of you, and the next
-  chapter's first pages are ready before you get there.
+* **Manga reader:** built natively for Android. Left to right, right to left, vertical or long strip, with
+  zoom, border cropping and colour filters. Pages load ahead of you, and the next chapter's first pages
+  are ready before you get there.
 * Pull up at the end of a chapter for the next one; pull down at the top for the previous one.
 * Incognito mode keeps what you read out of your history.
 
