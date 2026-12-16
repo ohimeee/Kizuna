@@ -1814,7 +1814,7 @@ pub fn manga_refresh(s: &AppState, novel: &Novel, details: bool, chapters: bool)
     Ok(0)
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MangaPageRef {
     pub index: i32,

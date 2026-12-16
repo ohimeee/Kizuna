@@ -23,9 +23,14 @@ static CLOSED: Mutex<Option<Sender<String>>> = Mutex::new(None);
 static LISTS: Mutex<VecDeque<(i64, Arc<Chapter>)>> = Mutex::new(VecDeque::new());
 const KEEP_LISTS: usize = 4;
 
+/// A saved page list is used this long; a chapter's pages seldom change after it's out.
+const LIST_DAYS: u64 = 7;
+
 struct Chapter {
     source: String,
     pages: Vec<MangaPageRef>,
+    /// Read from the saved copy, so its image links may have expired.
+    saved: bool,
 }
 
 pub fn init(state: Arc<AppState>, app: tauri::AppHandle) {
@@ -34,6 +39,7 @@ pub fn init(state: Arc<AppState>, app: tauri::AppHandle) {
 
 /// Opens the reader and blocks until it closes; returns what ReaderActivity reported.
 pub fn open(session: &Value) -> Result<Value> {
+    warm(session);
     let (tx, rx) = channel();
     *CLOSED.lock().unwrap() = Some(tx);
     if let Err(e) = crate::android_bg::open_reader(&session.to_string()) {
@@ -89,12 +95,50 @@ fn change(what: &Value) -> Result<()> {
     Ok(())
 }
 
-fn pages(s: &AppState, id: i64) -> Result<Arc<Chapter>> {
-    if let Some((_, c)) = LISTS.lock().unwrap().iter().find(|(i, _)| *i == id) {
+/// Starts on the chapter and the page it opens at while ReaderActivity is still coming up. An
+/// error is dropped here: the reader asks again and shows it.
+fn warm(session: &Value) {
+    let start = session["start"].as_u64().unwrap_or(0) as usize;
+    let Some(id) = session["chapters"][start]["id"].as_i64() else { return };
+    std::thread::spawn(move || {
+        let r = state().and_then(|s| {
+            let ch = s.db.chapter(id)?;
+            let last = pages(s, id, None)?.pages.len().saturating_sub(1);
+            let at = if ch.read { 0 } else { (ch.last_paragraph.max(0) as usize).min(last) };
+            page_file(s, id, at, false)
+        });
+        if let Err(e) = r {
+            crate::log_warn!("reader", "loading chapter {id} early: {e:#}");
+        }
+    });
+}
+
+/// A chapter's page list: from memory, the saved copy, or the source. `stale` is a list whose
+/// pages wouldn't load, which is asked for again.
+fn pages(s: &AppState, id: i64, stale: Option<&Arc<Chapter>>) -> Result<Arc<Chapter>> {
+    let _turn = Turn::take((id, usize::MAX)); // one request per chapter
+    if let Some((_, c)) = LISTS.lock().unwrap().iter().find(|(i, _)| *i == id)
+        && !stale.is_some_and(|old| Arc::ptr_eq(old, c))
+    {
         return Ok(c.clone());
     }
-    let novel = s.db.novel(s.db.chapter(id)?.novel_id)?;
-    let list = Arc::new(Chapter { source: novel.source_id, pages: crate::commands::manga_page_list(s, id)? });
+    let chapter = s.db.chapter(id)?;
+    let source = s.db.novel(chapter.novel_id)?.source_id;
+    // Downloaded chapters and the local source are already on the device.
+    let online = source != crate::commands::LOCAL_SOURCE_ID && s.downloads.pages(&s.db, id).is_none();
+    let file = s.image_cache.join("page-lists").join(format!("{id}.json"));
+    let key = format!("{source}|{}", chapter.url);
+    let saved = if online && stale.is_none() { saved_list(&file, &key) } else { None };
+    let list = Arc::new(match saved {
+        Some(pages) => Chapter { source, pages, saved: true },
+        None => {
+            let pages = crate::commands::manga_page_list(s, id)?;
+            if online && !pages.is_empty() && let Err(e) = save_list(&file, &key, &pages) {
+                crate::log_warn!("reader", "saving the page list of chapter {id}: {e:#}");
+            }
+            Chapter { source, pages, saved: false }
+        }
+    });
     let mut lists = LISTS.lock().unwrap();
     lists.retain(|(i, _)| *i != id);
     lists.push_back((id, list.clone()));
@@ -102,6 +146,23 @@ fn pages(s: &AppState, id: i64) -> Result<Arc<Chapter>> {
         lists.pop_front();
     }
     Ok(list)
+}
+
+/// The list saved for the chapter `key` (source and URL), unless it's too old.
+fn saved_list(file: &Path, key: &str) -> Option<Vec<MangaPageRef>> {
+    let age = std::fs::metadata(file).ok()?.modified().ok()?.elapsed().ok()?;
+    if age.as_secs() > LIST_DAYS * 86_400 {
+        return None;
+    }
+    let (saved, pages): (String, Vec<MangaPageRef>) = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
+    (saved == key).then_some(pages)
+}
+
+fn save_list(file: &Path, key: &str, pages: &[MangaPageRef]) -> Result<()> {
+    std::fs::create_dir_all(file.parent().context("no folder")?)?;
+    let tmp = file.with_extension("part");
+    std::fs::write(&tmp, serde_json::to_vec(&(key, pages))?)?;
+    Ok(std::fs::rename(&tmp, file)?)
 }
 
 /// Pages taken out of a CBZ for decoding, in their own folder so they can be dropped together.
@@ -113,7 +174,18 @@ fn cbz_dir(s: &AppState) -> PathBuf {
 /// that wouldn't decode (a download cut short).
 fn page_file(s: &AppState, id: i64, index: usize, refetch: bool) -> Result<PathBuf> {
     let _turn = Turn::take((id, index));
-    let chapter = pages(s, id)?;
+    let mut chapter = pages(s, id, None)?;
+    // The last try didn't decode: an expired link can answer with an error page.
+    if refetch && chapter.saved {
+        chapter = pages(s, id, Some(&chapter))?;
+    }
+    match page_of(s, &chapter, id, index, refetch) {
+        Err(_) if chapter.saved => page_of(s, &*pages(s, id, Some(&chapter))?, id, index, refetch),
+        r => r,
+    }
+}
+
+fn page_of(s: &AppState, chapter: &Chapter, id: i64, index: usize, refetch: bool) -> Result<PathBuf> {
     let page = chapter.pages.get(index).ok_or_else(|| anyhow!("no page {}", index + 1))?;
     if let Some(local) = &page.local {
         let file = local.split_once('/').map(|(_, f)| f).unwrap_or(local);
@@ -175,7 +247,7 @@ pub extern "system" fn Java_app_kizuna_beta_reader_ReaderNative_chapter<'l>(mut 
     let r = (|| {
         let s = state()?;
         let ch = s.db.chapter(id)?;
-        let list = pages(s, id)?;
+        let list = pages(s, id, None)?;
         Ok(json!({ "name": ch.name, "read": ch.read, "lastPage": ch.last_paragraph, "pages": list.pages.len() }))
     })();
     reply(&mut env, r)
