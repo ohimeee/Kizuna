@@ -607,6 +607,39 @@ impl Db {
     /// chapters that still exist, removes chapters the source dropped, and stamps new ones
     /// with `date_fetch` (what the Updates screen lists). Returns how many were new.
     pub fn sync_chapters(&self, novel_id: i64, fetched: &[ChapterItem]) -> Result<usize> {
+        self.sync_chapters_at(novel_id, 0, fetched)
+    }
+
+    /// Adds the end of a chapter list (everything from position `start` on) to the chapters the
+    /// title has. Only when it fits: it has to repeat the known chapters from `start` on, in the
+    /// same order. Otherwise (chapters removed, moved or renumbered) nothing changes and it returns
+    /// None: the whole list is needed.
+    pub fn append_chapters(&self, novel_id: i64, start: usize, tail: &[ChapterItem]) -> Result<Option<usize>> {
+        let known = self.chapter_urls(novel_id)?;
+        let fits = start < known.len()
+            && tail.len() >= known.len() - start
+            && known[start..].iter().zip(tail).all(|(url, c)| *url == c.url);
+        if !fits {
+            return Ok(None);
+        }
+        self.sync_chapters_at(novel_id, start, tail).map(Some)
+    }
+
+    /// A title's chapter URLs in the source's order.
+    fn chapter_urls(&self, novel_id: i64) -> Result<Vec<String>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare_cached("SELECT url FROM chapters WHERE novel_id = ?1 ORDER BY source_order, id")?;
+        let rows = stmt.query_map([novel_id], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn chapter_count(&self, novel_id: i64) -> Result<usize> {
+        Ok(self.conn().query_row("SELECT COUNT(*) FROM chapters WHERE novel_id = ?1", [novel_id], |r| r.get::<_, i64>(0))? as usize)
+    }
+
+    /// `fetched` starts at position `start` of the list; chapters are only removed when it's the
+    /// whole list (`start` 0).
+    fn sync_chapters_at(&self, novel_id: i64, start: usize, fetched: &[ChapterItem]) -> Result<usize> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         let had_any: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM chapters WHERE novel_id = ?1)", [novel_id], |r| r.get(0))?;
@@ -636,17 +669,19 @@ impl Db {
                     new_count += 1;
                 }
                 upsert.execute(params![
-                    novel_id, c.url, c.name, c.chapter_number, c.date_upload, i as i64, c.locked, fetch_time, c.memo, c.scanlator
+                    novel_id, c.url, c.name, c.chapter_number, c.date_upload, (start + i) as i64, c.locked, fetch_time, c.memo, c.scanlator
                 ])?;
             }
         }
         // Drop chapters no longer listed by the source.
-        let urls: Vec<&str> = fetched.iter().map(|c| c.url.as_str()).collect();
-        let json = serde_json::to_string(&urls)?;
-        tx.execute(
-            "DELETE FROM chapters WHERE novel_id = ?1 AND url NOT IN (SELECT value FROM json_each(?2))",
-            params![novel_id, json],
-        )?;
+        if start == 0 {
+            let urls: Vec<&str> = fetched.iter().map(|c| c.url.as_str()).collect();
+            let json = serde_json::to_string(&urls)?;
+            tx.execute(
+                "DELETE FROM chapters WHERE novel_id = ?1 AND url NOT IN (SELECT value FROM json_each(?2))",
+                params![novel_id, json],
+            )?;
+        }
         tx.commit()?;
         Ok(new_count)
     }
@@ -1202,6 +1237,32 @@ mod tests {
         assert!(!db.save_progress(a, 1, 10, false).unwrap(), "progress only");
         assert!(db.save_progress(a, 9, 100, true).unwrap(), "just finished");
         assert!(!db.save_progress(a, 3, 30, true).unwrap(), "already read: rereading saves don't count");
+        drop(db);
+        let _ = std::fs::remove_file(dir);
+    }
+
+    #[test]
+    fn append_adds_the_end_of_a_list_only_when_it_fits() {
+        let dir = std::env::temp_dir().join(format!("kizuna-test-append-{}.db", now_ms()));
+        let db = Db::open(&dir).unwrap();
+        let id = db.upsert_listed_novel("1", "/n", "N", None).unwrap();
+        let urls = |db: &Db| db.chapter_urls(id).unwrap().join("");
+        assert_eq!(db.append_chapters(id, 0, &[ch("a")]).unwrap(), None, "nothing to add to");
+        db.sync_chapters(id, &[ch("a"), ch("b"), ch("c")]).unwrap();
+        let b = db.chapters(id).unwrap()[1].id;
+        db.save_progress(b, 5, 40, true).unwrap();
+
+        assert_eq!(db.append_chapters(id, 1, &[ch("b"), ch("c")]).unwrap(), Some(0), "nothing new");
+        assert_eq!(db.append_chapters(id, 1, &[ch("b"), ch("c"), ch("d"), ch("e")]).unwrap(), Some(2));
+        assert_eq!(urls(&db), "abcde");
+        let chapters = db.chapters(id).unwrap();
+        assert!(chapters[1].read && chapters[3].date_fetch > 0 && chapters[0].date_fetch == 0);
+
+        // Shifted by a removed chapter, shorter than what's known, reordered, past the end.
+        for (start, tail) in [(1, vec![ch("c"), ch("d"), ch("e"), ch("f")]), (3, vec![ch("d")]), (3, vec![ch("e"), ch("d")]), (5, vec![ch("f")]), (3, vec![])] {
+            assert_eq!(db.append_chapters(id, start, &tail).unwrap(), None);
+            assert_eq!(urls(&db), "abcde", "left alone");
+        }
         drop(db);
         let _ = std::fs::remove_file(dir);
     }

@@ -23,7 +23,7 @@ Register(JSON.stringify({
   name: "NovelFire",
   lang: "en",
   baseUrl: "https://novelfire.net",
-  version: "2.3.1",
+  version: "2.4.0",
   supportsLatest: true,
   iconUrl: "https://www.google.com/s2/favicons?sz=64&domain=novelfire.net",
   // Slugs scraped from the real genre-listing page's nav links/URLs
@@ -190,6 +190,42 @@ function parseListing(html) {
   });
 }
 
+var PER_PAGE = 100;
+
+// The chapter list from `page` (1 = the first) to the end.
+function chapterPages(novelUrl, page) {
+  // The chapters page paginates at 100/page (confirmed live against a 3000+ chapter novel) -
+  // a single fetch silently truncated long novels to their first 100 chapters. Loop until a
+  // page comes back with no chapter links, a short page, or only chapters already collected.
+  var baseChaptersUrl = novelUrl.replace(/\/?$/, "") + "/chapters";
+  var chapters = [];
+  var seen = {};
+  var before = (page - 1) * PER_PAGE;
+
+  while (true) {
+    var html = fetchPage(baseChaptersUrl + "?page=" + page);
+    var urls = selectAllAttr(html, ".chapter-list li a", "href");
+    if (urls.length === 0) break;
+
+    var titles = selectAllText(html, ".chapter-list li a .chapter-title");
+    var added = 0;
+    for (var i = 0; i < urls.length; i++) {
+      if (seen[urls[i]]) continue;
+      seen[urls[i]] = true;
+      added += 1;
+      chapters.push({
+        name: titles[i] || ("Chapter " + (before + chapters.length + 1)),
+        url: absoluteUrl(urls[i]),
+        chapterNumber: before + chapters.length + 1,
+      });
+    }
+    if (added === 0 || urls.length < PER_PAGE) break;
+    page += 1;
+  }
+
+  return chapters;
+}
+
 globalThis.source = {
 
   popularNovels: function (page) {
@@ -235,36 +271,14 @@ globalThis.source = {
   },
 
   chapterList: function (novelUrl) {
-    // The chapters page paginates at 100/page (confirmed live against a 3000+ chapter novel) -
-    // a single fetch silently truncated long novels to their first 100 chapters. Loop until a
-    // page comes back with no chapter links, a short page, or only chapters already collected.
-    var baseChaptersUrl = novelUrl.replace(/\/?$/, "") + "/chapters";
-    var chapters = [];
-    var seen = {};
-    var page = 1;
+    return JSON.stringify(chapterPages(novelUrl, 1));
+  },
 
-    while (true) {
-      var html = fetchPage(baseChaptersUrl + "?page=" + page);
-      var urls = selectAllAttr(html, ".chapter-list li a", "href");
-      if (urls.length === 0) break;
-
-      var titles = selectAllText(html, ".chapter-list li a .chapter-title");
-      var added = 0;
-      for (var i = 0; i < urls.length; i++) {
-        if (seen[urls[i]]) continue;
-        seen[urls[i]] = true;
-        added += 1;
-        chapters.push({
-          name: titles[i] || ("Chapter " + (chapters.length + 1)),
-          url: absoluteUrl(urls[i]),
-          chapterNumber: chapters.length + 1,
-        });
-      }
-      if (added === 0 || urls.length < 100) break;
-      page += 1;
-    }
-
-    return JSON.stringify(chapters);
+  // For library updates: only the pages from the one holding the last of the `known` chapters on.
+  // `start` is the position of the first chapter returned; the app checks that the overlap matches.
+  chapterListFrom: function (novelUrl, known) {
+    var page = Math.floor((Math.max(known, 1) - 1) / PER_PAGE) + 1;
+    return JSON.stringify({ start: (page - 1) * PER_PAGE, chapters: chapterPages(novelUrl, page) });
   },
 
   chapterContent: function (chapterUrl) {

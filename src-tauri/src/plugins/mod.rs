@@ -253,6 +253,20 @@ pub fn chapters(path: &Path, url: &str) -> Result<Vec<ChapterItem>> {
     parse("chapterList", &run(path, &Call::Chapters(url.to_string()))?)
 }
 
+/// The end of a chapter list: `chapters` is everything from position `start` (0 = the first) on.
+#[derive(Debug, Deserialize)]
+pub struct ChapterTail {
+    pub start: usize,
+    pub chapters: Vec<ChapterItem>,
+}
+
+/// Only the end of the chapter list, for a title with `known` chapters already: long lists come in
+/// pages, and an update needs just the last ones. None when the plugin can't do that.
+pub fn chapters_from(path: &Path, url: &str, known: usize) -> Result<Option<ChapterTail>> {
+    let json = run(path, &Call::ChaptersFrom { url: url.to_string(), known })?;
+    if json.is_empty() { Ok(None) } else { parse("chapterListFrom", &json).map(Some) }
+}
+
 pub fn content(path: &Path, url: &str) -> Result<String> {
     run(path, &Call::Content(url.to_string()))
 }

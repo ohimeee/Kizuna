@@ -52,6 +52,9 @@ pub enum Call {
     Search { query: String, page: i32, filters_json: String },
     Details(String),
     Chapters(String),
+    /// Optional: the chapter list from the page holding the last of `known` chapters on. Empty when
+    /// the plugin has no `chapterListFrom`.
+    ChaptersFrom { url: String, known: usize },
     Content(String),
     /// Manga plugins: a chapter's image URLs.
     Pages(String),
@@ -66,6 +69,9 @@ pub fn metadata(script: &str, file_name: &str) -> Result<String> {
 /// Evaluates the script, then calls one of `globalThis.source`'s functions.
 pub fn invoke(script: &str, file_name: &str, call: &Call) -> Result<String> {
     with_engine(script, file_name, |ctx, source| {
+        if matches!(call, Call::ChaptersFrom { .. }) && !source.contains_key("chapterListFrom").unwrap_or(false) {
+            return Ok(String::new());
+        }
         let (name, result): (&str, rquickjs::Result<Value>) = match call {
             Call::Popular(page) => ("popularNovels", call_fn(&source, "popularNovels", (*page,))),
             Call::Latest(page) => ("latestNovels", call_fn(&source, "latestNovels", (*page,))),
@@ -75,6 +81,9 @@ pub fn invoke(script: &str, file_name: &str, call: &Call) -> Result<String> {
             ),
             Call::Details(url) => ("novelDetails", call_fn(&source, "novelDetails", (url.as_str(),))),
             Call::Chapters(url) => ("chapterList", call_fn(&source, "chapterList", (url.as_str(),))),
+            Call::ChaptersFrom { url, known } => {
+                ("chapterListFrom", call_fn(&source, "chapterListFrom", (url.as_str(), *known as i32)))
+            }
             Call::Content(url) => ("chapterContent", call_fn(&source, "chapterContent", (url.as_str(),))),
             Call::Pages(url) => ("pageList", call_fn(&source, "pageList", (url.as_str(),))),
         };

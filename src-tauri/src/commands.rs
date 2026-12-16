@@ -688,6 +688,20 @@ pub fn update_library(
         if details {
             s.db.apply_details(n.id, &plugins::details(&path, &n.url)?)?;
         }
+        // Long lists come in pages: get only the end when the source can. Refreshing the title itself
+        // still reads the whole list. (iOS keeps reading it all until this is ported there.)
+        let known = if cfg!(not(target_os = "ios")) { s.db.chapter_count(n.id)? } else { 0 };
+        if known > 0
+            && let Some(tail) = plugins::chapters_from(&path, &n.url, known)?
+        {
+            if tail.start == 0 {
+                return s.db.sync_chapters(n.id, &tail.chapters); // that is the whole list
+            }
+            if let Some(new) = s.db.append_chapters(n.id, tail.start, &tail.chapters)? {
+                return Ok(new);
+            }
+            crate::log_info!("update", "{}: the end of the chapter list doesn't fit the {known} known, reading it all", n.title);
+        }
         let list = plugins::chapters(&path, &n.url)?;
         s.db.sync_chapters(n.id, &list)
     };

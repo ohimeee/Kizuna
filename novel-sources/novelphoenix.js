@@ -27,7 +27,7 @@ Register(JSON.stringify({
   name: "Novel Phoenix",
   lang: "en",
   baseUrl: "https://novelphoenix.com",
-  version: "1.0.2",
+  version: "1.1.0",
   supportsLatest: true,
   iconUrl: "https://www.google.com/s2/favicons?sz=64&domain=novelphoenix.com",
   // Genre slugs scraped from the site's own nav on /genre-all/sort-popular/status-all/all-novel
@@ -208,6 +208,51 @@ function parseListing(html) {
   });
 }
 
+var PER_PAGE = 100;
+
+// The chapter list from `page` (1 = the first) to the end.
+function chapterPages(novelUrl, page) {
+  // 100 chapters per page. An over-the-end page is CLAMPED to the last page here (it repeats
+  // the final chapters instead of returning none - the old "returns zero links" assumption no
+  // longer holds, and looping on it spun until Cloudflare rate-limited us), so stop on an empty
+  // page, a short page, or any page that only repeats chapters already collected.
+  var baseChaptersUrl = novelUrl.replace(/\/?$/, "") + "/chapters";
+  var chapters = [];
+  var seen = {};
+  var before = (page - 1) * PER_PAGE;
+
+  while (true) {
+    var html = fetchPage(baseChaptersUrl + "?page=" + page);
+    var urls = selectAllAttr(html, ".chapter-list li a", "href");
+    if (urls.length === 0) break;
+
+    // Rows are `<a href><span class="chapter-no">Ch. 12</span><strong class="chapter-title">Name
+    // </strong>...</a>` - the <a> carries no title attribute any more.
+    var titles = selectAllText(html, ".chapter-list li a .chapter-title");
+    var nos = selectAllText(html, ".chapter-list li a .chapter-no");
+    var added = 0;
+    for (var i = 0; i < urls.length; i++) {
+      if (seen[urls[i]]) continue;
+      seen[urls[i]] = true;
+      added += 1;
+      var numMatch = (nos[i] || "").match(/\d+(?:\.\d+)?/);
+      var num = numMatch ? numMatch[0] : "";
+      var title = titles[i] || "";
+      var name = /^\s*Chapter\b/i.test(title) ? cleanChapterTitle(title)
+        : (num ? "Chapter " + num + (title ? ": " + title : "") : title);
+      chapters.push({
+        name: name || ("Chapter " + (before + chapters.length + 1)),
+        url: absoluteUrl(urls[i]),
+        chapterNumber: parseFloat(num) || before + chapters.length + 1,
+      });
+    }
+    if (added === 0 || urls.length < PER_PAGE) break;
+    page += 1;
+  }
+
+  return chapters;
+}
+
 globalThis.source = {
 
   popularNovels: function (page) {
@@ -252,45 +297,14 @@ globalThis.source = {
   },
 
   chapterList: function (novelUrl) {
-    // 100 chapters per page. An over-the-end page is CLAMPED to the last page here (it repeats
-    // the final chapters instead of returning none - the old "returns zero links" assumption no
-    // longer holds, and looping on it spun until Cloudflare rate-limited us), so stop on an empty
-    // page, a short page, or any page that only repeats chapters already collected.
-    var baseChaptersUrl = novelUrl.replace(/\/?$/, "") + "/chapters";
-    var chapters = [];
-    var seen = {};
-    var page = 1;
+    return JSON.stringify(chapterPages(novelUrl, 1));
+  },
 
-    while (true) {
-      var html = fetchPage(baseChaptersUrl + "?page=" + page);
-      var urls = selectAllAttr(html, ".chapter-list li a", "href");
-      if (urls.length === 0) break;
-
-      // Rows are `<a href><span class="chapter-no">Ch. 12</span><strong class="chapter-title">Name
-      // </strong>...</a>` - the <a> carries no title attribute any more.
-      var titles = selectAllText(html, ".chapter-list li a .chapter-title");
-      var nos = selectAllText(html, ".chapter-list li a .chapter-no");
-      var added = 0;
-      for (var i = 0; i < urls.length; i++) {
-        if (seen[urls[i]]) continue;
-        seen[urls[i]] = true;
-        added += 1;
-        var numMatch = (nos[i] || "").match(/\d+(?:\.\d+)?/);
-        var num = numMatch ? numMatch[0] : "";
-        var title = titles[i] || "";
-        var name = /^\s*Chapter\b/i.test(title) ? cleanChapterTitle(title)
-          : (num ? "Chapter " + num + (title ? ": " + title : "") : title);
-        chapters.push({
-          name: name || ("Chapter " + (chapters.length + 1)),
-          url: absoluteUrl(urls[i]),
-          chapterNumber: parseFloat(num) || chapters.length + 1,
-        });
-      }
-      if (added === 0 || urls.length < 100) break;
-      page += 1;
-    }
-
-    return JSON.stringify(chapters);
+  // For library updates: only the pages from the one holding the last of the `known` chapters on.
+  // `start` is the position of the first chapter returned; the app checks that the overlap matches.
+  chapterListFrom: function (novelUrl, known) {
+    var page = Math.floor((Math.max(known, 1) - 1) / PER_PAGE) + 1;
+    return JSON.stringify({ start: (page - 1) * PER_PAGE, chapters: chapterPages(novelUrl, page) });
   },
 
   chapterContent: function (chapterUrl) {
