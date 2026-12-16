@@ -76,6 +76,7 @@ them together: one library, one set of categories, one history, one update check
 * Background updates with new-chapter notifications.
 * Offline downloads for novels and manga that keep going in the background, and a "downloaded only"
   mode for when you're offline.
+* A download queue grouped by title: drag to change what comes first.
 * History, updates and reading statistics.
 
 </td>
@@ -91,6 +92,7 @@ them together: one library, one set of categories, one history, one update check
 * Manga from any Mihon extension repo you add. No repos are built in.
 * A **local source** for manga files on your phone, pinned at the top of Browse.
 * Global search across every source at once.
+* Open any title or chapter on its site, inside the app or in your browser.
 * Sites behind a Cloudflare check open in a browser view where you solve it yourself. The app never
   tries to get around it.
 
