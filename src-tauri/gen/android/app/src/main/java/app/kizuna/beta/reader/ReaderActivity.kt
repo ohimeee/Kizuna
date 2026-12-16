@@ -64,6 +64,8 @@ class ReaderActivity : ComponentActivity() {
     if (Build.VERSION.SDK_INT >= 28) {
       window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
     }
+    // Until Compose draws its first frame.
+    window.decorView.setBackgroundColor(Color.parseColor(when (session.background) { "white" -> "#FFFFFF"; "gray" -> "#6B6B6B"; else -> "#000000" }))
     turn(session.orientation)
     val c = ReaderController(session, lifecycleScope, resources.displayMetrics.density) { what, e ->
       Log.w("Kizuna", "reader: $what", e)

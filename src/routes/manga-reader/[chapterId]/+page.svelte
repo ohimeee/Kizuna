@@ -1082,7 +1082,7 @@
 
 <svelte:window onkeydown={onKey} />
 
-<div class="reader" class:native={native && loading}>
+<div class="reader" style:background={native && loading ? { black: "#000", gray: "#6b6b6b", white: "#fff" }[s.mangaBackground] : null}>
   {#if s.mangaColorFilter && s.mangaFilterAlpha > 0}<div class="tint" style:background={s.mangaFilterColor} style:opacity={s.mangaFilterAlpha / 100} style:mix-blend-mode={s.mangaFilterBlend}></div>{/if}
   {#if s.mangaDim > 0}<div class="dim" style:opacity={s.mangaDim / 100}></div>{/if}
   {#if flash}<div class="flash" style:background={flash}></div>{/if}
@@ -1353,7 +1353,6 @@
   /* Fills the shell (the whole screen: readers get no top padding there); the bars keep clear of
      the status bar and home indicator themselves, as in the novel reader. */
   .reader { position: relative; height: 100%; overflow: hidden; background: #111; color: #eee; }
-  .reader.native { background: #000; } /* the native reader's black */
   .stage { height: 100%; overflow: auto; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; container-type: size; }
   .stage.bg-gray { background: #6b6b6b; }
   .stage.bg-white { background: #fff; }
