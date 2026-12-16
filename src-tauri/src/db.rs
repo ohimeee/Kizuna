@@ -368,6 +368,27 @@ impl Db {
         Ok(out)
     }
 
+    /// Memory for SQLite's page cache, in KiB (its default is 2000). A big import with the default
+    /// keeps writing pages out and reading them back.
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    pub fn set_cache_kib(&self, kib: u32) -> Result<()> {
+        Ok(self.conn().pragma_update(None, "cache_size", -i64::from(kib))?)
+    }
+
+    /// Files titles of these sources under novels: a restore that didn't know a newer novel plugin
+    /// took them for manga. Returns how many changed.
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    pub fn mark_novel_sources<'a>(&self, ids: impl Iterator<Item = &'a str>) -> Result<usize> {
+        self.transaction(|tx| {
+            let mut stmt = tx.prepare("UPDATE novels SET kind = 'novel' WHERE source_id = ?1 AND kind = 'manga'")?;
+            let mut changed = 0;
+            for id in ids {
+                changed += stmt.execute([id])?;
+            }
+            Ok(changed)
+        })
+    }
+
     /// Library titles per source: (source id, "novel" or "manga", titles).
     pub fn library_sources(&self) -> Result<Vec<(String, String, usize)>> {
         let conn = self.conn();
@@ -1106,6 +1127,23 @@ mod tests {
         // Same ids the second time.
         assert_eq!(db.upsert_listed_page("9", "manga", &items).unwrap(), saved);
         let _ = std::fs::remove_file(&dir);
+    }
+
+    #[test]
+    fn novel_sources_taken_for_manga_are_refiled() {
+        let dir = std::env::temp_dir().join(format!("kizuna-test-refile-{}.db", now_ms()));
+        let db = Db::open(&dir).unwrap();
+        for (source, url) in [("7", "/n"), ("8", "/m")] {
+            let id = db.upsert_listed(source, url, "T", None, "manga").unwrap();
+            db.set_favorite(id, true).unwrap();
+        }
+        assert_eq!(db.mark_novel_sources(["7", "99"].into_iter()).unwrap(), 1);
+        assert_eq!(db.mark_novel_sources(["7", "99"].into_iter()).unwrap(), 0);
+        let mut kinds: Vec<_> = db.library_sources().unwrap().into_iter().map(|(s, k, _)| (s, k)).collect();
+        kinds.sort();
+        assert_eq!(kinds, [("7".to_string(), "novel".to_string()), ("8".to_string(), "manga".to_string())]);
+        drop(db);
+        let _ = std::fs::remove_file(dir);
     }
 
     #[test]

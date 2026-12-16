@@ -127,11 +127,16 @@ pub async fn sources_installed(state: Shared<'_>) -> CmdResult<Vec<InstalledSour
 
 #[tauri::command]
 pub async fn sources_index(state: Shared<'_>, url: Option<String>) -> CmdResult<Vec<IndexEntry>> {
-    blocking(&state, move |_| match url {
+    blocking(&state, move |_s| match url {
         Some(u) => plugins::fetch_index(&u),
         // The default listing: novel sources only. Manga on Android comes from Mihon
         // extension repos (index.min.json), not the iOS JS manga sources.
-        None => plugins::fetch_index(plugins::DEFAULT_INDEX_URL),
+        None => {
+            let index = plugins::fetch_index(plugins::DEFAULT_INDEX_URL)?;
+            #[cfg(target_os = "android")]
+            refile_novels(_s, &index)?;
+            Ok(index)
+        }
     })
     .await
 }
@@ -2070,13 +2075,22 @@ pub async fn backup_import(app: tauri::AppHandle, state: Shared<'_>, request: ta
     let res = blocking_widget(&state, move |s| {
         let t = std::time::Instant::now();
         // The novel source catalog (see `source_kinds`) downloads while the file is parsed; it's
-        // only waited for when the backup uses a source that isn't installed here.
+        // only waited for when the backup uses a source that isn't installed here. Android doesn't
+        // wait for it at all: see `catalog_after_restore`.
+        #[cfg(not(target_os = "android"))]
         let index = std::thread::spawn(|| plugins::fetch_index(plugins::DEFAULT_INDEX_URL));
         let backup = crate::backup::parse(&bytes)?;
         let parsed_ms = t.elapsed().as_millis();
+        #[cfg(not(target_os = "android"))]
         let kinds = source_kinds_with(s, &backup, move || {
             index.join().unwrap_or_else(|_| Err(anyhow::anyhow!("loading the novel source list failed")))
         })?;
+        #[cfg(target_os = "android")]
+        let kinds = {
+            let mut kinds = source_kinds_with(s, &backup, || Ok(Vec::new()))?;
+            kinds.novel.extend(plugins::KNOWN_NOVEL_PLUGINS.iter().map(|(id, lang)| plugins::generate_id(id, lang).to_string()));
+            kinds
+        };
         let kinds_ms = t.elapsed().as_millis();
         // Android shows the progress (backupImport.svelte.ts), a few times a second at most.
         let mut last: Option<std::time::Instant> = None;
@@ -2087,8 +2101,13 @@ pub async fn backup_import(app: tauri::AppHandle, state: Shared<'_>, request: ta
                 let _ = app.emit("backup-import-progress", serde_json::json!({ "done": done, "total": total }));
             }
         };
+        #[cfg(target_os = "android")]
+        s.db.set_cache_kib(64 * 1024)?;
+        let imported = crate::backup::import_with(&s.db, &backup, &kinds, report);
+        #[cfg(target_os = "android")]
+        s.db.set_cache_kib(2000)?;
         #[cfg_attr(not(target_os = "android"), allow(unused_mut))]
-        let (mut summary, repos) = crate::backup::import_with(&s.db, &backup, &kinds, report)?;
+        let (mut summary, repos) = imported?;
         // Android keeps a "Sources to install" list in Browse: the names come from the backup, and
         // the summary lists the same sources (the ones library titles use, not only history).
         #[cfg(target_os = "android")]
@@ -2111,6 +2130,10 @@ pub async fn backup_import(app: tauri::AppHandle, state: Shared<'_>, request: ta
         Ok(BackupImportResult { summary, repos })
     })
     .await;
+    #[cfg(target_os = "android")]
+    if res.is_ok() {
+        catalog_after_restore(Arc::clone(state.inner()));
+    }
     // A big restore can outlast a trip to another app: say when it's done (Android posts this only
     // while Kizuna isn't in front; in front, the restore dialog shows the result).
     #[cfg(target_os = "android")]
@@ -2127,6 +2150,26 @@ pub async fn backup_import(app: tauri::AppHandle, state: Shared<'_>, request: ta
         Err(e) => crate::android_bg::notify_restore("Restore failed", e),
     }
     res
+}
+
+/// Loads the novel catalog after a restore and files titles of novel plugins newer than this
+/// version under novels. Offline it does nothing; opening the source list does the same later.
+#[cfg(target_os = "android")]
+fn catalog_after_restore(state: Arc<AppState>) {
+    std::thread::spawn(move || {
+        if let Err(e) = plugins::fetch_index(plugins::DEFAULT_INDEX_URL).and_then(|index| refile_novels(&state, &index)) {
+            crate::log_warn!("backup", "novel source list after a restore: {e:#}");
+        }
+    });
+}
+
+#[cfg(target_os = "android")]
+fn refile_novels(s: &AppState, index: &[IndexEntry]) -> anyhow::Result<()> {
+    let changed = s.db.mark_novel_sources(index.iter().map(|e| e.source_id.as_str()))?;
+    if changed > 0 {
+        crate::log_info!("backup", "{changed} restored titles are novels, not manga");
+    }
+    Ok(())
 }
 
 /// Settings key: source id -> name, for sources that aren't installed (from restored backups and

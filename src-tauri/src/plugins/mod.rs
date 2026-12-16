@@ -15,6 +15,21 @@ pub use engine::Call;
 pub const DEFAULT_INDEX_URL: &str =
     "https://raw.githubusercontent.com/ohimeee/Kizuna/main/novel-sources/index.json";
 
+/// The catalog's novel plugins (id, lang) when this version was built, so an Android restore can
+/// tell novels from manga without waiting for the download. Newer plugins are sorted out when the
+/// catalog arrives (`Db::mark_novel_sources`).
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub const KNOWN_NOVEL_PLUGINS: &[(&str, &str)] = &[
+    ("royalroad", "en"),
+    ("webnovel", "en"),
+    ("novelfire", "en"),
+    ("novelarrow", "en"),
+    ("novelphoenix", "en"),
+    ("azurechronicles", "en"),
+    ("wtrlab", "en"),
+    ("wattpad", "en"),
+];
+
 /// Kizuna's JS manga sources (kind "manga"). Kept apart from the novel index, which the Android
 /// app also reads and which must stay novel-only.
 pub const MANGA_INDEX_URL: &str = "https://raw.githubusercontent.com/ohimeee/Kizuna-iOS/main/manga-sources/index.json";
@@ -426,6 +441,15 @@ pub fn fetch_index(url: &str) -> Result<Vec<IndexEntry>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn known_novel_plugins_cover_the_catalog() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../novel-sources/index.json");
+        let list: Vec<IndexEntry> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        for e in &list {
+            assert!(KNOWN_NOVEL_PLUGINS.contains(&(e.id.as_str(), e.lang.as_str())), "add {} to KNOWN_NOVEL_PLUGINS", e.id);
+        }
+    }
 
     #[test]
     fn id_matches_mihon_scheme() {
