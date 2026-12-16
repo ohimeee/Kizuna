@@ -21,12 +21,12 @@ describe("library update messages", () => {
     expect(failureText([fail("A", "offline"), fail("B", "offline")])).toBe("You seem to be offline. 2 titles weren't checked.");
   });
 
-  it("shows one message on Android and doesn't claim unchecked titles have nothing new", () => {
+  it("says what was found and what failed separately on Android, and doesn't claim unchecked titles have nothing new", () => {
     const f = [fail("NovelFire", "down"), fail("NovelFire", "down")];
     const texts = (r: LibraryUpdateResult) => updateMessages(r, true).map((m) => m.text);
-    expect(texts(result({ failures: f }))).toEqual(["NovelFire is down right now. 2 titles weren't checked. No new chapters in the rest."]);
+    expect(texts(result({ failures: f }))).toEqual(["No new chapters", "NovelFire is down right now. 2 titles weren't checked."]);
     expect(texts(result({ failures: f, checked: 2 }))).toEqual(["NovelFire is down right now. 2 titles weren't checked."]);
-    expect(texts(result({ failures: f, newChapters: 3 }))).toEqual(["3 new chapters. NovelFire is down right now. 2 titles weren't checked."]);
+    expect(texts(result({ failures: f, newChapters: 3 }))).toEqual(["3 new chapters", "NovelFire is down right now. 2 titles weren't checked."]);
     expect(texts(result({}))).toEqual(["No new chapters"]);
   });
 

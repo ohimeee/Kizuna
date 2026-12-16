@@ -9,8 +9,8 @@
   export function toast(text: string, action?: Toast["action"], ms = 4000) {
     const id = next++;
     logToast(text);
-    // Android: one message at a time, like a snackbar. Tapping fast used to fill the screen with them.
-    if (isAndroid) list = [{ id, text, action }];
+    // Android: two messages at most, and never the same one twice. Tapping fast used to fill the screen.
+    if (isAndroid) list = [...list.filter((t) => t.text !== text).slice(-1), { id, text, action }];
     else list.push({ id, text, action });
     setTimeout(() => (list = list.filter((t) => t.id !== id)), ms);
   }

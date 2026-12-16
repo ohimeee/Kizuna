@@ -249,6 +249,11 @@
     box-sizing: border-box;
   }
   .shell.immersive { padding-top: 0; }
+  /* Android on its side: the pages' own 16px margin counts towards the camera's gap. */
+  :global(html.android) .shell:not(.immersive) {
+    padding-left: max(0px, var(--safe-left) - 16px);
+    padding-right: max(0px, var(--safe-right) - 16px);
+  }
   .app {
     display: flex;
     flex: 1;

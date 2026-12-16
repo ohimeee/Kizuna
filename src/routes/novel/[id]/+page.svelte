@@ -17,6 +17,8 @@
   import { toast } from "$lib/components/Toasts.svelte";
   import { relativeDay, upcomingDay, daysUntil } from "$lib/format";
   import { openUrl } from "@tauri-apps/plugin-opener";
+  import { pageAddress } from "$lib/webPage";
+  import SiteMenu from "$lib/components/SiteMenu.svelte";
   import { tick, untrack } from "svelte";
   import type { Snapshot } from "./$types";
   import { navState, restoreScrollTop } from "$lib/scrollRestore";
@@ -36,8 +38,11 @@
   const isLocal = $derived(view?.novel.kind === "manga" && view?.novel.sourceId === "0");
   /** The title's page on the source's site (manga plugins store site paths). */
   const siteUrl = $derived(view ? webUrl(view.novel.url, view.source?.baseUrl) : "");
-  function share() {
-    if (view) api.shareLink(siteUrl, view.novel.title).catch((e) => toast(errorText(e)));
+  async function share() {
+    if (!view) return;
+    const { id, title } = view.novel;
+    const page = isAndroid ? await pageAddress(id, siteUrl) : siteUrl;
+    api.shareLink(page, title).catch((e) => toast(errorText(e)));
   }
   let error = $state<string | null>(null);
   let refreshing = $state(false);
@@ -532,7 +537,8 @@
       <button class="icon-btn" title="Refresh" disabled={refreshing || !view} onclick={refresh}><Icon name="refresh" class={refreshing ? "spin" : ""} /></button>
       {#if view && !isLocal}
         {#if isMobile}<button class="icon-btn" title="Share" onclick={share}><Icon name={isIOS ? "ios_share" : "share"} /></button>{/if}
-        <button class="icon-btn" title="Open in browser" onclick={() => view && openUrl(siteUrl)}><Icon name="open_in_new" /></button>
+        {#if isAndroid}<SiteMenu id={view.novel.id} url={siteUrl} />
+        {:else}<button class="icon-btn" title="Open in browser" onclick={() => view && openUrl(siteUrl)}><Icon name="open_in_new" /></button>{/if}
       {/if}
     {/if}
   </header>
@@ -851,8 +857,8 @@
     position: absolute;
     z-index: 0;
     top: calc(-1 * var(--safe-top));
-    left: 0;
-    right: 0;
+    left: calc(-1 * var(--safe-left));
+    right: calc(-1 * var(--safe-right));
     height: calc(var(--safe-top) + 300px);
     overflow: hidden;
     pointer-events: none;

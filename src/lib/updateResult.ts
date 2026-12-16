@@ -1,5 +1,5 @@
-// What to say after a library update. Android: one readable message. The full errors are in the
-// app log (src-tauri/src/errors.rs).
+// What to say after a library update. Android: what was found, and separately which sites had
+// problems, in readable words. The full errors are in the app log (src-tauri/src/errors.rs).
 import { updateSummary, type LibraryUpdateResult, type UpdateFailure } from "./api";
 
 export interface Message { text: string; ms?: number }
@@ -45,6 +45,5 @@ export function updateMessages(r: LibraryUpdateResult, android: boolean): Messag
   const failed = failureText(r.failures);
   // Nothing was checked: "No new chapters" would be a guess.
   if (!r.newChapters && r.failures.length >= r.checked) return [{ text: failed, ms: 8000 }];
-  const found = r.newChapters ? updateSummary(r) : "No new chapters in the rest";
-  return [{ text: r.newChapters ? `${found}. ${failed}` : `${failed} ${found}.`, ms: 8000 }];
+  return [{ text: updateSummary(r), ms: 8000 }, { text: failed, ms: 8000 }];
 }
