@@ -20,7 +20,7 @@
   import { progressPercent, splitNovelParagraphs, withChapterTitle } from "$lib/reader/paragraphs";
   import { paragraphHtml, paragraphText, type TextHighlight } from "$lib/reader/richtext";
   import { findMatches, isSearchable, MAX_SEARCH_MATCHES, MIN_SEARCH_LENGTH, SEARCH_DEBOUNCE_MS } from "$lib/reader/search";
-  import { READER_THEMES, settings } from "$lib/settings.svelte";
+  import { readerColours, settings } from "$lib/settings.svelte";
   import { formatTime } from "$lib/format";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { openWebView } from "$lib/webPage";
@@ -88,9 +88,7 @@
   const percent = $derived(progressPercent(firstVisible, paragraphs.length, atEnd));
 
   // ---- theme ------------------------------------------------------------------------------
-  const pageColors = $derived(
-    s.readerTheme === "follow" ? { bg: "var(--background)", fg: "var(--on-background)" } : READER_THEMES[s.readerTheme],
-  );
+  const pageColors = $derived(readerColours(s));
   const fontCss = $derived(
     ({
       original: "var(--font-ui)",

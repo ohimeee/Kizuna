@@ -5,7 +5,7 @@ import { isAndroid } from "./platform";
 import type { TapInvert, TapLayout } from "./reader/tapZones";
 import { DEFAULT_CHAPTER_PREFS, type ChapterPrefs } from "./chapterPrefs";
 
-export type ReaderTheme = "follow" | "light" | "sepia" | "mint" | "gray" | "black";
+export type ReaderTheme = "follow" | "light" | "sepia" | "mint" | "gray" | "black" | "custom";
 export type TextAlign = "left" | "center" | "justify" | "right";
 export type ReaderFont = "original" | "serif" | "sans" | "mono" | "lora" | "nunito";
 export type ThemeMode = "system" | "light" | "dark";
@@ -175,6 +175,9 @@ export const defaults = {
   lineSpacing: 1.4,
   contentPadding: 16,
   readerTheme: "follow" as ReaderTheme,
+  /** The "custom" reader theme's colours ("#rrggbb"); empty until it's first picked. */
+  readerCustomBg: "",
+  readerCustomFg: "",
   textAlign: "left" as TextAlign,
   fontFamily: "original" as ReaderFont,
   /** Desktop only: max width of the text column in px (phones are always full width). */
@@ -201,13 +204,20 @@ export const READER_LIMITS = {
 } as const;
 
 /** Same colors as Android's NovelReaderTheme enum. */
-export const READER_THEMES: Record<Exclude<ReaderTheme, "follow">, { bg: string; fg: string }> = {
+export const READER_THEMES: Record<Exclude<ReaderTheme, "follow" | "custom">, { bg: string; fg: string }> = {
   light: { bg: "#ffffff", fg: "#1a1a1a" },
   sepia: { bg: "#f4ecd8", fg: "#5b4636" },
   mint: { bg: "#e0ede4", fg: "#203a2c" },
   gray: { bg: "#2b2b2b", fg: "#e0e0e0" },
   black: { bg: "#000000", fg: "#d0d0d0" },
 };
+
+/** The page and text colours to read with. */
+export function readerColours(v: Pick<Settings, "readerTheme" | "readerCustomBg" | "readerCustomFg">): { bg: string; fg: string } {
+  if (v.readerTheme === "follow") return { bg: "var(--background)", fg: "var(--on-background)" };
+  if (v.readerTheme !== "custom") return READER_THEMES[v.readerTheme];
+  return { bg: v.readerCustomBg || READER_THEMES.sepia.bg, fg: v.readerCustomFg || READER_THEMES.sepia.fg };
+}
 
 class SettingsStore {
   values = $state<Settings>({ ...defaults });

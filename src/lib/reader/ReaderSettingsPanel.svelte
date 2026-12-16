@@ -3,7 +3,9 @@
   // no TTS by request). A side drawer on desktop; on Android phones a bottom sheet that leaves the
   // page in view, to see what a change does (like the manga reader's, ReaderSheets.kt).
   import Icon from "$lib/components/Icon.svelte";
-  import { READER_LIMITS, READER_THEMES, settings, type ReaderFont, type ReaderTheme, type TextAlign } from "$lib/settings.svelte";
+  import ColourSliders from "$lib/components/ColourSliders.svelte";
+  import { contrast, isHex } from "$lib/colour";
+  import { READER_LIMITS, READER_THEMES, readerColours, settings, type ReaderFont, type ReaderTheme, type TextAlign } from "$lib/settings.svelte";
   import { isAndroid } from "$lib/platform";
   import { sheetDrag } from "$lib/sheetDrag";
 
@@ -15,6 +17,25 @@
     { id: "follow", label: "System", bg: "var(--background)", fg: "var(--on-background)" },
     ...Object.entries(READER_THEMES).map(([id, c]) => ({ id: id as ReaderTheme, label: id[0].toUpperCase() + id.slice(1), ...c })),
   ];
+
+  // ---- your own colours (Android only for now) ----
+  let editing = $state<"readerCustomBg" | "readerCustomFg">("readerCustomBg");
+  const custom = $derived(readerColours({ ...v, readerTheme: "custom" }));
+  const hardToRead = $derived(contrast(custom.bg, custom.fg) < 3);
+
+  function pickCustom() {
+    if (v.readerTheme === "custom") return;
+    if (!v.readerCustomBg) {
+      // The first time, start from the colours on screen.
+      const css = getComputedStyle(document.documentElement);
+      const now = readerColours(v);
+      const hex = (c: string, name: string, or: string) => [c, css.getPropertyValue(name).trim()].find(isHex) ?? or;
+      settings.set("readerCustomBg", hex(now.bg, "--background", custom.bg));
+      settings.set("readerCustomFg", hex(now.fg, "--on-background", custom.fg));
+    }
+    settings.set("readerTheme", "custom");
+  }
+
   const aligns: { id: TextAlign; icon: string }[] = [
     { id: "left", icon: "format_align_left" },
     { id: "center", icon: "format_align_center" },
@@ -84,7 +105,28 @@
               {#if v.readerTheme === t.id}<Icon name="check" size={20} />{:else}Aa{/if}
             </button>
           {/each}
+          {#if isAndroid}
+            <button class="swatch rainbow" class:on={v.readerTheme === "custom"} title="Your own colours" aria-label="Your own colours" onclick={pickCustom}>
+              <span style:background={custom.bg} style:color={custom.fg}>{#if v.readerTheme === "custom"}<Icon name="check" size={20} />{:else}Aa{/if}</span>
+            </button>
+          {/if}
         </div>
+        {#if isAndroid && v.readerTheme === "custom"}
+          <div class="seg words">
+            <button class:on={editing === "readerCustomBg"} onclick={() => (editing = "readerCustomBg")}>Background</button>
+            <button class:on={editing === "readerCustomFg"} onclick={() => (editing = "readerCustomFg")}>Text</button>
+          </div>
+          {#key editing}
+            <ColourSliders
+              value={editing === "readerCustomBg" ? custom.bg : custom.fg}
+              ontry={(c) => (settings.values[editing] = c)}
+              onpick={(c) => settings.set(editing, c)}
+            />
+          {/key}
+          {#if hardToRead}
+            <div class="body-small warn"><Icon name="warning" size={16} />These two colours are close, so the text is hard to read</div>
+          {/if}
+        {/if}
       </div>
 
       <div class="row">
@@ -243,6 +285,12 @@
     font-weight: 600;
   }
   .swatch.on { box-shadow: 0 0 0 3px var(--primary); }
+  .rainbow { padding: 0; border: none; background: conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+  .rainbow span { display: grid; place-items: center; width: 75%; height: 75%; border-radius: 50%; }
+  /* Seven of them on one row, down to a 320 px wide phone. */
+  :global(html.android) .swatches { flex-wrap: nowrap; gap: 8px; }
+  :global(html.android) .swatch { flex: 1 1 0; min-width: 0; max-width: 48px; height: auto; aspect-ratio: 1; padding: 0; }
+  .warn { display: flex; align-items: center; gap: 6px; color: var(--error); }
   .seg { display: flex; border: 1px solid var(--outline); border-radius: 20px; overflow: hidden; }
   .seg button {
     display: grid;
@@ -253,6 +301,8 @@
     background: none;
     color: var(--on-surface-variant);
   }
+  .seg.words { align-self: flex-start; }
+  .seg.words button { width: auto; padding: 0 16px; font-weight: 500; }
   .seg button + button { border-left: 1px solid var(--outline); }
   .seg button.on { background: var(--secondary-container); color: var(--on-secondary-container); }
   .fonts { display: flex; flex-wrap: wrap; gap: 8px; }
