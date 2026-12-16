@@ -3,13 +3,17 @@
 import { toast } from "$lib/components/Toasts.svelte";
 import { api, errorText, type BackupImportResult } from "./api";
 import { settings } from "./settings.svelte";
-import { isMobile } from "./platform";
+import { listen } from "@tauri-apps/api/event";
+import { isAndroid, isMobile } from "./platform";
 
 class BackupImportStore {
   importing = $state(false);
   result = $state<BackupImportResult | null>(null);
   reposAdded = $state(0);
   dialogOpen = $state(false);
+  /** Android: titles restored so far; null while the backup is being read. */
+  progress = $state<{ done: number; total: number } | null>(null);
+  progressOpen = $state(false);
 
   /** Opens the file picker; must run from a click. */
   pick() {
@@ -34,17 +38,27 @@ class BackupImportStore {
   async runBytes(bytes: Uint8Array) {
     if (this.importing) return;
     this.importing = true;
+    let stop: (() => void) | undefined;
     try {
+      if (isAndroid) {
+        this.progress = null;
+        this.progressOpen = true;
+        stop = await listen<{ done: number; total: number }>("backup-import-progress", (e) => (this.progress = e.payload));
+      }
       const result = await api.backupImport(bytes);
       const known = new Set(settings.values.mangaRepos);
       const fresh = [...new Set(result.repos.map((r) => r.trim()))].filter((r) => r && !known.has(r));
       if (fresh.length) settings.set("mangaRepos", [...settings.values.mangaRepos, ...fresh]);
       this.reposAdded = fresh.length;
+      // A restore asks for its sources again, also ones removed from "Sources to install" before.
+      if (isAndroid && settings.values.dismissedSources.length) settings.set("dismissedSources", []);
       this.result = result;
       this.dialogOpen = true;
     } catch (err) {
       toast(`Couldn't import: ${errorText(err)}`);
     } finally {
+      stop?.();
+      this.progressOpen = false;
       this.importing = false;
     }
   }

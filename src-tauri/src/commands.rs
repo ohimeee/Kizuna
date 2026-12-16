@@ -78,7 +78,7 @@ where
     tauri::async_runtime::spawn_blocking(move || f(&state))
         .await
         .map_err(|e| e.to_string())?
-        .map_err(|e| format!("{e:#}"))
+        .map_err(|e| crate::errors::user_text(&e))
 }
 
 /// Runs `blocking`, then refreshes the home-screen widget (Android) when it succeeded: for
@@ -490,6 +490,8 @@ pub struct LibraryUpdateResult {
     pub new_chapters: usize,
     pub checked: usize,
     pub errors: Vec<String>,
+    /// The same failures with their source, for a readable message in the app.
+    pub failures: Vec<UpdateFailure>,
     /// Titles that got new chapters, for the update notification.
     pub updated: Vec<UpdatedTitle>,
     /// New chapters downloaded (Android background update) or queued (in the app) because of
@@ -502,6 +504,16 @@ pub struct LibraryUpdateResult {
     pub skipped: usize,
     /// Setting `hideNotificationContent`: the background job's notification leaves out titles.
     pub hide_content: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateFailure {
+    pub title: String,
+    pub source_id: String,
+    pub source_name: Option<String>,
+    /// See `errors::update_failure_kind`.
+    pub kind: &'static str,
 }
 
 /// Library update rules from settings (More -> Library).
@@ -605,7 +617,7 @@ pub fn update_library(
     category: Option<i64>,
     mut progress: impl FnMut(usize, usize, &str),
 ) -> anyhow::Result<LibraryUpdateResult> {
-    let mut res = LibraryUpdateResult { new_chapters: 0, checked: 0, errors: vec![], updated: vec![], downloads: 0, started: db::now_ms(), skipped: 0, hide_content: false };
+    let mut res = LibraryUpdateResult { new_chapters: 0, checked: 0, errors: vec![], failures: vec![], updated: vec![], downloads: 0, started: db::now_ms(), skipped: 0, hide_content: false };
     res.hide_content = s.db.settings()?.get("hideNotificationContent").and_then(|v| v.as_bool()) == Some(true);
     let mut rules = UpdateRules::from_settings(&s.db.settings()?);
     if category.is_some() {
@@ -734,6 +746,7 @@ pub fn update_library(
     if marks != unreachable {
         s.db.set_setting(UNREACHABLE_KEY, &serde_json::to_value(&marks)?)?;
     }
+    let names = if outcomes.iter().any(|o| o.4.is_err()) { known_source_names(s)? } else { Default::default() };
     for (_, title, id, category_ids, outcome) in outcomes {
         res.checked += 1;
         match outcome {
@@ -742,7 +755,13 @@ pub fn update_library(
                 res.new_chapters += c;
                 res.updated.push(UpdatedTitle { id, title, new_chapters: c, category_ids });
             }
-            Err(e) => res.errors.push(format!("{title}: {e:#}")),
+            Err(e) => {
+                let error = format!("{e:#}");
+                res.errors.push(format!("{title}: {error}"));
+                let source_id = source_of.get(&id).cloned().unwrap_or_default();
+                let source_name = names.get(&source_id).cloned();
+                res.failures.push(UpdateFailure { title, source_id, source_name, kind: crate::errors::update_failure_kind(&error) });
+            }
         }
     }
     progress(total, total, "");
@@ -1482,6 +1501,11 @@ fn cache_manga_sources(s: &AppState, exts: &[InstalledExtension]) -> anyhow::Res
             )
         })
         .collect();
+    // A removed extension's source names stay known, for "Sources to install".
+    if let Some(old) = s.db.settings()?.get(MANGA_SOURCE_CACHE).and_then(|v| v.as_object()) {
+        let gone = old.iter().filter(|(id, _)| !map.contains_key(*id));
+        remember_source_names(s, gone.filter_map(|(id, v)| Some((id.clone(), v.get("name")?.as_str()?.to_string()))))?;
+    }
     s.db.set_setting(MANGA_SOURCE_CACHE, &serde_json::Value::Object(map))
 }
 
@@ -1871,7 +1895,7 @@ pub async fn native_reader_open(session: serde_json::Value) -> CmdResult<serde_j
     #[cfg(target_os = "android")]
     {
         // Open for as long as the user reads: wait off the async runtime.
-        return tauri::async_runtime::spawn_blocking(move || crate::native_reader::open(&session).map_err(|e| format!("{e:#}")))
+        return tauri::async_runtime::spawn_blocking(move || crate::native_reader::open(&session).map_err(|e| crate::errors::user_text(&e)))
             .await
             .map_err(|e| e.to_string())?;
     }
@@ -1944,7 +1968,7 @@ pub struct BackupImportResult {
 /// Imports a Kizuna Android / Mihon backup. The request body is the file's raw bytes, or on
 /// Android (whose IPC can't carry a raw body) `{ "base64": "..." }`.
 #[tauri::command]
-pub async fn backup_import(state: Shared<'_>, request: tauri::ipc::Request<'_>) -> CmdResult<BackupImportResult> {
+pub async fn backup_import(app: tauri::AppHandle, state: Shared<'_>, request: tauri::ipc::Request<'_>) -> CmdResult<BackupImportResult> {
     let bytes = match request.body() {
         tauri::ipc::InvokeBody::Raw(bytes) => bytes.clone(),
         tauri::ipc::InvokeBody::Json(v) => {
@@ -1964,7 +1988,27 @@ pub async fn backup_import(state: Shared<'_>, request: tauri::ipc::Request<'_>) 
             index.join().unwrap_or_else(|_| Err(anyhow::anyhow!("loading the novel source list failed")))
         })?;
         let kinds_ms = t.elapsed().as_millis();
-        let (summary, repos) = crate::backup::import(&s.db, &backup, &kinds)?;
+        // Android shows the progress (backupImport.svelte.ts), a few times a second at most.
+        let mut last: Option<std::time::Instant> = None;
+        let report = |done: usize, total: usize| {
+            use tauri::Emitter;
+            if cfg!(target_os = "android") && (done == total || last.is_none_or(|t| t.elapsed().as_millis() >= 80)) {
+                last = Some(std::time::Instant::now());
+                let _ = app.emit("backup-import-progress", serde_json::json!({ "done": done, "total": total }));
+            }
+        };
+        #[cfg_attr(not(target_os = "android"), allow(unused_mut))]
+        let (mut summary, repos) = crate::backup::import_with(&s.db, &backup, &kinds, report)?;
+        // Android keeps a "Sources to install" list in Browse: the names come from the backup, and
+        // the summary lists the same sources (the ones library titles use, not only history).
+        #[cfg(target_os = "android")]
+        {
+            remember_source_names(s, backup.sources.iter().map(|(id, name)| (id.to_string(), name.clone())))?;
+            summary.missing_sources = missing_sources(s)?
+                .into_iter()
+                .map(|m| crate::backup::MissingSource { name: m.name, kind: m.kind, entries: m.titles })
+                .collect();
+        }
         crate::log_info!(
             "backup",
             "restore: {} titles, {} chapters in {} ms (parse {parsed_ms} ms, sources {} ms, database {} ms)",
@@ -1993,6 +2037,74 @@ pub async fn backup_import(state: Shared<'_>, request: tauri::ipc::Request<'_>) 
         Err(e) => crate::android_bg::notify_restore("Restore failed", e),
     }
     res
+}
+
+/// Settings key: source id -> name, for sources that aren't installed (from restored backups and
+/// removed extensions).
+const SOURCE_NAMES_KEY: &str = "knownSourceNames";
+
+fn remember_source_names(s: &AppState, names: impl Iterator<Item = (String, String)>) -> anyhow::Result<()> {
+    let mut known = s.db.settings()?.get(SOURCE_NAMES_KEY).and_then(|v| v.as_object()).cloned().unwrap_or_default();
+    let before = known.clone();
+    known.extend(names.filter(|(_, n)| !n.is_empty()).map(|(id, n)| (id, serde_json::Value::String(n))));
+    if known == before {
+        return Ok(());
+    }
+    s.db.set_setting(SOURCE_NAMES_KEY, &serde_json::Value::Object(known))
+}
+
+/// `source_names`, plus the remembered names of sources that aren't installed.
+fn known_source_names(s: &AppState) -> anyhow::Result<std::collections::HashMap<String, String>> {
+    let mut names = source_names(s)?;
+    if let Some(known) = s.db.settings()?.get(SOURCE_NAMES_KEY).and_then(|v| v.as_object()) {
+        for (id, n) in known {
+            if let Some(n) = n.as_str() {
+                names.entry(id.clone()).or_insert_with(|| n.to_string());
+            }
+        }
+    }
+    Ok(names)
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MissingLibrarySource {
+    pub id: String,
+    pub name: String,
+    /// "novel" or "manga".
+    pub kind: String,
+    /// Library titles that need it.
+    pub titles: usize,
+}
+
+/// Sources the library's titles need that aren't installed, most titles first.
+fn missing_sources(s: &AppState) -> anyhow::Result<Vec<MissingLibrarySource>> {
+    let mut installed: std::collections::HashSet<String> =
+        s.plugins.list().into_iter().filter_map(|(_, info)| info.ok().map(|i| i.id)).collect();
+    if let Some(cache) = s.db.settings()?.get(MANGA_SOURCE_CACHE).and_then(|v| v.as_object()) {
+        installed.extend(cache.keys().cloned());
+    }
+    installed.insert(LOCAL_SOURCE_ID.into());
+    let names = known_source_names(s)?;
+    let mut list: Vec<MissingLibrarySource> = s
+        .db
+        .library_sources()?
+        .into_iter()
+        .filter(|(id, ..)| !installed.contains(id))
+        .map(|(id, kind, titles)| MissingLibrarySource {
+            name: names.get(&id).cloned().unwrap_or_else(|| format!("Source {id}")),
+            id,
+            kind,
+            titles,
+        })
+        .collect();
+    list.sort_by(|a, b| b.titles.cmp(&a.titles).then(a.name.cmp(&b.name)));
+    Ok(list)
+}
+
+#[tauri::command]
+pub async fn sources_missing(state: Shared<'_>) -> CmdResult<Vec<MissingLibrarySource>> {
+    blocking(&state, missing_sources).await
 }
 
 /// Which of a backup's sources are novels, and what's installed here.
@@ -2527,6 +2639,42 @@ pub async fn downloads_open_folder(state: Shared<'_>, app: tauri::AppHandle) -> 
         Ok(())
     })
     .await
+}
+
+#[cfg(test)]
+mod missing_sources_tests {
+    use super::*;
+
+    #[test]
+    fn lists_what_library_titles_need() {
+        let dir = std::env::temp_dir().join(format!("kizuna-test-missing-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let s = AppState::open(&dir, dir.join("images")).unwrap();
+        s.db.transaction(|tx| {
+            for (source, url, kind, favorite) in
+                [("5", "/a", "manga", 1), ("5", "/b", "manga", 1), ("6", "/c", "novel", 1), ("7", "/d", "manga", 0), ("8", "/e", "manga", 1), ("0", "/f", "manga", 1)]
+            {
+                tx.execute(
+                    "INSERT INTO novels (source_id, url, title, favorite, kind) VALUES (?1, ?2, ?2, ?4, ?3)",
+                    rusqlite::params![source, url, kind, favorite],
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap();
+        s.db.set_setting(MANGA_SOURCE_CACHE, &serde_json::json!({ "8": { "name": "Installed" } })).unwrap();
+        remember_source_names(&s, [("5".to_string(), "Toonily".to_string()), ("9".to_string(), String::new())].into_iter()).unwrap();
+        let got = missing_sources(&s).unwrap();
+        let want = [("5", "Toonily", "manga", 2), ("6", "Source 6", "novel", 1)]
+            .map(|(id, name, kind, titles)| MissingLibrarySource { id: id.into(), name: name.into(), kind: kind.into(), titles });
+        assert_eq!(got, want);
+
+        // Removing an extension keeps its name.
+        cache_manga_sources(&s, &[]).unwrap();
+        assert!(missing_sources(&s).unwrap().iter().any(|m| m.id == "8" && m.name == "Installed"));
+        drop(s);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 #[cfg(test)]

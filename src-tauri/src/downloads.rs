@@ -13,7 +13,7 @@
 //!
 //! Progress is pushed to the UI as `download-progress` events.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -81,6 +81,8 @@ struct Inner {
     waiting_wifi: bool,
     /// Pages saved / total of each active manga chapter (for the Android notification).
     pages: HashMap<i64, (usize, usize)>,
+    /// Active chapters the user cancelled: their worker stops at the next page and saves nothing.
+    cancelled: HashSet<i64>,
 }
 
 pub struct Downloads {
@@ -377,7 +379,7 @@ impl Downloads {
         let mut inner = self.inner.lock().unwrap();
         for it in items {
             let dup = inner.queue.iter().any(|q| q.chapter_id == it.chapter_id)
-                || inner.active.iter().any(|a| a.chapter_id == it.chapter_id)
+                || (inner.active.iter().any(|a| a.chapter_id == it.chapter_id) && !inner.cancelled.contains(&it.chapter_id))
                 || self.is_downloaded(db, it.chapter_id);
             if !dup {
                 if !inner.sources.contains_key(&it.novel_id) {
@@ -401,6 +403,19 @@ impl Downloads {
             }
             keep
         });
+        // Not on iOS, whose queue screen only cancels waiting chapters.
+        if cfg!(not(target_os = "ios")) {
+            let Inner { active, cancelled, .. } = &mut *inner;
+            for a in active.iter().filter(|a| chapter_ids.contains(&a.chapter_id)) {
+                if cancelled.insert(a.chapter_id) {
+                    let _ = app.emit("download-progress", Progress::Removed { chapter_id: a.chapter_id });
+                }
+            }
+        }
+    }
+
+    fn is_cancelled(&self, chapter_id: i64) -> bool {
+        self.inner.lock().unwrap().cancelled.contains(&chapter_id)
     }
 
     /// Puts the queue in the order of `chapter_ids` (the UI's reordered list). Chapters it doesn't
@@ -423,7 +438,8 @@ impl Downloads {
 
     pub fn snapshot(&self) -> (Vec<QueueItem>, Vec<QueueItem>, bool, bool) {
         let inner = self.inner.lock().unwrap();
-        (inner.active.clone(), inner.queue.iter().cloned().collect(), inner.paused, inner.waiting_wifi)
+        let active = inner.active.iter().filter(|a| !inner.cancelled.contains(&a.chapter_id)).cloned().collect();
+        (active, inner.queue.iter().cloned().collect(), inner.paused, inner.waiting_wifi)
     }
 
     /// The next queued chapter a worker may take: the first whose source has nothing downloading,
@@ -501,7 +517,12 @@ impl Downloads {
             let _ = app.emit("download-progress", Progress::Downloading { chapter_id: item.chapter_id });
             let chapter_id = item.chapter_id;
             let progress = |done: usize, total: usize| {
-                dl.inner.lock().unwrap().pages.insert(chapter_id, (done, total));
+                let mut inner = dl.inner.lock().unwrap();
+                if inner.cancelled.contains(&chapter_id) {
+                    return;
+                }
+                inner.pages.insert(chapter_id, (done, total));
+                drop(inner);
                 let _ = app.emit("download-progress", Progress::Progress { chapter_id, done, total });
             };
             let pause = needs_pause(&state, &item);
@@ -509,7 +530,7 @@ impl Downloads {
                 Self::prefetch_next(&state, &item);
             }
             let result = fetch_and_save(&state, &item, &progress);
-            {
+            let cancelled = {
                 let mut inner = dl.inner.lock().unwrap();
                 inner.active.retain(|a| a.chapter_id != chapter_id);
                 inner.pages.remove(&chapter_id);
@@ -518,10 +539,15 @@ impl Downloads {
                 if !still_used {
                     inner.sources.remove(&novel_id);
                 }
+                inner.cancelled.remove(&chapter_id)
+            };
+            if cancelled && result.is_err() {
+                dl.wake.notify_all();
+                continue; // `cancel` told the UI already
             }
             let event = match result {
                 Ok(()) => Progress::Done { chapter_id: item.chapter_id, novel_id: item.novel_id },
-                Err(e) => Progress::Failed { chapter_id: item.chapter_id, error: format!("{e:#}") },
+                Err(e) => Progress::Failed { chapter_id: item.chapter_id, error: crate::errors::user_text(&e) },
             };
             let _ = app.emit("download-progress", event);
             if pause {
@@ -639,9 +665,10 @@ fn file_head(path: &Path) -> std::io::Result<Vec<u8>> {
     Ok(head)
 }
 
-/// A 1..=MAX_PARALLEL setting (default 1).
+/// A 1..=MAX_PARALLEL setting (default 1; Android the maximum, like settings.svelte.ts).
 fn parallel_setting(state: &AppState, key: &str) -> usize {
-    let n = state.db.settings().ok().and_then(|s| s.get(key).and_then(|v| v.as_u64())).unwrap_or(1) as usize;
+    let default = if cfg!(target_os = "android") { MAX_PARALLEL as u64 } else { 1 };
+    let n = state.db.settings().ok().and_then(|s| s.get(key).and_then(|v| v.as_u64())).unwrap_or(default) as usize;
     n.clamp(1, MAX_PARALLEL)
 }
 
@@ -756,6 +783,7 @@ pub(crate) fn fetch_and_save(state: &AppState, item: &QueueItem, progress: &(dyn
     let path = state.plugins.path_for(&novel.source_id)?;
     let text = plugins::content(&path, &chapter.url)?;
     anyhow::ensure!(!text.trim().is_empty(), "the source returned an empty chapter");
+    anyhow::ensure!(!state.downloads.is_cancelled(chapter.id), "cancelled");
     let rel = state.downloads.target(&state.db, &novel, &chapter, Some("txt"))?;
     let out = state.downloads.dir().join(&rel);
     std::fs::create_dir_all(out.parent().unwrap())?;
@@ -801,7 +829,7 @@ fn save_manga_chapter(state: &AppState, novel: &Novel, chapter: &Chapter, progre
     };
     anyhow::ensure!(!pages.is_empty(), "the source returned no pages");
     let listed_ms = started.elapsed().as_millis();
-    let as_cbz = state.db.settings().ok().and_then(|s| s.get("downloadAsCbz").and_then(|v| v.as_bool())) == Some(true);
+    let as_cbz = state.db.settings().ok().and_then(|s| s.get("downloadAsCbz").and_then(|v| v.as_bool())).unwrap_or(cfg!(target_os = "android"));
     let rel = state.downloads.target(&state.db, novel, chapter, as_cbz.then_some("cbz"))?;
     let out = state.downloads.dir().join(&rel);
     let tmp = part_path(&out);
@@ -847,7 +875,7 @@ fn save_manga_chapter(state: &AppState, novel: &Novel, chapter: &Chapter, progre
     std::thread::scope(|scope| {
         for _ in 0..workers {
             scope.spawn(|| loop {
-                if failed.lock().unwrap().is_some() {
+                if failed.lock().unwrap().is_some() || state.downloads.is_cancelled(chapter.id) {
                     return;
                 }
                 let i = next.fetch_add(1, Ordering::SeqCst);
@@ -865,6 +893,10 @@ fn save_manga_chapter(state: &AppState, novel: &Novel, chapter: &Chapter, progre
     });
     if let Some(e) = failed.into_inner().unwrap() {
         return Err(e);
+    }
+    if state.downloads.is_cancelled(chapter.id) {
+        let _ = std::fs::remove_dir_all(&tmp);
+        anyhow::bail!("cancelled");
     }
     let _ = remove_any(&out);
     if as_cbz {

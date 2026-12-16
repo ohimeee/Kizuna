@@ -368,6 +368,14 @@ impl Db {
         Ok(out)
     }
 
+    /// Library titles per source: (source id, "novel" or "manga", titles).
+    pub fn library_sources(&self) -> Result<Vec<(String, String, usize)>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare("SELECT source_id, kind, COUNT(*) FROM novels WHERE favorite = 1 GROUP BY source_id, kind")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? as usize)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     // ---- novels ------------------------------------------------------------------------
 
     /// Finds or creates the local row for a novel seen in a source listing; refreshes its

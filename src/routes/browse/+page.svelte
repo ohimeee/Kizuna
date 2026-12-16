@@ -8,8 +8,9 @@
   import { sources } from "$lib/sources.svelte";
   import MangaBrowse from "$lib/components/MangaBrowse.svelte";
   import { page } from "$app/state";
-  import { hasMihon, isMobile } from "$lib/platform";
+  import { hasMihon, isAndroid, isMobile } from "$lib/platform";
   import { settings } from "$lib/settings.svelte";
+  import MissingSources from "$lib/components/MissingSources.svelte";
   import { isPinned, splitPinned, togglePin } from "$lib/pins";
 
   // Novels and manga are separate lists. Desktop's Manga side is the Java engine (Mihon
@@ -178,6 +179,7 @@
 
   <div class="scroll">
     {#if tab === "sources"}
+      {#if isAndroid && sources.loaded}<MissingSources kind="novel" installed={sources.installed} />{/if}
       {#if sources.loaded && !hasSources}
         <div class="empty">
           <div class="face">(・o・;)</div>

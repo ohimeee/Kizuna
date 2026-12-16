@@ -5,7 +5,7 @@ NAMES = """calendar_month remove hourglass_empty cloud_off storage volunteer_act
 favorite filter_list sort check done_all bookmark lock download delete add edit extension public open_in_new
 chevron_left chevron_right keyboard_arrow_up keyboard_double_arrow_up vertical_align_top format_list_bulleted
 text_fields format_align_left format_align_center format_align_justify format_align_right palette info label
-drag_indicator arrow_upward arrow_downward more_vert error check_circle travel_explore update menu_book
+drag_handle pause drag_indicator arrow_upward arrow_downward more_vert error check_circle travel_explore update menu_book
 visibility visibility_off remove_done select_all light_mode dark_mode contrast fullscreen fullscreen_exit tune
 schedule battery_full language keyboard_arrow_down cancel warning folder sync play_arrow skip_previous
 skip_next list format_size line_weight padding width_normal auto_stories circle radio_button_unchecked

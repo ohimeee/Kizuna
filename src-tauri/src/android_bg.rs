@@ -320,7 +320,7 @@ pub extern "system" fn Java_app_kizuna_beta_BackupJob_00024Companion_nativeBacku
         let state = crate::commands::AppState::open(Path::new(&data_dir), Path::new(&cache_dir).join("image-cache"))?;
         let settings = state.db.settings()?;
         let num = |k: &str, d: u64| settings.get(k).and_then(Value::as_u64).unwrap_or(d);
-        let hours = num("autoBackupHours", 168) as u32;
+        let hours = num("autoBackupHours", 24) as u32;
         if hours == 0 {
             return Ok(serde_json::json!({ "name": null }).to_string());
         }

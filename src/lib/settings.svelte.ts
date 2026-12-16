@@ -1,6 +1,7 @@
 // App + reader settings, persisted in the SQLite settings table. Defaults mirror the Android
 // app's preferences (NovelReaderPreferences.kt) so the reader feels the same out of the box.
 import { api } from "./api";
+import { isAndroid } from "./platform";
 import type { TapInvert, TapLayout } from "./reader/tapZones";
 import { DEFAULT_CHAPTER_PREFS, type ChapterPrefs } from "./chapterPrefs";
 
@@ -93,13 +94,14 @@ export const defaults = {
   downloadOnlyWifi: false,
   /** Chapters from this many sources download at once (one chapter per source), and this many
    *  pages of a manga chapter at once. 1..5. */
-  downloadParallelSources: 1,
-  downloadParallelPages: 1,
+  // Android starts at the fastest, like Mihon (downloads.rs `parallel_setting` has the same default).
+  downloadParallelSources: isAndroid ? 5 : 1,
+  downloadParallelPages: isAndroid ? 5 : 1,
   /** Save each downloaded manga chapter as one .cbz file instead of a folder of images. */
-  downloadAsCbz: false,
+  downloadAsCbz: isAndroid, // on by default like Mihon; downloads.rs has the same default
 
   /** Automatic backups (More -> Data): every N hours (0 = off), keeping the newest few. */
-  autoBackupHours: 168,
+  autoBackupHours: isAndroid ? 24 : 168, // android_bg.rs has the same default
   autoBackupKeep: 5,
   /** A count of unread updates on the Updates tab. */
   showUpdatesBadge: true,
@@ -117,6 +119,8 @@ export const defaults = {
 
   /** Browse: sources pinned to the top of the list (novel source ids and manga source ids). */
   pinnedSources: [] as string[],
+  /** Android: sources removed from Browse's "Sources to install" list. */
+  dismissedSources: [] as string[],
   /** Browse: leave titles already in the library out of source listings. */
   browseHideInLibrary: false,
   /** DNS over HTTPS provider ("" = the system's DNS); src-tauri/src/doh.rs. */

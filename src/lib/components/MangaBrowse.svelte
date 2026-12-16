@@ -6,6 +6,7 @@
   import Icon from "$lib/components/Icon.svelte";
   import Dialog from "$lib/components/Dialog.svelte";
   import SourceIcon from "$lib/components/SourceIcon.svelte";
+  import MissingSources from "$lib/components/MissingSources.svelte";
   import { isPinned, splitPinned, togglePin } from "$lib/pins";
   import { toast } from "$lib/components/Toasts.svelte";
   import { LOCAL_SOURCE_ID, mangaApi, mangaSourceFilter, newerVersion, type CachedSource, type InstalledExtension, type MangaEngineStatus, type RepoExtension } from "$lib/manga";
@@ -42,6 +43,15 @@
       fromLink = true;
       showGuide = true;
       addMsg = null;
+      goto("/browse?kind=manga", { replaceState: true, keepFocus: true, noScroll: true });
+    });
+  });
+
+  // "Sources to install" in the novel list opens this tab.
+  $effect(() => {
+    if (page.url.searchParams.get("tab") !== "extensions") return;
+    untrack(() => {
+      tab = "extensions";
       goto("/browse?kind=manga", { replaceState: true, keepFocus: true, noScroll: true });
     });
   });
@@ -312,6 +322,14 @@
       <a class="btn tonal" href="/more">Open More</a>
     </div>
   {:else if tab === "sources"}
+    {#if isAndroid && status}
+      <MissingSources
+        kind="manga"
+        installed={cached}
+        onchange={async () => { cached = await mangaApi.sourcesCached(); installed = null; }}
+        onextensions={() => (tab = "extensions")}
+      />
+    {/if}
     {#if local}
       <a class="local-card" href="/browse/manga/{local.id}">
         <span class="local-tile"><Icon name="folder" size={26} fill /></span>

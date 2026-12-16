@@ -43,6 +43,8 @@ export interface IndexEntry {
   /** 18+ source: hidden in Browse unless "Show 18+" is on. */
   nsfw?: boolean;
   kind: "novel" | "manga";
+  /** The id its titles are stored under. */
+  sourceId: string;
 }
 
 export interface BrowseItem { id: number; title: string; url: string; cover: string | null; favorite: boolean }
@@ -134,7 +136,15 @@ export interface UpdateItem { chapter: Chapter; novelTitle: string; novelCover: 
 /** Reader route for a chapter of either kind. */
 export const readerHref = (kind: string | undefined, chapterId: number) =>
   kind === "manga" ? `/manga-reader/${chapterId}` : `/reader/${chapterId}`;
-export interface LibraryUpdateResult { newChapters: number; checked: number; errors: string[]; downloads: number; skipped: number }
+export interface UpdateFailure {
+  title: string;
+  sourceId: string;
+  sourceName: string | null;
+  kind: "down" | "noAnswer" | "offline" | "notInstalled" | "check" | "other";
+}
+export interface LibraryUpdateResult { newChapters: number; checked: number; errors: string[]; failures: UpdateFailure[]; downloads: number; skipped: number }
+/** A source the library's titles need that isn't installed. */
+export interface MissingSource { id: string; name: string; kind: "novel" | "manga"; titles: number }
 
 /** Toast text after a library update. */
 export function updateSummary(r: LibraryUpdateResult): string {
@@ -163,6 +173,7 @@ export interface BackupImportResult {
 }
 
 export const api = {
+  sourcesMissing: () => invoke<MissingSource[]>("sources_missing"),
   sourcesInstalled: () => invoke<InstalledSource[]>("sources_installed"),
   /** The backup file's bytes go as the raw request body. */
   // Android's IPC can't carry a raw binary body (it arrived as JSON and the import refused it),

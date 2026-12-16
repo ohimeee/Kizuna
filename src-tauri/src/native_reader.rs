@@ -237,7 +237,7 @@ impl Drop for Turn {
 }
 
 fn reply(env: &mut JNIEnv, r: Result<Value>) -> jstring {
-    let v = r.unwrap_or_else(|e| json!({ "error": format!("{e:#}") }));
+    let v = r.unwrap_or_else(|e| json!({ "error": crate::errors::user_text(&e) }));
     env.new_string(v.to_string()).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
 }
 

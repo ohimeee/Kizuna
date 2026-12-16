@@ -7,6 +7,7 @@ pub mod commands;
 pub mod db;
 pub mod doh;
 pub mod downloads;
+pub mod errors;
 pub mod legacy;
 pub mod legacy_downloads;
 pub mod library_csv;
@@ -196,6 +197,7 @@ pub fn run() {
             commands::chapters_set_bookmark,
             commands::library_list,
             commands::library_update,
+            commands::sources_missing,
             commands::library_schedule_updates,
             commands::library_upcoming,
             commands::novel_schedule,

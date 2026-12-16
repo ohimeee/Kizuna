@@ -3,7 +3,9 @@
   import { markFirstScreen } from "$lib/firstScreen";
   import { legacyImport } from "$lib/legacyImport.svelte";
   import { goto } from "$app/navigation";
-  import { api, errorText, readerHref, updateSummary, type Category, type LibraryItem } from "$lib/api";
+  import { updateMessages } from "$lib/updateResult";
+  import { isAndroid } from "$lib/platform";
+  import { api, errorText, readerHref, type Category, type LibraryItem } from "$lib/api";
   import CoverCard from "$lib/components/CoverCard.svelte";
   import VirtualList from "$lib/components/VirtualList.svelte";
   import Icon from "$lib/components/Icon.svelte";
@@ -115,8 +117,7 @@
       const r = await api.libraryUpdate(category);
       await load();
       if (r.checked === 0) toast("Nothing to update");
-      else toast(updateSummary(r));
-      if (r.errors.length) toast(`${r.errors.length} failed: ${r.errors[0]}`, undefined, 8000);
+      else for (const m of updateMessages(r, isAndroid)) toast(m.text, undefined, m.ms);
     } catch (e) {
       toast(errorText(e));
     } finally {

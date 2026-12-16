@@ -331,6 +331,16 @@ pub struct SourceKinds {
 
 /// Merges a parsed backup into the library. Returns what was added.
 pub fn import(db: &Db, backup: &Backup, kinds: &SourceKinds) -> Result<(ImportSummary, Vec<String>)> {
+    import_with(db, backup, kinds, |_, _| {})
+}
+
+/// `import`, telling `progress` how many of the backup's titles are done.
+pub fn import_with(
+    db: &Db,
+    backup: &Backup,
+    kinds: &SourceKinds,
+    mut progress: impl FnMut(usize, usize),
+) -> Result<(ImportSummary, Vec<String>)> {
     let mut sum = ImportSummary::default();
     let mut missing: HashMap<(String, String), usize> = HashMap::new();
     let now = now_ms();
@@ -365,7 +375,8 @@ pub fn import(db: &Db, backup: &Backup, kinds: &SourceKinds) -> Result<(ImportSu
             cat_by_order.insert(c.order, id);
         }
 
-        for m in &backup.manga {
+        for (done, m) in backup.manga.iter().enumerate() {
+            progress(done, backup.manga.len());
             if m.url.is_empty() {
                 continue;
             }
@@ -483,6 +494,7 @@ pub fn import(db: &Db, backup: &Backup, kinds: &SourceKinds) -> Result<(ImportSu
         }
         Ok(())
     })?;
+    progress(backup.manga.len(), backup.manga.len());
 
     let mut list: Vec<MissingSource> =
         missing.into_iter().map(|((name, kind), entries)| MissingSource { name, kind, entries }).collect();

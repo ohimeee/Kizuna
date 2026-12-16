@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, errorText, updateSummary, type UpdateItem } from "$lib/api";
+  import { updateMessages } from "$lib/updateResult";
+  import { isAndroid } from "$lib/platform";
+  import { api, errorText, type UpdateItem } from "$lib/api";
   import Icon from "$lib/components/Icon.svelte";
   import { readerHref } from "$lib/api";
   import { coverSrc } from "$lib/manga";
@@ -23,8 +25,7 @@
     try {
       const r = await api.libraryUpdate();
       await load();
-      toast(updateSummary(r));
-      if (r.errors.length) toast(`${r.errors.length} failed: ${r.errors[0]}`, undefined, 8000);
+      for (const m of updateMessages(r, isAndroid)) toast(m.text, undefined, m.ms);
     } catch (e) {
       toast(errorText(e));
     } finally {

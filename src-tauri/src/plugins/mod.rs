@@ -167,6 +167,9 @@ pub struct IndexEntry {
     /// 18+ source (adult or mixed content): hidden in Browse unless "Show 18+" is on.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub nsfw: bool,
+    /// The id its titles are stored under (`generate_id`), filled in by `fetch_index`.
+    #[serde(default)]
+    pub source_id: String,
 }
 
 fn novel_kind() -> String {
@@ -399,7 +402,11 @@ impl PluginStore {
 
 pub fn fetch_index(url: &str) -> Result<Vec<IndexEntry>> {
     let body = http::HTTP.get(url, "")?;
-    serde_json::from_str(&body).context("plugin index is not valid JSON")
+    let mut list: Vec<IndexEntry> = serde_json::from_str(&body).context("plugin index is not valid JSON")?;
+    for e in &mut list {
+        e.source_id = generate_id(&e.id, &e.lang).to_string();
+    }
+    Ok(list)
 }
 
 #[cfg(test)]
