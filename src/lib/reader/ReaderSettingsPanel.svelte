@@ -1,9 +1,11 @@
 <script lang="ts">
   // Reader settings, LNReader-style Reader / General tabs (same options as the Android sheet;
-  // no TTS by request). A side drawer on desktop instead of a bottom sheet.
+  // no TTS by request). A side drawer on desktop; on Android phones a bottom sheet that leaves the
+  // page in view, to see what a change does (like the manga reader's, ReaderSheets.kt).
   import Icon from "$lib/components/Icon.svelte";
   import { READER_LIMITS, READER_THEMES, settings, type ReaderFont, type ReaderTheme, type TextAlign } from "$lib/settings.svelte";
   import { isAndroid } from "$lib/platform";
+  import { sheetDrag } from "$lib/sheetDrag";
 
   let { onClose }: { onClose: () => void } = $props();
   let tab = $state<"reader" | "general">("reader");
@@ -37,12 +39,12 @@
 
   type BoolKey = "fullscreen" | "showBatteryAndTime" | "showVerticalSeekbar" | "removeExtraSpacing" | "bionicReading" | "autoScroll" | "volumeKeys" | "volumeKeysInverted" | "readerSkipRead" | "readerSkipFiltered" | "readerSkipDuplicates";
   const allToggles: { key: BoolKey; label: string; sub?: string; android?: boolean }[] = [
-    { key: "fullscreen", label: "Fullscreen", sub: "F11 also toggles it" },
+    { key: "fullscreen", label: "Fullscreen", sub: isAndroid ? undefined : "F11 also toggles it" },
     { key: "showBatteryAndTime", label: "Battery & time", sub: "Battery, progress and clock strip at the bottom" },
     { key: "showVerticalSeekbar", label: "Vertical seekbar" },
     { key: "removeExtraSpacing", label: "Remove extra spacing" },
     { key: "bionicReading", label: "Bionic reading" },
-    { key: "autoScroll", label: "Auto-scroll", sub: "Space pauses and resumes" },
+    { key: "autoScroll", label: "Auto-scroll", sub: isAndroid ? "Tap the page to pause and resume" : "Space pauses and resumes" },
     { key: "volumeKeys", label: "Volume keys scroll", sub: "Volume down goes down a screen", android: true },
     { key: "volumeKeysInverted", label: "Invert volume keys", android: true },
     { key: "readerSkipRead", label: "Skip read chapters", sub: "Next and previous pass over chapters you've read" },
@@ -54,7 +56,7 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="scrim" onclick={onClose}></div>
-<aside class="panel">
+<aside class="panel" use:sheetDrag={onClose}>
   <header>
     <div class="tabs">
       <button class:on={tab === "reader"} onclick={() => (tab = "reader")}>Reader</button>
@@ -285,5 +287,31 @@
   .keys dl { display: grid; grid-template-columns: auto 1fr; gap: 9px 14px; align-items: center; margin: 0; }
   .keys dt { display: flex; gap: 4px; }
   .keys dd { margin: 0; color: var(--on-surface-variant); }
+  @media (max-width: 600px) {
+    :global(html.android) .scrim { background: none; }
+    :global(html.android) .panel {
+      top: auto;
+      left: 0;
+      width: auto;
+      max-height: 55%;
+      border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+      box-shadow: 0 -4px 16px rgb(0 0 0 / 0.3);
+      animation-name: slide-up;
+    }
+    /* The same handle as Dialog.svelte. */
+    :global(html.android) .panel::before {
+      content: "";
+      flex: none;
+      align-self: center;
+      width: 32px;
+      height: 4px;
+      margin-top: 12px;
+      border-radius: 2px;
+      background: var(--on-surface-variant);
+      opacity: 0.4;
+    }
+    :global(html.android) header { padding-top: 0; }
+  }
+  @keyframes slide-up { from { transform: translateY(100%); } }
   @keyframes slide { from { transform: translateX(100%); } }
 </style>
