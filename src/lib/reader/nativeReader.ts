@@ -88,9 +88,18 @@ export interface NativeReaderResult {
   seconds: number;
 }
 
+const THEME_ROLES = [
+  "primary", "on-primary", "primary-container", "on-primary-container", "inverse-primary", "secondary-container",
+  "on-secondary-container", "surface", "on-surface", "on-surface-variant", "surface-container", "surface-container-high",
+  "surface-container-highest", "outline", "outline-variant",
+];
+
 /** Opens the native reader; resolves when it closes. */
 export async function openNativeReader(session: ReturnType<typeof nativeSession>): Promise<NativeReaderResult> {
-  const result = await invoke<NativeReaderResult>("native_reader_open", { session });
+  // The theme as applyTheme() wrote it, so the reader's bars and sheets match the app.
+  const root = document.documentElement;
+  const theme = Object.fromEntries(THEME_ROLES.map((r) => [r, root.style.getPropertyValue(`--${r}`).trim()]));
+  const result = await invoke<NativeReaderResult>("native_reader_open", { session: { ...session, theme, dark: root.dataset.dark === "true" } });
   // usage.svelte.ts only counts while the page is in front.
   if (!session.incognito && result.seconds > 0) api.usageAdd(dayKey(new Date()), 0, result.seconds, 0).catch(() => {});
   return result;

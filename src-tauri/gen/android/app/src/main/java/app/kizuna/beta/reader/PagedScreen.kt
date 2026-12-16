@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.VerticalPager
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -224,7 +223,7 @@ private fun ZoomablePage(
   ) {
     when {
       err != null -> Message("Page ${page.index + 1}: $err", ink, "Retry") { c.retryPage(page) }
-      img == null || placed == null || !c.ready(page) -> CircularProgressIndicator()
+      img == null || placed == null || !c.ready(page) -> Loading(session)
       else -> {
         val dst = remember { Rect() }
         Canvas(Modifier.fillMaxSize()) {

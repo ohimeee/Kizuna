@@ -16,7 +16,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,7 +44,7 @@ class ReaderActivity : ComponentActivity() {
   private var stoppedAt = 0L
 
   override fun onCreate(savedInstanceState: Bundle?) {
-    // Light bar icons in both themes: the reader's bars are dark.
+    // Light bar icons over the pages; systemBars sets them for the reader's own bars.
     enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
     super.onCreate(savedInstanceState)
     val session = pending
@@ -72,8 +71,9 @@ class ReaderActivity : ComponentActivity() {
     }
     controller = c
     c.open(session.start)
+    val colours = readerColours(session.dark, session.theme)
     setContent {
-      MaterialTheme(colorScheme = darkColorScheme()) {
+      MaterialTheme(colorScheme = colours) {
         BackHandler { close("back") }
         LaunchedEffect(controls) { systemBars(controls) }
         LaunchedEffect(session.orientation) { turn(session.orientation) }
@@ -93,6 +93,9 @@ class ReaderActivity : ComponentActivity() {
   private fun systemBars(show: Boolean) {
     val bars = WindowCompat.getInsetsController(window, window.decorView)
     bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    val light = show && session?.dark == false
+    bars.isAppearanceLightStatusBars = light
+    bars.isAppearanceLightNavigationBars = light
     if (show) bars.show(WindowInsetsCompat.Type.systemBars()) else bars.hide(WindowInsetsCompat.Type.systemBars())
   }
 

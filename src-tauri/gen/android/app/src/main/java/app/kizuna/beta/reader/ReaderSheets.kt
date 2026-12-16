@@ -44,6 +44,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -83,8 +84,6 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-private val PanelColour = Color(0xFF1F1F24)
-private val Faint = Color.White.copy(alpha = 0.65f)
 
 /** Material icons (Apache 2.0), drawn here so the app doesn't carry the whole icon library. */
 object ReaderIcons {
@@ -103,7 +102,7 @@ object ReaderIcons {
 
 @Composable
 internal fun IconAction(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
-  IconButton(onClick, enabled = enabled) { Icon(icon, label, tint = Color.White.copy(alpha = if (enabled) 1f else 0.35f)) }
+  IconButton(onClick, enabled = enabled) { Icon(icon, label, tint = Ink.copy(alpha = if (enabled) 1f else 0.35f)) }
 }
 
 /** How far a sheet is dragged down, and its height, in px. */
@@ -164,12 +163,12 @@ private fun Panel(onClose: () -> Unit, size: Modifier, side: Boolean = false, sh
         }
         .onSizeChanged { drag.height = it.height }
         .nestedScroll(scrolled)
-        .background(PanelColour, if (side) RectangleShape else RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+        .background(MaterialTheme.colorScheme.surfaceContainerHigh, if (side) RectangleShape else RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
         .pointerInput(Unit) { detectTapGestures { } }
         .windowInsetsPadding(WindowInsets.safeDrawing.only(if (side) WindowInsetsSides.Vertical + WindowInsetsSides.Start else WindowInsetsSides.Bottom)),
     ) {
       // The same handle as the app's other sheets (Dialog.svelte).
-      if (!side) Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp, bottom = 4.dp).size(32.dp, 4.dp).background(Color.White.copy(alpha = 0.4f), CircleShape))
+      if (!side) Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp, bottom = 4.dp).size(32.dp, 4.dp).background(Faint.copy(alpha = 0.4f), CircleShape))
       content()
     }
   }
@@ -186,7 +185,7 @@ fun PageMenu(c: ReaderController, session: ReaderSession, ch: LoadedChapter, pag
   Panel(onClose, Modifier.widthIn(max = 480.dp).fillMaxWidth()) {
     Text("Page ${page.index + 1}", color = Faint, modifier = Modifier.padding(start = 24.dp, top = 16.dp, bottom = 8.dp))
     for ((action, label) in listOf("save" to "Save page", "share" to "Share page", "cover" to "Set as cover")) {
-      Text(label, color = Color.White, fontSize = 16.sp, modifier = Modifier.fillMaxWidth().clickable { run(action) }.padding(horizontal = 24.dp, vertical = 16.dp))
+      Text(label, color = Ink, fontSize = 16.sp, modifier = Modifier.fillMaxWidth().clickable { run(action) }.padding(horizontal = 24.dp, vertical = 16.dp))
     }
   }
 }
@@ -199,18 +198,18 @@ fun ChapterList(session: ReaderSession, currentId: Long, onPick: (Long) -> Unit,
   val scope = rememberCoroutineScope()
   Panel(onClose, Modifier.widthIn(max = 440.dp).fillMaxWidth(0.86f).fillMaxHeight(), side = true) {
     Row(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-      Text("Chapters", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+      Text("Chapters", color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Medium)
       Text("${session.all.size}", color = Faint, fontSize = 13.sp)
     }
     LazyColumn(Modifier.weight(1f), list) {
       items(session.all, key = { it.id }) { item ->
         val here = item.id == currentId
         Row(
-          Modifier.fillMaxWidth().background(if (here) Color(0x33FFFFFF) else Color.Transparent)
+          Modifier.fillMaxWidth().background(if (here) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
             .clickable { if (here) onClose() else onPick(item.id) }.heightIn(min = 48.dp).padding(horizontal = 20.dp, vertical = 10.dp),
           Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
         ) {
-          val ink = if (item.read && !here) Color.White.copy(alpha = 0.45f) else Color.White
+          val ink = if (here) MaterialTheme.colorScheme.onSecondaryContainer else if (item.read) Ink.copy(alpha = 0.45f) else Ink
           Text(
             if (item.locked) "${item.name} (locked)" else item.name, color = ink, fontSize = 14.sp,
             maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
@@ -232,7 +231,7 @@ fun ChapterList(session: ReaderSession, currentId: Long, onPick: (Long) -> Unit,
 @Composable
 private fun Choice(label: String, value: String, options: List<Pair<String, String>>, onPick: (String) -> Unit) {
   Column(Modifier.padding(vertical = 4.dp)) {
-    Text(label, color = Color.White, fontSize = 14.sp)
+    Text(label, color = Ink, fontSize = 14.sp)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       for ((v, text) in options) FilterChip(v == value, { if (v != value) onPick(v) }, { Text(text) })
     }
@@ -242,7 +241,7 @@ private fun Choice(label: String, value: String, options: List<Pair<String, Stri
 @Composable
 private fun Toggle(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
   Row(Modifier.fillMaxWidth().clickable { onChange(!on) }.heightIn(min = 48.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-    Text(label, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
+    Text(label, color = Ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
     Switch(on, onChange)
   }
 }
@@ -251,7 +250,7 @@ private fun Toggle(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
 @Composable
 private fun Amount(label: String, value: Int, range: IntRange, by: Int, unit: String, onChange: (Int) -> Unit) {
   Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-    Text(label, color = Color.White, fontSize = 14.sp)
+    Text(label, color = Ink, fontSize = 14.sp)
     Slider(
       value.toFloat(), { v -> ((v / by).roundToInt() * by).coerceIn(range).let { if (it != value) onChange(it) } },
       Modifier.weight(1f).semantics { contentDescription = label }, valueRange = range.first.toFloat()..range.last.toFloat(),
@@ -309,7 +308,7 @@ fun SettingsSheet(c: ReaderController, s: ReaderSession, onReopen: () -> Unit, o
           for (hex in (FILTER_COLOURS + picked).distinct()) {
             val on = hex == picked
             Box(
-              Modifier.size(36.dp).clip(CircleShape).background(colour(hex)).border(if (on) 3.dp else 1.dp, if (on) Color.White else Faint, CircleShape)
+              Modifier.size(36.dp).clip(CircleShape).background(colour(hex)).border(if (on) 3.dp else 1.dp, if (on) Ink else Faint, CircleShape)
                 .clickable { c.set("mangaFilterColor", hex) }.semantics { contentDescription = "Filter colour $hex" },
             )
           }

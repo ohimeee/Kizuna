@@ -124,7 +124,7 @@ class ChapterPull(
     with(box) {
       Text(
         target?.let { "Keep pulling: ${it.name}" } ?: if (forward) "No next chapter" else "No previous chapter",
-        color = Color.White, fontSize = 13.sp, textAlign = TextAlign.Center,
+        color = Ink, fontSize = 13.sp, textAlign = TextAlign.Center,
         modifier = Modifier.align(side).statusBarsPadding().navigationBarsPadding().padding(20.dp)
           .background(Bar, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 8.dp),
       )

@@ -44,6 +44,10 @@ class ReaderSession(json: String) {
     return all.asSequence().drop(i + 1).filter { !it.read && !it.locked }.take(downloadAhead).map { it.id }.toList()
   }
 
+  /** The app's theme, for the bars and sheets. */
+  val dark: Boolean = o.optBoolean("dark", true)
+  val theme: JSONObject? = o.optJSONObject("theme")
+
   val incognito: Boolean = o.optBoolean("incognito")
   val secure: Boolean = o.optBoolean("secure")
   /** Minutes in the background before the app lock applies; -1 = app lock off. */

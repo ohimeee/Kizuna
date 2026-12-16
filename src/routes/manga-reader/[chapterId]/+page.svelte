@@ -157,8 +157,9 @@
   }
 
   // ---- Android's native reader (when turned on in More) --------------------
-  // It opens over this page, which stays on its spinner until the reader closes.
-  let stayOnWeb = false;
+  // It opens over this page, which shows only the reader's background, so there's one loading circle.
+  let stayOnWeb = $state(false);
+  const native = $derived(isAndroid && s.nativeMangaReader && !stayOnWeb);
   let left = false;
   onMount(() => () => void (left = true));
   async function readNatively(ch: Chapter) {
@@ -1081,7 +1082,7 @@
 
 <svelte:window onkeydown={onKey} />
 
-<div class="reader">
+<div class="reader" class:native={native && loading}>
   {#if s.mangaColorFilter && s.mangaFilterAlpha > 0}<div class="tint" style:background={s.mangaFilterColor} style:opacity={s.mangaFilterAlpha / 100} style:mix-blend-mode={s.mangaFilterBlend}></div>{/if}
   {#if s.mangaDim > 0}<div class="dim" style:opacity={s.mangaDim / 100}></div>{/if}
   {#if flash}<div class="flash" style:background={flash}></div>{/if}
@@ -1095,7 +1096,7 @@
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="stage {fitClass} bg-{s.mangaBackground}" style:--page-filter={pageFilter} class:paged class:touch={isTouch} bind:this={scroller} onscroll={onScroll} onwheel={onWheel} onclick={onPageClick} oncontextmenu={onContextMenu}>
     {#if loading}
-      <div class="center"><div class="spinner"></div></div>
+      {#if !native}<div class="center"><div class="spinner"></div></div>{/if}
     {:else if error}
       <div class="center err">
         <div class="face">(╥﹏╥)</div>
@@ -1352,6 +1353,7 @@
   /* Fills the shell (the whole screen: readers get no top padding there); the bars keep clear of
      the status bar and home indicator themselves, as in the novel reader. */
   .reader { position: relative; height: 100%; overflow: hidden; background: #111; color: #eee; }
+  .reader.native { background: #000; } /* the native reader's black */
   .stage { height: 100%; overflow: auto; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; container-type: size; }
   .stage.bg-gray { background: #6b6b6b; }
   .stage.bg-white { background: #fff; }

@@ -33,7 +33,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -78,8 +77,6 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-internal val Bar = Color(0xE61B1B1F)
-
 /** What the volume keys and tap zones do: 1 = later in the chapter, -1 = earlier. */
 typealias Step = (Int) -> Unit
 
@@ -110,7 +107,7 @@ fun ReaderScreen(
 ) {
   val back = when (session.background) {
     "white" -> Color.White
-    "gray" -> Color(0xFF202125)
+    "gray" -> Color(0xFF6B6B6B)
     else -> Color.Black
   }
   val ink = if (session.background == "white") Color.Black else Color.White
@@ -148,7 +145,7 @@ fun ReaderScreen(
       val err = c.error
       when {
         err != null -> Message(err, ink, "Retry", c::retryChapter)
-        ch == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+        ch == null -> Loading(session, Modifier.align(Alignment.Center))
         else -> {
           val step: Step
           // `zoomed`: a tap on a zoomed page only opens the menu, as in the web reader.
@@ -399,7 +396,7 @@ private fun Strip(c: ReaderController, ch: LoadedChapter, list: LazyListState, z
           .requiredWidth(with(density) { content.toDp() })
           .then(pull.modifier),
       ) {
-        items(ch.pages.size, key = { it }, contentType = { 0 }) { i -> PageStrip(c, ch.pages[i], width, screen, ink, paint) }
+        items(ch.pages.size, key = { it }, contentType = { 0 }) { i -> PageStrip(c, session, ch.pages[i], width, screen, ink, paint) }
         item(key = "end", contentType = 1) { EndCard(c, ch, ink) }
       }
     }
@@ -408,14 +405,14 @@ private fun Strip(c: ReaderController, ch: LoadedChapter, list: LazyListState, z
 }
 
 @Composable
-private fun PageStrip(c: ReaderController, page: ReaderPage, strip: Int, screen: Int, ink: Color, paint: Paint) {
+private fun PageStrip(c: ReaderController, session: ReaderSession, page: ReaderPage, strip: Int, screen: Int, ink: Color, paint: Paint) {
   val width = page.image?.let { c.stripWidth(it, strip, screen) } ?: strip
   val height = c.heightOf(page, strip, screen)
   Box(with(LocalDensity.current) { Modifier.width(width.toDp()).height(height.toDp()) }, contentAlignment = Alignment.Center) {
     val err = page.error
     when {
       err != null -> Message("Page ${page.index + 1}: $err", ink, "Retry") { c.retryPage(page) }
-      page.image == null -> CircularProgressIndicator()
+      page.image == null -> Loading(session)
       else -> {
         val dst = remember { Rect() }
         Canvas(Modifier.fillMaxSize()) {
@@ -456,8 +453,8 @@ private fun TopBar(title: String, chapter: String, modifier: Modifier, onBack: (
   ) {
     IconAction(ReaderIcons.Back, "Back", onClick = onBack)
     Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
-      Text(title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp)
-      Text(chapter, color = Color.White.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
+      Text(title, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp)
+      Text(chapter, color = Faint, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
     }
     IconAction(ReaderIcons.Browser, "Open in browser", onClick = onBrowser)
     IconAction(ReaderIcons.Settings, "Reader settings", onClick = onSettings)
@@ -472,7 +469,7 @@ private fun BottomBar(c: ReaderController, session: ReaderSession, ch: LoadedCha
       .navigationBarsPadding().padding(horizontal = 12.dp, vertical = 4.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    Text("${c.current + 1} / ${ch.pages.size}", color = Color.White, fontSize = 13.sp)
+    Text("${c.current + 1} / ${ch.pages.size}", color = Ink, fontSize = 13.sp)
     if (ch.pages.size > 1) {
       // Right to left: the slider runs the way the pages do.
       CompositionLocalProvider(LocalLayoutDirection provides if (session.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
