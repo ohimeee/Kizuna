@@ -4,11 +4,14 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
 import android.graphics.Color
+import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -21,9 +24,10 @@ import android.webkit.WebChromeClient
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
@@ -38,6 +42,7 @@ import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+import org.json.JSONArray
 import org.json.JSONTokener
 
 @InvokeArg class UrlArgs { lateinit var url: String }
@@ -64,6 +69,10 @@ import org.json.JSONTokener
 class BrowserPlugin(private val activity: Activity) : Plugin(activity) {
   private var page: WebView? = null
   private var sheet: LinearLayout? = null
+  /** The sheet's site name and loading bar, and what colours it (background, text, faint text, accent). */
+  private var host: TextView? = null
+  private var loading: ProgressBar? = null
+  private var paint: ((Int, Int, Int, Int) -> Unit)? = null
   private var open = false
   private var closedByUser = false
 
@@ -193,35 +202,80 @@ class BrowserPlugin(private val activity: Activity) : Plugin(activity) {
         return true
       }
     }
-    p.webChromeClient = WebChromeClient()
+    // Sites made for a computer are fitted to the screen and can be pinched.
+    p.settings.useWideViewPort = true
+    p.settings.loadWithOverviewMode = true
+    p.settings.builtInZoomControls = true
+    p.settings.displayZoomControls = false
+    p.webChromeClient = object : WebChromeClient() {
+      override fun onProgressChanged(view: WebView, progress: Int) {
+        loading?.let {
+          it.progress = progress
+          it.visibility = if (progress < 100) View.VISIBLE else View.INVISIBLE
+        }
+        host?.text = Uri.parse(view.url ?: "").host?.removePrefix("www.") ?: ""
+      }
+    }
     CookieManager.getInstance().setAcceptThirdPartyCookies(p, true)
 
+    val dp = activity.resources.displayMetrics.density
+    fun px(v: Int) = (v * dp).toInt()
+    fun line(size: Float) = TextView(activity).apply {
+      textSize = size
+      isSingleLine = true
+      ellipsize = TextUtils.TruncateAt.END
+    }
+    fun button(icon: Int, label: String, run: () -> Unit) = ImageButton(activity).apply {
+      setImageResource(icon)
+      contentDescription = label
+      val ripple = TypedValue()
+      activity.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true)
+      setBackgroundResource(ripple.resourceId)
+      setOnClickListener { run() }
+    }
+    val title = line(16f).apply { text = "Complete the check to continue" }
+    val site = line(13f)
+    val close = button(R.drawable.kizuna_close, "Close") { userClosed() }
+    val reload = button(R.drawable.kizuna_reload, "Reload") { page?.reload() }
     val bar = LinearLayout(activity).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
-      setBackgroundColor(Color.parseColor("#FFEF98A6"))
-      setPadding(32, 16, 16, 16)
-      addView(TextView(activity).apply {
-        text = "Complete the check to continue"
-        setTextColor(Color.WHITE)
-        textSize = 16f
+      setPadding(px(4), px(8), px(4), px(8))
+      addView(close, LinearLayout.LayoutParams(px(48), px(48)))
+      addView(LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(px(8), 0, px(8), 0)
+        addView(title)
+        addView(site)
       }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-      addView(Button(activity).apply {
-        text = "Close"
-        setOnClickListener { userClosed() }
-      })
+      addView(reload, LinearLayout.LayoutParams(px(48), px(48)))
     }
+    val progress = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
+    host = site
+    loading = progress
     val s = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
-      setBackgroundColor(Color.WHITE)
       addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+      addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(3)))
       addView(p, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
       // Kept laid out but invisible while hidden, so the page keeps running at full size.
       visibility = View.INVISIBLE
       isClickable = true
     }
+    paint = { back, ink, faint, accent ->
+      s.setBackgroundColor(back)
+      title.setTextColor(ink)
+      site.setTextColor(faint)
+      close.setColorFilter(ink)
+      reload.setColorFilter(ink)
+      progress.progressTintList = ColorStateList.valueOf(accent)
+    }
+    val dark = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    if (dark) paint?.invoke(0xFF1B1B1B.toInt(), Color.WHITE, 0xFFBDBDBD.toInt(), Color.WHITE)
+    else paint?.invoke(Color.WHITE, Color.BLACK, 0xFF616161.toInt(), Color.BLACK)
     ViewCompat.setOnApplyWindowInsetsListener(s) { v, insets ->
-      val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+      // The notch when the phone is on its side, and the keyboard, which covered the page's fields.
+      val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
       v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
       insets
     }
@@ -240,7 +294,24 @@ class BrowserPlugin(private val activity: Activity) : Plugin(activity) {
     view.destroy()
     page = null
     sheet = null
+    host = null
+    loading = null
+    paint = null
     open = false
+  }
+
+  /** The app theme's colours for the bar, read from the app's own page. */
+  private fun matchTheme() {
+    val js = """JSON.stringify(['--surface-container','--on-surface','--on-surface-variant','--primary'].map(v => {
+      const e = document.createElement('i'); e.style.color = 'var(' + v + ')'; document.body.append(e)
+      const c = getComputedStyle(e).color; e.remove(); return (c.match(/\d+/g) || []).slice(0, 3).map(Number) }))"""
+    appView?.evaluateJavascript(js) { raw ->
+      runCatching {
+        val all = JSONArray(JSONTokener(raw).nextValue() as String)
+        val c = List(4) { i -> all.getJSONArray(i).let { Color.rgb(it.getInt(0), it.getInt(1), it.getInt(2)) } }
+        paint?.invoke(c[0], c[1], c[2], c[3])
+      }
+    }
   }
 
   private fun setShown(shown: Boolean) {
@@ -248,7 +319,11 @@ class BrowserPlugin(private val activity: Activity) : Plugin(activity) {
     open = shown
     back.isEnabled = shown
     s.visibility = if (shown) View.VISIBLE else View.INVISIBLE
-    if (shown) { s.bringToFront(); s.requestApplyInsets() }
+    if (shown) {
+      matchTheme()
+      s.bringToFront()
+      s.requestApplyInsets()
+    }
   }
 
   private fun userClosed() {
