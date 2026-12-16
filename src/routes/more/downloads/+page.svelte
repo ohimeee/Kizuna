@@ -1,6 +1,7 @@
 <script lang="ts">
   import { goBack } from "$lib/androidBack";
-  import { isMobile } from "$lib/platform";
+  import { isAndroid, isMobile } from "$lib/platform";
+  import DownloadQueue from "$lib/components/DownloadQueue.svelte";
   import { onMount } from "svelte";
   import { api } from "$lib/api";
   import Icon from "$lib/components/Icon.svelte";
@@ -47,6 +48,9 @@
   }
 </script>
 
+{#if isAndroid}
+<DownloadQueue size={size === null ? null : fmtSize(size)} />
+{:else}
 <div class="screen">
   <header class="top-bar">
     <button class="icon-btn" title="Back" onclick={goBack}><Icon name="arrow_back" /></button>
@@ -91,6 +95,7 @@
     {/if}
   </div>
 </div>
+{/if}
 
 <Dialog bind:open={pickedOpen} title={picked?.chapterName ?? ""}>
   {#if picked}
