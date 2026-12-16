@@ -241,7 +241,7 @@ pub fn extension(b: &[u8]) -> &'static str {
 }
 
 /// Content type from the file's magic bytes (the cache doesn't keep headers).
-fn sniff(b: &[u8]) -> &'static str {
+pub fn sniff(b: &[u8]) -> &'static str {
     match b {
         [0xFF, 0xD8, 0xFF, ..] => "image/jpeg",
         [0x89, b'P', b'N', b'G', ..] => "image/png",

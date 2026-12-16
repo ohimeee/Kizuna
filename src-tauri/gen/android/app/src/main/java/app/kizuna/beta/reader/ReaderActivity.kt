@@ -34,7 +34,7 @@ import org.json.JSONObject
 /**
  * The native manga reader, drawn over MainActivity, whose page waits for
  * [ReaderNative.closed]. Pages are decoded in strips here instead of in the WebView, which keeps
- * memory down on long chapters. What it can't do yet stays in the web reader (nativeReader.ts).
+ * memory down on long chapters.
  */
 class ReaderActivity : ComponentActivity() {
   private var session: ReaderSession? = null
@@ -65,11 +65,7 @@ class ReaderActivity : ComponentActivity() {
     if (Build.VERSION.SDK_INT >= 28) {
       window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
     }
-    requestedOrientation = when (session.orientation) {
-      "portrait" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-      "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-      else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-    }
+    turn(session.orientation)
     val c = ReaderController(session, lifecycleScope, resources.displayMetrics.density) { what, e ->
       Log.w("Kizuna", "reader: $what", e)
       AppLog.error(this, "reader", "$what: ${e.message ?: e}")
@@ -80,8 +76,17 @@ class ReaderActivity : ComponentActivity() {
       MaterialTheme(colorScheme = darkColorScheme()) {
         BackHandler { close("back") }
         LaunchedEffect(controls) { systemBars(controls) }
-        ReaderScreen(c, session, controls, { controls = it }, { step = it }, { close("back") }, { close("web") })
+        LaunchedEffect(session.orientation) { turn(session.orientation) }
+        ReaderScreen(c, session, controls, { controls = it }, { step = it }, ::close)
       }
+    }
+  }
+
+  private fun turn(orientation: String) {
+    requestedOrientation = when (orientation) {
+      "portrait" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+      "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+      else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
   }
 
@@ -91,14 +96,15 @@ class ReaderActivity : ComponentActivity() {
     if (show) bars.show(WindowInsetsCompat.Type.systemBars()) else bars.hide(WindowInsetsCompat.Type.systemBars())
   }
 
-  /** `reason`: "back", "web" (carry on in the web reader), "locked" (app lock) or "cleared" (Android
+  /** `reason`: "back", "reopen" (open
+   *  `chapter` with the chapter order worked out again), "locked" (app lock) or "cleared" (Android
    *  closed it, e.g. the app was opened again from its icon, which clears what's above MainActivity). */
-  private fun close(reason: String) {
-    report(reason)
+  private fun close(reason: String, chapter: Long? = null) {
+    report(reason, chapter)
     finish()
   }
 
-  private fun report(reason: String) {
+  private fun report(reason: String, chapter: Long? = null) {
     if (reported) return
     reported = true
     openNovelId = null
@@ -106,7 +112,7 @@ class ReaderActivity : ComponentActivity() {
     val c = controller ?: return
     val result = JSONObject()
       .put("reason", reason)
-      .put("chapterId", c.entry.id)
+      .put("chapterId", chapter ?: c.entry.id)
       .put("visited", JSONArray(c.visited.toList()))
       .put("seconds", readMs / 1000)
     c.close { ReaderNative.closed(result.toString()) }

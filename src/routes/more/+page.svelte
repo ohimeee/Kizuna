@@ -541,7 +541,7 @@
         {#if isAndroid}
           <label class="row link toggle">
             <Icon name="auto_stories" />
-            <span class="two-line"><span>Native manga reader (beta)</span><span class="body-small muted">A faster reader that uses less memory. Titles using dim, colour filters, crop borders or split pages still open in the old one</span></span>
+            <span class="two-line"><span>Native manga reader (beta)</span><span class="body-small muted">A faster reader that uses less memory</span></span>
             <input type="checkbox" checked={settings.values.nativeMangaReader} onchange={(e) => settings.set("nativeMangaReader", (e.target as HTMLInputElement).checked)} />
             <span class="switch"></span>
           </label>

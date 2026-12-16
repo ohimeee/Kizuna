@@ -29,7 +29,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { webUrl } from "$lib/webUrl";
   import { appLock } from "$lib/appLock.svelte";
-  import { nativeCanShow, nativeSession, openNativeReader } from "$lib/reader/nativeReader";
+  import { nativeSession, openNativeReader } from "$lib/reader/nativeReader";
   import { readingOrder } from "$lib/scanlators";
   import { clamp, clampPan, DOUBLE_TAP_SCALE, MAX_SCALE, MIN_SCALE, scrollAfterZoom, swipeCommits, zoomAt } from "$lib/reader/zoom";
 
@@ -127,7 +127,7 @@
         sourceId = view.novel.sourceId;
         baseUrl = view.source?.baseUrl ?? null;
       }
-      if (isAndroid && settings.values.nativeMangaReader && !stayOnWeb && nativeCanShow(mode, s)) return void readNatively(ch);
+      if (isAndroid && settings.values.nativeMangaReader && !stayOnWeb) return void readNatively(ch);
       // Fetched ahead while the previous chapter was ending (see prepareNext), or now.
       const list = nextPages.get(id) ?? (await mangaApi.pages(id));
       nextPages.delete(id);
@@ -165,7 +165,7 @@
     appLock.nativeReaderOpened();
     let result;
     try {
-      result = await openNativeReader(nativeSession(title, ch, order, skipRules, isHidden, s, mode));
+      result = await openNativeReader(nativeSession(title, ch, order, skipRules, isHidden, s, mode, { baseUrl, favorite }));
     } catch (e) {
       console.warn("native reader", e);
       appLock.nativeReaderClosed(false);
@@ -175,11 +175,13 @@
     }
     appLock.nativeReaderClosed(result.reason === "locked");
     if (s.deleteAfterRead && result.visited.length) api.downloadsDeleteRead(result.visited).catch(() => {});
+    // Settings, bookmarks and read marks may have changed there.
+    await settings.load().catch(console.error);
+    chapters = [];
     if (left) return; // a notification or the widget opened another page
-    // "web": the reader's own button. "cleared": the app was opened again from its icon, which
-    // closes the reader; carry on where it was.
-    if (result.reason === "web" || result.reason === "cleared") {
-      stayOnWeb = result.reason === "web";
+    // "cleared": the app was opened again from its icon, which closes the reader; carry on where it
+    // was. "reopen": the chapter order has to be worked out again.
+    if (result.reason === "cleared" || result.reason === "reopen") {
       if (result.chapterId === chapterId) load(chapterId);
       else goto(`/manga-reader/${result.chapterId}`, { replaceState: true });
     } else back();

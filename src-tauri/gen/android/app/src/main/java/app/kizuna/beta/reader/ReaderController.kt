@@ -1,6 +1,8 @@
 package app.kizuna.beta.reader
 
 import android.graphics.Bitmap
+import android.graphics.Rect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -16,6 +18,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
@@ -23,6 +27,9 @@ import kotlin.math.roundToInt
 class ReaderPage(val index: Int) {
   var image by mutableStateOf<PageImage?>(null)
   var error by mutableStateOf<String?>(null)
+  /** Crop borders: the page inside its margins, once measured. */
+  var inside by mutableStateOf<Rect?>(null)
+  var measuring = false
   /** Decoded strips by position (see [ReaderController.forEachTile]). */
   val tiles = mutableStateMapOf<Int, Bitmap>()
   /** What each strip was decoded at: 1 = full size, 2 = half, ... */
@@ -34,7 +41,20 @@ class ReaderPage(val index: Int) {
   var refetched = false
 }
 
-class LoadedChapter(val id: Long, val name: String, val pages: List<ReaderPage>, val startPage: Int, var read: Boolean)
+class LoadedChapter(val id: Long, val name: String, val pages: List<ReaderPage>, var read: Boolean)
+
+/** What one step of the paged modes shows: a page, or one half of a split wide page (0 = read first). */
+data class Leaf(val page: Int, val half: Int) {
+  /** Stays the same when other pages turn out to be wide. */
+  val key get() = page * 2 + half
+}
+
+/** A leaf on the screen: the part of the page shown, its size at its fit, and whether it's turned
+ *  a quarter clockwise. `kx`, `ky`: screen px per page px, before turning. */
+class Placed(val src: Rect, val width: Int, val height: Int, val turned: Boolean) {
+  val kx get() = (if (turned) height else width).toFloat() / src.width()
+  val ky get() = (if (turned) width else height).toFloat() / src.height()
+}
 
 /**
  * The reader's state: the chapter being read, which pages to fetch, which strips of them to keep
@@ -62,6 +82,15 @@ class ReaderController(
   val next get() = session.chapters.getOrNull(position + 1)
   val previous get() = session.chapters.getOrNull(position - 1)
   val entry get() = session.chapters[position]
+  /** The paged modes' steps; a wide page becomes two once it's known to be wide. */
+  val leaves by derivedStateOf {
+    chapter?.pages.orEmpty().flatMap { p ->
+      if (session.split && wide(p)) listOf(Leaf(p.index, 0), Leaf(p.index, 1)) else listOf(Leaf(p.index, 0))
+    }
+  }
+  /** Goes up when a setting changes how pages are laid out; the screen then reports where it is again. */
+  var layout by mutableIntStateOf(0)
+    private set
 
   private val decoders = Dispatchers.IO.limitedParallelism(MAX_DECODES)
   private val saver = Executors.newSingleThreadExecutor()
@@ -93,8 +122,10 @@ class ReaderController(
         val start = if (info.read) 0 else info.lastPage.coerceIn(0, info.pages - 1)
         current = start
         view = view.copy(first = start, offset = 0)
-        chapter = LoadedChapter(entry.id, info.name, List(info.pages) { ReaderPage(it) }, start, info.read)
+        chapter = LoadedChapter(entry.id, info.name, List(info.pages) { ReaderPage(it) }, info.read)
         pump()
+        val ahead = session.ahead(entry.id)
+        if (ahead.isNotEmpty()) change(JSONObject().put("download", JSONArray(ahead)))
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
@@ -104,11 +135,56 @@ class ReaderController(
     }
   }
 
+  // ---- changes made in the reader ----------------------------------------------------------
+  private fun change(what: JSONObject) {
+    if (!saver.isShutdown) saver.execute { ReaderNative.change(what.toString()) }
+  }
+
+  fun set(key: String, value: Any) {
+    session.put(key, value)
+    change(JSONObject().put("setting", key).put("value", value))
+    if (key in LAYOUT_SETTINGS) relayout()
+  }
+
+  fun setMode(mode: String) {
+    change(JSONObject().put("setting", "mangaModeBySeries").put("value", session.pickMode(mode)))
+    relayout()
+  }
+
+  fun bookmark(item: ReaderSession.Item) {
+    item.bookmark = !item.bookmark
+    change(JSONObject().put("bookmark", item.id).put("on", item.bookmark))
+  }
+
+  /** Saves, shares or sets a page as the cover; `done` gets what to tell the user. */
+  fun doWithPage(ch: LoadedChapter, page: ReaderPage, action: String, title: String, done: (String) -> Unit) {
+    scope.launch {
+      val said = try {
+        withContext(Dispatchers.IO) { ReaderNative.doWithPage(ch.id, page.index, action, "$title - ${ch.name} - p${page.index + 1}") }
+      } catch (e: ReaderException) {
+        onError("$action page ${page.index + 1} of chapter ${ch.id}", e)
+        e.message ?: "That didn't work"
+      }
+      done(said)
+    }
+  }
+
+  /** Strips are cut for one layout: starts over with the new one, at the same page. */
+  private fun relayout() {
+    chapter?.pages?.forEach { p ->
+      dropTiles(p) { true }
+      p.sharp = false
+    }
+    view = View(0, 0, current, 0)
+    layout++
+  }
+
   fun retryChapter() = open(position)
 
   fun retryPage(page: ReaderPage) {
     page.error = null
     page.image = null
+    page.inside = null
     page.refetched = true // the cached copy may be the problem
     pump()
   }
@@ -150,21 +226,45 @@ class ReaderController(
   /** A page's height on screen: its real one, or a screenful until it's known. */
   fun heightOf(page: ReaderPage, width: Int, screen: Int): Int {
     val img = page.image ?: return screen
-    return (img.height.toLong() * width / img.width).toInt().coerceAtLeast(1)
+    return (img.height.toLong() * stripWidth(img, width, screen) / img.width).toInt().coerceAtLeast(1)
   }
+
+  /** Webtoon: how wide a page is drawn; `width` is the strip's. */
+  fun stripWidth(img: PageImage, width: Int, screen: Int): Int = when (session.fit) {
+    "height" -> (screen.toLong() * img.width / img.height).toInt()
+    "original" -> (img.width * density).roundToInt() // a web page's px are dp
+    else -> width
+  }.coerceAtLeast(1)
 
   /** Source rows in one strip of a page. */
   private fun strip(img: PageImage, width: Int, screen: Int): Int {
     val onScreen = if (img.cheapRegions) screen / 2 else screen
-    return (onScreen.toLong() * img.width / width).toInt().coerceAtLeast(64) / 16 * 16
+    return (onScreen.toLong() * img.width / stripWidth(img, width, screen)).toInt().coerceAtLeast(64) / 16 * 16
   }
 
   private fun rowsOf(img: PageImage) = if (session.paged) PAGED_ROWS else strip(img, view.width, view.height)
 
-  /** Paged: a page's size on screen before any zoom. */
-  fun fitOf(img: PageImage, width: Int, height: Int): Pair<Int, Int> {
-    val iw = img.width.toDouble()
-    val ih = img.height.toDouble()
+  private fun wide(p: ReaderPage) = p.image?.let { it.width > it.height } == true
+
+  /** Paged: how a leaf sits on the screen before any zoom; null until its page is known. */
+  fun place(page: ReaderPage, half: Int, width: Int, height: Int): Placed? {
+    val img = page.image ?: return null
+    val src = Rect(if (session.crop) page.inside ?: return null else Rect(0, 0, img.width, img.height))
+    if (session.split && wide(page)) {
+      val middle = src.centerX()
+      if ((half == 0) != session.rtl) src.right = middle else src.left = middle
+    }
+    if (session.rotate && wide(page)) {
+      val k = minOf(width.toDouble() / src.height(), height.toDouble() / src.width())
+      return Placed(src, maxOf(1, (src.height() * k).roundToInt()), maxOf(1, (src.width() * k).roundToInt()), true)
+    }
+    val (w, h) = fitOf(src, width, height)
+    return Placed(src, w, h, false)
+  }
+
+  private fun fitOf(src: Rect, width: Int, height: Int): Pair<Int, Int> {
+    val iw = src.width().toDouble()
+    val ih = src.height().toDouble()
     val scale = when (if (session.fit == "smart") (if (iw > ih) "height" else "screen") else session.fit) {
       "width" -> width / iw
       "height" -> height / ih
@@ -185,10 +285,12 @@ class ReaderController(
    *  are rounded the same way on both sides, so strips meet without a seam. */
   fun forEachTile(page: ReaderPage, height: Int, draw: (Bitmap, Int, Int) -> Unit) {
     val img = page.image ?: return
-    if (view.width <= 0) return
+    // Read before anything returns: drawing again when strips arrive hangs on it.
+    val tiles = page.tiles.toMap()
+    if (tiles.isEmpty() || view.width <= 0) return
     val rows = rowsOf(img)
     val scale = height.toDouble() / img.height
-    page.tiles.forEach { (i, bitmap) ->
+    tiles.forEach { (i, bitmap) ->
       val end = minOf((i + 1) * rows, img.height)
       val bottom = if (end == img.height) height else (end * scale).roundToInt()
       draw(bitmap, (i * rows * scale).roundToInt(), bottom)
@@ -196,12 +298,14 @@ class ReaderController(
   }
 
   /** Paged: this page is on screen. */
-  fun onPage(width: Int, height: Int, page: Int) {
+  fun onPage(width: Int, height: Int, key: Int) {
     val ch = chapter ?: return
+    val page = key / 2
+    if (page > ch.pages.lastIndex) return
     if (width <= 0 || height <= 0) return
     if (width != view.width || height != view.height) ch.pages.forEach { p -> dropTiles(p) { true } }
     view = View(width, height, page, 0)
-    val end = page == ch.pages.lastIndex
+    val end = key == leaves.last().key
     if (page != current || end != atEnd) {
       current = page
       atEnd = end
@@ -313,7 +417,11 @@ class ReaderController(
       }
       val img = p.image ?: continue
       if (p.error != null) continue
-      val shown = fitOf(img, view.width, view.height).first
+      if (session.crop && p.inside == null) {
+        measure(p, img)
+        continue
+      }
+      val shown = (img.width * (place(p, 0, view.width, view.height) ?: continue).kx).roundToInt()
       val sample = sampleFor(img, if (p.sharp) shown * 3 else shown)
       val priority = if (away == 0) 0 else if (away > 0) 1 else 2
       for (i in 0..(img.height - 1) / PAGED_ROWS) {
@@ -321,6 +429,17 @@ class ReaderController(
       }
     }
     return wanted
+  }
+
+  private fun measure(p: ReaderPage, img: PageImage) {
+    if (p.measuring) return
+    p.measuring = true
+    launchInChapter {
+      val inside = withContext(decoders) { img.insideBorders() }
+      p.measuring = false
+      if (p.image === img) p.inside = inside
+      pump()
+    }
   }
 
   private fun wantedStrips(ch: LoadedChapter): List<Want> {
@@ -331,7 +450,8 @@ class ReaderController(
     fun visit(p: ReaderPage, top: Int) {
       val img = p.image ?: return
       val rows = strip(img, w, h)
-      val scale = w.toDouble() / img.width
+      val shown = stripWidth(img, w, h)
+      val scale = shown.toDouble() / img.width
       fun distance(i: Int): Int { // 0 = on screen, negative = above it
         val a = top + (i * rows * scale).toInt()
         val b = top + (minOf((i + 1) * rows, img.height) * scale).toInt()
@@ -343,7 +463,7 @@ class ReaderController(
         val d = distance(i)
         if (d > h * 3 / 2) break
         if (d < -h / 2 || p.tiles.containsKey(i)) continue
-        wanted += Want(p, i, if (d < 0) -d * 3 else d, sampleFor(img, w)) // what's ahead comes before what's behind
+        wanted += Want(p, i, if (d < 0) -d * 3 else d, sampleFor(img, shown)) // what's ahead comes before what's behind
       }
     }
 
@@ -384,6 +504,7 @@ class ReaderController(
   private fun decodeTile(ch: LoadedChapter, p: ReaderPage, tile: Int, sample: Int) {
     val img = p.image ?: return
     val at = view
+    val cut = layout
     val rows = rowsOf(img)
     p.decoding = true
     // Not tied to the chapter's job: a decode can't be interrupted, and its bitmap and decoder must
@@ -405,7 +526,7 @@ class ReaderController(
         return@launch
       }
       result.onSuccess { b ->
-        if (view.width == at.width && view.height == at.height && p.image === img) {
+        if (layout == cut && view.width == at.width && view.height == at.height && p.image === img) {
           p.samples[tile] = sample
           p.tiles.put(tile, b)?.recycle()
         } else b.recycle()
@@ -418,6 +539,7 @@ class ReaderController(
           p.refetched = true // a damaged cached file: get it again, once
           dropTiles(p) { true }
           p.image = null
+          p.inside = null
         }
       }
       pump()
@@ -476,6 +598,7 @@ class ReaderController(
 
   private fun save(id: Long, page: Int, percent: Int, read: Boolean) {
     if (session.incognito || saver.isShutdown) return
+    if (read) session.item(id)?.read = true
     saver.execute { ReaderNative.progress(id, page, percent, read) }
   }
 
@@ -486,5 +609,6 @@ class ReaderController(
     const val NEXT_PRELOAD_PAGES = 3
     /** Source rows per strip in paged modes: most pages are one strip. */
     const val PAGED_ROWS = 4096
+    val LAYOUT_SETTINGS = setOf("mangaFit", "mangaWidePages", "mangaCropBorders", "mangaMaxWidth")
   }
 }

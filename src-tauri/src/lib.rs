@@ -117,7 +117,7 @@ pub fn run() {
             breadcrumb(&format!("setup: database open in {}", data_dir.display()));
             app.manage(state.clone());
             #[cfg(target_os = "android")]
-            native_reader::init(state.clone());
+            native_reader::init(state.clone(), app.handle().clone());
             breadcrumb("setup: state ready");
             // The home-screen widget (Android): catch up on anything changed while the app was closed.
             // A few seconds in, so it doesn't compete with the library's first paint.

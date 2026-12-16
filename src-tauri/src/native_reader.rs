@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 
 use crate::commands::{AppState, MangaPageRef};
 
-static STATE: OnceLock<Arc<AppState>> = OnceLock::new();
+static STATE: OnceLock<(Arc<AppState>, tauri::AppHandle)> = OnceLock::new();
 /// Waits for the open reader to close (`open`); a new reader replaces it.
 static CLOSED: Mutex<Option<Sender<String>>> = Mutex::new(None);
 /// Page lists of the last few chapters, so a page request doesn't ask the source again.
@@ -28,8 +28,8 @@ struct Chapter {
     pages: Vec<MangaPageRef>,
 }
 
-pub fn init(state: Arc<AppState>) {
-    let _ = STATE.set(state);
+pub fn init(state: Arc<AppState>, app: tauri::AppHandle) {
+    let _ = STATE.set((state, app));
 }
 
 /// Opens the reader and blocks until it closes; returns what ReaderActivity reported.
@@ -45,7 +45,48 @@ pub fn open(session: &Value) -> Result<Value> {
 }
 
 fn state() -> Result<&'static Arc<AppState>> {
-    STATE.get().ok_or_else(|| anyhow!("the app isn't ready"))
+    STATE.get().map(|s| &s.0).ok_or_else(|| anyhow!("the app isn't ready"))
+}
+
+fn app() -> Result<&'static tauri::AppHandle> {
+    STATE.get().map(|s| &s.1).ok_or_else(|| anyhow!("the app isn't ready"))
+}
+
+/// The long-press menu: "save", "share" or "cover". Returns what to tell the user ("" = nothing).
+fn page_action(id: i64, index: usize, action: &str, stem: &str) -> Result<String> {
+    let s = state()?;
+    let bytes = std::fs::read(page_file(s, id, index, false)?)?;
+    if action == "cover" {
+        crate::commands::store_cover(s, s.db.chapter(id)?.novel_id, &bytes)?;
+        crate::widget::schedule(s.clone());
+        return Ok("Cover changed".into());
+    }
+    let mime = crate::manga::images::sniff(&bytes);
+    let (path, name) = crate::commands::picture_to_cache(s, &bytes, stem)?;
+    if action == "save" {
+        let at = crate::commands::save_picture(app()?, &path, &name, mime).map_err(|e| anyhow!(e))?;
+        return Ok(if at.is_empty() { at } else { format!("Page saved to {at}") });
+    }
+    use tauri::Manager;
+    let b = app()?
+        .try_state::<tauri_plugin_kizuna_browser::Browser<tauri::Wry>>()
+        .ok_or_else(|| anyhow!("sharing isn't available"))?;
+    b.share_file(&path.to_string_lossy(), mime, None).map_err(|e| anyhow!(e))?;
+    Ok(String::new())
+}
+
+/// Changes made in the reader: `{"setting": key, "value": v}`, `{"bookmark": chapterId, "on": bool}`
+/// or `{"download": [chapterId, ...]}` (download ahead).
+fn change(what: &Value) -> Result<()> {
+    let s = state()?;
+    if let Some(key) = what["setting"].as_str() {
+        s.db.set_setting(key, &what["value"])?;
+    } else if let Some(id) = what["bookmark"].as_i64() {
+        s.db.set_bookmark(&[id], what["on"].as_bool() == Some(true))?;
+    } else if let Some(ids) = what["download"].as_array() {
+        crate::commands::enqueue_downloads(s, app()?, ids.iter().filter_map(Value::as_i64).collect())?;
+    }
+    Ok(())
 }
 
 fn pages(s: &AppState, id: i64) -> Result<Arc<Chapter>> {
@@ -173,6 +214,31 @@ pub extern "system" fn Java_app_kizuna_beta_reader_ReaderNative_progress<'l>(
     });
     if let Err(e) = r {
         crate::log_warn!("reader", "saving progress: {e:#}");
+    }
+}
+
+/// ReaderNative.pageAction: `{message}`; blocks while the page is read and handed over.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_kizuna_beta_reader_ReaderNative_pageAction<'l>(
+    mut env: JNIEnv<'l>,
+    _c: JClass<'l>,
+    id: jlong,
+    index: jint,
+    action: JString<'l>,
+    stem: JString<'l>,
+) -> jstring {
+    let action: String = env.get_string(&action).map(Into::into).unwrap_or_default();
+    let stem: String = env.get_string(&stem).map(Into::into).unwrap_or_default();
+    let r = page_action(id, index.max(0) as usize, &action, &stem).map(|m| json!({ "message": m }));
+    reply(&mut env, r)
+}
+
+/// ReaderNative.change: see `change`.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_kizuna_beta_reader_ReaderNative_change<'l>(mut env: JNIEnv<'l>, _c: JClass<'l>, what: JString<'l>) {
+    let what: String = env.get_string(&what).map(Into::into).unwrap_or_default();
+    if let Err(e) = serde_json::from_str(&what).map_err(Into::into).and_then(|v| change(&v)) {
+        crate::log_warn!("reader", "saving a change: {e:#}");
     }
 }
 

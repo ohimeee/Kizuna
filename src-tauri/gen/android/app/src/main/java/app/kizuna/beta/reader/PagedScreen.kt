@@ -45,7 +45,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 /** How a page sits on the screen: around the screen's centre, moved by (x, y), at `s` times its fit. */
 private class PageView {
@@ -97,51 +96,58 @@ private const val DOUBLE_TAP_SCALE = 2.5f
 
 /** The paged modes: left to right, right to left, and vertical. `onTap(x, y, zoomed)`: 0..1 across the screen. */
 @Composable
-fun Pages(c: ReaderController, ch: LoadedChapter, pager: PagerState, session: ReaderSession, ink: Color, onTap: (Float, Float, Boolean) -> Unit) {
+fun Pages(c: ReaderController, ch: LoadedChapter, pager: PagerState, session: ReaderSession, ink: Color, paint: Paint, onHold: (ReaderPage) -> Unit, onTap: (Float, Float, Boolean) -> Unit) {
+  val leaves = c.leaves
   BoxWithConstraints(Modifier.fillMaxSize()) {
     val width = constraints.maxWidth
     val height = constraints.maxHeight
     val density = LocalDensity.current.density
     val view = LocalView.current
     val scope = rememberCoroutineScope()
-    LaunchedEffect(pager, width, height) {
-      snapshotFlow { pager.currentPage }.collect { c.onPage(width, height, it) }
+    LaunchedEffect(pager, width, height, c.layout) {
+      // By key, as laid out: positions move when an earlier page turns out to be two.
+      snapshotFlow { pager.layoutInfo.visiblePagesInfo.firstOrNull { it.index == pager.currentPage }?.key as? Int }
+        .collect { if (it != null) c.onPage(width, height, it) }
     }
-    val pull = remember(ch) { ChapterPull(c, pager, !session.vertical, session.rtl, density, view, scope) }
-    val page: @Composable (Int) -> Unit = { i -> ZoomablePage(c, ch.pages[i], i == pager.settledPage, width, height, session, ink, onTap) }
+    val pull = remember(ch, pager) { ChapterPull(c, pager, !session.vertical, session.rtl, density, view, scope) }
+    val page: @Composable (Int) -> Unit = { i ->
+      c.leaves.getOrNull(i)?.let { ZoomablePage(c, ch.pages[it.page], it.half, i == pager.settledPage, width, height, session, ink, paint, onTap, onHold) }
+    }
+    val key: (Int) -> Any = { leaves.getOrNull(it)?.key ?: -it - 1 }
     if (session.vertical) {
-      VerticalPager(pager, pull.modifier.fillMaxSize(), key = { it }, beyondViewportPageCount = 1, overscrollEffect = null) { page(it) }
+      VerticalPager(pager, pull.modifier.fillMaxSize(), key = key, beyondViewportPageCount = 1, overscrollEffect = null) { page(it) }
     } else {
-      HorizontalPager(pager, pull.modifier.fillMaxSize(), key = { it }, beyondViewportPageCount = 1, reverseLayout = session.rtl, overscrollEffect = null) { page(it) }
+      HorizontalPager(pager, pull.modifier.fillMaxSize(), key = key, beyondViewportPageCount = 1, reverseLayout = session.rtl, overscrollEffect = null) { page(it) }
     }
     pull.Hint(this)
   }
 }
 
-private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-
 @Composable
 private fun ZoomablePage(
-  c: ReaderController, page: ReaderPage, settled: Boolean, width: Int, height: Int, session: ReaderSession, ink: Color, onTap: (Float, Float, Boolean) -> Unit,
+  c: ReaderController, page: ReaderPage, half: Int, settled: Boolean, width: Int, height: Int, session: ReaderSession, ink: Color, paint: Paint,
+  onTap: (Float, Float, Boolean) -> Unit, onHold: (ReaderPage) -> Unit,
 ) {
   val err = page.error
   val img = page.image
   val tap by rememberUpdatedState(onTap)
-  val v = remember(page, width, height, img) {
+  val hold by rememberUpdatedState(onHold)
+  val side = session.startSide
+  val placed = remember(page, half, width, height, img, page.inside, c.layout, session.mode) { c.place(page, half, width, height) }
+  val v = remember(page, width, height, placed, side) {
     PageView().apply {
       screenW = width.toFloat()
       screenH = height.toFloat()
-      if (img != null) {
-        val (w, h) = c.fitOf(img, width, height)
-        this.w = w.toFloat()
-        this.h = h.toFloat()
-        reset(session.startSide)
+      if (placed != null) {
+        w = placed.width.toFloat()
+        h = placed.height.toFloat()
+        reset(side)
       }
     }
   }
   // A page left behind goes back to its fit.
   LaunchedEffect(settled, v) {
-    if (!settled) v.reset(session.startSide)
+    if (!settled) v.reset(side)
     else snapshotFlow { v.s > 1.2f }.collect { if (it) c.sharpen(page) }
   }
   val scope = rememberCoroutineScope()
@@ -210,6 +216,7 @@ private fun ZoomablePage(
               } else animate(1f, DOUBLE_TAP_SCALE) { s, _ -> v.zoom(s, at) }
             }
           },
+          onLongPress = { if (page.image != null) hold(page) },
           onTap = { at -> tap(at.x / width, at.y / height, v.s > 1.01f) },
         )
       },
@@ -217,7 +224,7 @@ private fun ZoomablePage(
   ) {
     when {
       err != null -> Message("Page ${page.index + 1}: $err", ink, "Retry") { c.retryPage(page) }
-      img == null || !c.ready(page) -> CircularProgressIndicator()
+      img == null || placed == null || !c.ready(page) -> CircularProgressIndicator()
       else -> {
         val dst = remember { Rect() }
         Canvas(Modifier.fillMaxSize()) {
@@ -226,9 +233,13 @@ private fun ZoomablePage(
             n.save()
             n.translate(v.screenW / 2 + v.x, v.screenH / 2 + v.y)
             n.scale(v.s, v.s)
-            n.translate(-v.w / 2, -v.h / 2)
-            c.forEachTile(page, v.h.roundToInt()) { bitmap, top, bottom ->
-              dst.set(0, top, v.w.roundToInt(), bottom)
+            if (placed.turned) n.rotate(90f)
+            // From here on in the page's own px.
+            n.scale(placed.kx, placed.ky)
+            n.translate(-placed.src.exactCenterX(), -placed.src.exactCenterY())
+            n.clipRect(placed.src)
+            c.forEachTile(page, img.height) { bitmap, top, bottom ->
+              dst.set(0, top, img.width, bottom)
               n.drawBitmap(bitmap, null, dst, paint)
             }
             n.restore()

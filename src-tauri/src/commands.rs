@@ -890,25 +890,27 @@ pub struct DownloadState {
 
 #[tauri::command]
 pub async fn downloads_enqueue(state: Shared<'_>, app: tauri::AppHandle, chapter_ids: Vec<i64>) -> CmdResult<()> {
-    blocking(&state, move |s| {
-        let mut items = Vec::with_capacity(chapter_ids.len());
-        let mut titles = std::collections::HashMap::new();
-        for id in chapter_ids {
-            let c = s.db.chapter(id)?;
-            let title = match titles.get(&c.novel_id) {
-                Some(t) => t,
-                None => {
-                    let t = s.db.novel(c.novel_id)?.title;
-                    titles.entry(c.novel_id).or_insert(t)
-                }
+    blocking(&state, move |s| enqueue_downloads(s, &app, chapter_ids)).await
+}
+
+/// Queues chapters; those already downloaded or queued are left out.
+pub fn enqueue_downloads(s: &AppState, app: &tauri::AppHandle, chapter_ids: Vec<i64>) -> anyhow::Result<()> {
+    let mut items = Vec::with_capacity(chapter_ids.len());
+    let mut titles = std::collections::HashMap::new();
+    for id in chapter_ids {
+        let c = s.db.chapter(id)?;
+        let title = match titles.get(&c.novel_id) {
+            Some(t) => t,
+            None => {
+                let t = s.db.novel(c.novel_id)?.title;
+                titles.entry(c.novel_id).or_insert(t)
             }
-            .clone();
-            items.push(QueueItem { chapter_id: c.id, novel_id: c.novel_id, chapter_name: c.name, novel_title: title });
         }
-        s.downloads.enqueue(&s.db, items, &app);
-        Ok(())
-    })
-    .await
+        .clone();
+        items.push(QueueItem { chapter_id: c.id, novel_id: c.novel_id, chapter_name: c.name, novel_title: title });
+    }
+    s.downloads.enqueue(&s.db, items, app);
+    Ok(())
 }
 
 /// More -> Data and storage -> Clear database (titles not in the library). Returns how many went.
@@ -1283,7 +1285,13 @@ fn file_stem(stem: &str) -> String {
 /// The image behind a reader page's `kimg` URL, written to the cache as `<stem>.<ext>`.
 fn page_to_cache(s: &AppState, uri: &str, stem: &str) -> anyhow::Result<(std::path::PathBuf, &'static str, String)> {
     let (bytes, mime) = crate::manga::images::fetch(&s.manga, &s.plugins, &s.image_cache, &s.covers, &s.downloads, &s.db, uri)?;
-    let name = format!("{}.{}", file_stem(stem), crate::manga::images::extension(&bytes));
+    let (path, name) = picture_to_cache(s, &bytes, stem)?;
+    Ok((path, mime, name))
+}
+
+/// A picture as `<stem>.<type>` in the cache's "shared" folder, to hand to another app.
+pub fn picture_to_cache(s: &AppState, bytes: &[u8], stem: &str) -> anyhow::Result<(std::path::PathBuf, String)> {
+    let name = format!("{}.{}", file_stem(stem), crate::manga::images::extension(bytes));
     let dir = s.image_cache.join("shared");
     std::fs::create_dir_all(&dir)?;
     // Only the latest shared page is kept.
@@ -1293,8 +1301,8 @@ fn page_to_cache(s: &AppState, uri: &str, stem: &str) -> anyhow::Result<(std::pa
         }
     }
     let path = dir.join(&name);
-    std::fs::write(&path, &bytes)?;
-    Ok((path, mime, name))
+    std::fs::write(&path, bytes)?;
+    Ok((path, name))
 }
 
 // ---- Edit: custom title, cover, notes --------------------------------------------------
@@ -1303,7 +1311,7 @@ const COVER_PREFIX: &str = "kizuna-cover:";
 
 /// Stores `bytes` as a title's cover (a new file name each time, so the webview doesn't show a
 /// cached old one) and removes the cover it replaces.
-fn store_cover(s: &AppState, id: i64, bytes: &[u8]) -> anyhow::Result<String> {
+pub fn store_cover(s: &AppState, id: i64, bytes: &[u8]) -> anyhow::Result<String> {
     let ext = crate::manga::images::extension(bytes);
     anyhow::ensure!(ext != "bin", "that file isn't a picture Kizuna can show");
     std::fs::create_dir_all(&s.covers)?;
@@ -1366,21 +1374,9 @@ pub async fn manga_page_save(app: tauri::AppHandle, state: Shared<'_>, uri: Stri
     let (path, mime, name) = blocking(&state, move |s| page_to_cache(s, &uri, &stem)).await?;
     #[cfg(target_os = "android")]
     {
-        use tauri::Manager;
-        let p = path.to_string_lossy().into_owned();
-        let (mime, name2) = (mime.to_string(), name.clone());
-        let handle = app.clone();
-        return tauri::async_runtime::spawn_blocking(move || -> CmdResult<String> {
-            let b = handle
-                .try_state::<tauri_plugin_kizuna_browser::Browser<tauri::Wry>>()
-                .ok_or_else(|| "saving isn't available".to_string())?;
-            if b.save_picture(&p, &name2, &mime)? {
-                return Ok("Pictures/Kizuna".into());
-            }
-            Ok(if b.save_file(&p, &name2, &mime)? { name2 } else { String::new() })
-        })
-        .await
-        .map_err(|e| e.to_string())?;
+        return tauri::async_runtime::spawn_blocking(move || save_picture(&app, &path, &name, mime))
+            .await
+            .map_err(|e| e.to_string())?;
     }
     #[cfg(not(target_os = "android"))]
     {
@@ -1392,6 +1388,21 @@ pub async fn manga_page_save(app: tauri::AppHandle, state: Shared<'_>, uri: Stri
         std::fs::copy(&path, &out).map_err(|e| format!("Couldn't save the page: {e}"))?;
         Ok(out.to_string_lossy().into_owned())
     }
+}
+
+/// Puts a picture in Pictures/Kizuna (older Android: wherever the user picks). Returns where it
+/// went, or "" if the user backed out of the picker. Blocks.
+#[cfg(target_os = "android")]
+pub fn save_picture(app: &tauri::AppHandle, path: &std::path::Path, name: &str, mime: &str) -> CmdResult<String> {
+    use tauri::Manager;
+    let b = app
+        .try_state::<tauri_plugin_kizuna_browser::Browser<tauri::Wry>>()
+        .ok_or_else(|| "saving isn't available".to_string())?;
+    let p = path.to_string_lossy();
+    if b.save_picture(&p, name, mime)? {
+        return Ok("Pictures/Kizuna".into());
+    }
+    Ok(if b.save_file(&p, name, mime)? { name.to_string() } else { String::new() })
 }
 
 /// Manga reader long-press → Share: the page image through the share sheet. Phones only.

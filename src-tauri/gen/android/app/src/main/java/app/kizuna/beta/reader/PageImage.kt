@@ -45,6 +45,18 @@ class PageImage(private val path: String) {
     return decodeCropped(rect, sample)
   }
 
+  /** The page without its plain borders. Has its own decoder, so it may run beside [decode]. */
+  fun insideBorders(): Rect {
+    var sample = 1
+    while (width / sample > 160) sample *= 2
+    val small = try {
+      BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
+    } catch (_: OutOfMemoryError) {
+      null
+    } ?: return Rect(0, 0, width, height)
+    return CropBorders.find(small, width, height).also { small.recycle() }
+  }
+
   private fun regionOrNull(r: BitmapRegionDecoder, rect: Rect, sample: Int, config: Bitmap.Config): Bitmap? = try {
     r.decodeRegion(rect, BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = config })
   } catch (_: IllegalArgumentException) {

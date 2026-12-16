@@ -3,20 +3,22 @@
 import { invoke } from "@tauri-apps/api/core";
 import { api, type Chapter } from "$lib/api";
 import { missingBetween, neighbour, type SkipRules } from "./chapterNav";
+import { relativeDay } from "$lib/format";
+import { webUrl } from "$lib/webUrl";
 import { dayKey } from "$lib/stats";
 import type { settings } from "$lib/settings.svelte";
 
 type Settings = typeof settings.values;
 export type NativeMode = Settings["mangaReaderMode"];
 
-/** Whether the native reader can show a title as it's set up. What it can't do yet stays in the web
- *  reader, so turning it on never drops a setting. */
-export function nativeCanShow(mode: NativeMode, s: Settings): boolean {
-  if (s.mangaDim || s.mangaGrayscale || s.mangaInvert || s.mangaColorFilter) return false;
-  // The strip has no height or original fit there; the other fits mean width in a strip.
-  if (mode === "webtoon") return s.mangaFit !== "height" && s.mangaFit !== "original";
-  return !s.mangaCropBorders && s.mangaWidePages === "normal" && s.mangaFlash === "off";
-}
+/** The settings the reader uses; it saves changes to them under the same names. */
+const READER_SETTINGS = [
+  "mangaReaderMode", "mangaModeBySeries", "mangaFit", "mangaZoomStart", "mangaWidePages", "mangaCropBorders",
+  "mangaTapWebtoon", "mangaTapPaged", "mangaTapInvert", "mangaBackground", "mangaPageGap", "mangaMaxWidth",
+  "mangaDim", "mangaGrayscale", "mangaInvert", "mangaFlash", "mangaColorFilter", "mangaFilterColor",
+  "mangaFilterAlpha", "mangaFilterBlend", "mangaOrientation", "volumeKeys", "volumeKeysInverted",
+  "readerSkipRead", "readerSkipFiltered", "readerSkipDuplicates",
+] as const satisfies readonly (keyof Settings)[];
 
 type Row = { id: number; read: boolean; chapterNumber: number };
 
@@ -51,6 +53,7 @@ export function nativeSession(
   hidden: (c: Chapter) => boolean,
   s: Settings,
   mode: NativeMode,
+  { baseUrl, favorite }: { baseUrl: string | null; favorite: boolean },
 ) {
   const { trail, start } = chapterTrail(order, chapter.id, rules, hidden);
   const list = trail.length ? trail : [chapter];
@@ -59,28 +62,25 @@ export function nativeSession(
     novelId: chapter.novelId,
     start,
     chapters: list.map((c, i) => ({ id: c.id, name: c.name, missing: list[i + 1] ? missingBetween(c, list[i + 1]) : 0 })),
-    settings: {
-      mode,
-      fit: s.mangaFit,
-      zoomStart: s.mangaZoomStart,
-      tapLayout: mode === "webtoon" ? s.mangaTapWebtoon : s.mangaTapPaged,
-      tapInvert: s.mangaTapInvert,
-      background: s.mangaBackground,
-      pageGap: s.mangaPageGap,
-      maxWidth: s.mangaMaxWidth,
-      incognito: s.incognito,
-      secure: s.secureScreen,
-      orientation: s.mangaOrientation,
-      volumeKeys: s.volumeKeys,
-      volumeKeysInverted: s.volumeKeysInverted,
-      lockAfterMinutes: s.appLock ? s.appLockAfter : -1,
-    },
+    /** Every chapter in reading order, for the chapter list (`chapters` leaves out the skipped ones). */
+    all: order.map((c) => ({
+      id: c.id, name: c.name, url: webUrl(c.url, baseUrl), read: c.read, bookmark: c.bookmark, locked: !!c.locked,
+      date: c.dateUpload ? relativeDay(c.dateUpload) : "",
+    })),
+    downloadAhead: favorite ? s.downloadAhead : 0,
+    incognito: s.incognito,
+    secure: s.secureScreen,
+    /** Minutes in the background before the app lock applies; -1 = app lock off. */
+    lockAfterMinutes: s.appLock ? s.appLockAfter : -1,
+    mode,
+    settings: Object.fromEntries(READER_SETTINGS.map((k) => [k, s[k]])),
   };
 }
 
 export interface NativeReaderResult {
-  reason: "back" | "web" | "locked" | "cleared";
-  /** The chapter that was open last. */
+  /** "reopen": a change there needs the chapter order worked out again. */
+  reason: "back" | "locked" | "cleared" | "reopen";
+  /** The chapter that was open last, or the one to open. */
   chapterId: number;
   /** Every chapter opened. */
   visited: number[];
@@ -92,6 +92,6 @@ export interface NativeReaderResult {
 export async function openNativeReader(session: ReturnType<typeof nativeSession>): Promise<NativeReaderResult> {
   const result = await invoke<NativeReaderResult>("native_reader_open", { session });
   // usage.svelte.ts only counts while the page is in front.
-  if (!session.settings.incognito && result.seconds > 0) api.usageAdd(dayKey(new Date()), 0, result.seconds, 0).catch(() => {});
+  if (!session.incognito && result.seconds > 0) api.usageAdd(dayKey(new Date()), 0, result.seconds, 0).catch(() => {});
   return result;
 }
