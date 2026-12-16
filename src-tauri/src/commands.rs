@@ -1461,6 +1461,53 @@ pub async fn share_link(app: tauri::AppHandle, url: String, title: Option<String
     }
 }
 
+/// The address of a title's or chapter's page as its extension gives it; `None` when it has none
+/// to give (novel sources, the local folder), and the stored address is the one to use.
+pub fn extension_page(s: &AppState, id: i64, chapter: bool) -> anyhow::Result<Option<String>> {
+    let (novel, url, title, memo) = if chapter {
+        let c = s.db.chapter(id)?;
+        (s.db.novel(c.novel_id)?, c.url, c.name, s.db.chapter_memo(id)?)
+    } else {
+        let n = s.db.novel(id)?;
+        let (url, title) = (n.url.clone(), n.title.clone());
+        (n, url, title, s.db.novel_memo(id)?)
+    };
+    if novel.kind != "manga" || is_js_source(s, &novel.source_id) {
+        return Ok(None);
+    }
+    Ok(match manga::web_url(&s.manga, &novel.source_id, &url, &title, &memo, chapter) {
+        Ok(u) => Some(u).filter(|u| u.starts_with("http")),
+        Err(e) => {
+            crate::log_warn!("web", "no page address for {title}: {e:#}");
+            None
+        }
+    })
+}
+
+/// Android: see `extension_page`.
+#[tauri::command]
+pub async fn web_page_address(state: Shared<'_>, id: i64, chapter: bool) -> CmdResult<Option<String>> {
+    blocking(&state, move |s| extension_page(s, id, chapter)).await
+}
+
+/// Android: a title's or chapter's page on its site, inside the app (`src/lib/webPage.ts`).
+#[tauri::command]
+pub async fn web_page_open(app: tauri::AppHandle, page: serde_json::Value) -> CmdResult<()> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        let b = app
+            .try_state::<tauri_plugin_kizuna_browser::Browser<tauri::Wry>>()
+            .ok_or_else(|| "web pages aren't available".to_string())?;
+        b.open_page(page)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, page);
+        Err("web pages open in the browser here".to_string())
+    }
+}
+
 /// Phones: the app's Light/Dark choice for native UI ("light", "dark" or "system"): status bar
 /// text/icons, sheets, pickers. No-op on desktop.
 #[tauri::command]

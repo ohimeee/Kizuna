@@ -46,6 +46,13 @@ import org.json.JSONArray
 import org.json.JSONTokener
 
 @InvokeArg class UrlArgs { lateinit var url: String }
+@InvokeArg class PageArgs {
+  lateinit var url: String
+  var dark: Boolean = false
+  var colours: List<String> = emptyList()
+  var secure: Boolean = false
+  var lockAfterMinutes: Int = -1
+}
 @InvokeArg class JsArgs { lateinit var js: String }
 @InvokeArg class CookieArgs { lateinit var url: String; lateinit var name: String }
 @InvokeArg class StatusBarArgs { var hidden: Boolean = false }
@@ -349,6 +356,17 @@ class BrowserPlugin(private val activity: Activity) : Plugin(activity) {
         if (v is String) out.put("result", v)
         invoke.resolve(out)
       }
+    }
+  }
+
+  /** A site's page in the app (WebActivity). */
+  @Command fun openPage(invoke: Invoke) {
+    val a = invoke.parseArgs(PageArgs::class.java)
+    val fallback = if (a.dark) listOf("#1B1B1B", "#FFFFFF", "#BDBDBD", "#FFFFFF") else listOf("#FFFFFF", "#000000", "#616161", "#000000")
+    val colours = IntArray(4) { i -> runCatching { Color.parseColor(a.colours[i]) }.getOrElse { Color.parseColor(fallback[i]) } }
+    activity.runOnUiThread {
+      if (WebActivity.open(activity, a.url, WebLook(a.dark, colours, a.secure, a.lockAfterMinutes))) invoke.resolve()
+      else invoke.reject("This doesn't have a web page")
     }
   }
 

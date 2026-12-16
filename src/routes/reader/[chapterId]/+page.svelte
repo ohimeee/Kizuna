@@ -2,7 +2,7 @@
   import PullHint from "$lib/reader/PullHint.svelte";
   import { allowPageZoom, pageZoomed, resetPageZoom } from "$lib/reader/pageZoom";
   import { pullCommits, pullDistance } from "$lib/reader/chapterPull";
-  import { isMobile } from "$lib/platform";
+  import { isAndroid, isMobile } from "$lib/platform";
   import * as haptics from "$lib/haptics";
   // The novel reader. Behaviour follows the Android reader's regression log
   // (Kizuna/docs/novel-reader-ui-notes.md); desktop-specific choices are noted inline.
@@ -23,6 +23,7 @@
   import { READER_THEMES, settings } from "$lib/settings.svelte";
   import { formatTime } from "$lib/format";
   import { openUrl } from "@tauri-apps/plugin-opener";
+  import { openWebView } from "$lib/webPage";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount, tick, untrack } from "svelte";
 
@@ -654,7 +655,8 @@
         <div class="body-small muted ellipsis">{novelTitle}</div>
       </div>
       {#if chapter}
-        <button class="icon-btn" title="Open in browser" onclick={() => chapter && openUrl(chapter.url)}><Icon name="public" /></button>
+        {#if isAndroid}<button class="icon-btn" title="Open in WebView" onclick={() => openWebView(chapter!.url)}><Icon name="public" /></button>
+        {:else}<button class="icon-btn" title="Open in browser" onclick={() => chapter && openUrl(chapter.url)}><Icon name="public" /></button>{/if}
       {/if}
 {#if !isMobile}
             <button class="icon-btn" title="Fullscreen (F11)" onclick={() => settings.set("fullscreen", !s.fullscreen)}><Icon name={s.fullscreen ? "fullscreen_exit" : "fullscreen"} /></button>

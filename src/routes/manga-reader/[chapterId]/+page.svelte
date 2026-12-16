@@ -19,6 +19,7 @@
   import { progressPercent } from "$lib/reader/paragraphs";
   import { settings, type MangaMode } from "$lib/settings.svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
+  import { openWebView, pageAddress } from "$lib/webPage";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount, tick, untrack } from "svelte";
   import { isAndroid, isMobile } from "$lib/platform";
@@ -106,6 +107,9 @@
     untrack(() => load(id));
   });
 
+  async function webView() {
+    if (chapter) await openWebView(await pageAddress(chapter.id, webUrl(chapter.url, baseUrl), true));
+  }
   async function load(id: number) {
     const gen = ++loadGen;
     loading = true;
@@ -1103,6 +1107,7 @@
         <div class="msg">{error}</div>
         <div class="err-actions">
           <button class="btn tonal" onclick={() => load(chapterId)}><Icon name="refresh" size={18} />Retry</button>
+          {#if chapter && isAndroid}<button class="btn tonal" onclick={webView}><Icon name="public" size={18} />Open in WebView</button>{/if}
           {#if chapter && /^https?:/.test(chapter.url)}
             <button class="btn tonal" onclick={() => chapter && openUrl(chapter.url)}><Icon name="public" size={18} />Open in browser</button>
           {/if}
@@ -1171,7 +1176,8 @@
         <div class="title-medium ellipsis">{chapter?.name ?? ""}</div>
         <div class="body-small muted ellipsis">{title}</div>
       </div>
-      {#if chapter}<button class="icon-btn" title="Open in browser" onclick={() => chapter && openUrl(webUrl(chapter.url, baseUrl))}><Icon name="public" /></button>{/if}
+      {#if chapter && isAndroid}<button class="icon-btn" title="Open in WebView" onclick={webView}><Icon name="public" /></button>
+      {:else if chapter}<button class="icon-btn" title="Open in browser" onclick={() => chapter && openUrl(webUrl(chapter.url, baseUrl))}><Icon name="public" /></button>{/if}
       <button class="icon-btn" class:hidden={isMobile} title="Fullscreen (F11)" onclick={() => settings.set("fullscreen", !s.fullscreen)}><Icon name={s.fullscreen ? "fullscreen_exit" : "fullscreen"} /></button>
       <button class="icon-btn" title="Settings (S)" onclick={() => (showSettings = !showSettings)}><Icon name="tune" /></button>
     </header>

@@ -1,9 +1,10 @@
 package app.kizuna.beta.reader
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
+import app.kizuna.browser.WebActivity
+import app.kizuna.browser.WebLook
+import androidx.compose.ui.graphics.toArgb
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
@@ -22,6 +23,8 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -81,7 +84,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 
@@ -89,6 +94,10 @@ import kotlin.math.roundToInt
 object ReaderIcons {
   private fun icon(path: String) = ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
     .addPath(addPathNodes(path), fill = SolidColor(Color.White)).build()
+
+  /** A Material Symbol as the web side uses them (viewBox "0 -960 960 960"). */
+  private fun symbol(path: String) = ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 960f, viewportHeight = 960f)
+    .addGroup(translationY = 960f).addPath(addPathNodes(path), fill = SolidColor(Color.White)).clearGroup().build()
 
   val Back by lazy { icon("M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z") }
   val Browser by lazy { icon("M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z") }
@@ -98,6 +107,8 @@ object ReaderIcons {
   val Bookmark by lazy { icon("M17 3H7c-1.1 0-1.99.9-1.99 2L5 21l7-3 7 3V5c0-1.1-.9-2-2-2zm0 15l-5-2.18L7 18V5h10v13z") }
   val Previous by lazy { icon("M6 6h2v12H6zm3.5 6l8.5 6V6z") }
   val Next by lazy { icon("M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z") }
+  val ToTop by lazy { symbol("M190-780q-13 0-21.5-8.5T160-810q0-13 8.5-21.5T190-840h580q13 0 21.5 8.5T800-810q0 13-8.5 21.5T770-780H190Zm268.5 651.5Q450-137 450-150v-454L350-504q-9 9-21.5 9t-21.5-9q-9-9-9-21.5t9-21.5l152-152q5-5 10-7t11-2q6 0 11 2t10 7l147 147q9 9 9 21.5t-9 21.5q-9 9-21 9.5t-21-8.5l-96-96v454q0 13-8.5 21.5T480-120q-13 0-21.5-8.5Z") }
+  val Here by lazy { symbol("M450-72v-45q-137-14-228-105T117-450H72q-13 0-21.5-8.5T42-480q0-13 8.5-21.5T72-510h45q14-137 105-228t228-105v-45q0-13 8.5-21.5T480-918q13 0 21.5 8.5T510-888v45q137 14 228 105t105 228h45q13 0 21.5 8.5T918-480q0 13-8.5 21.5T888-450h-45q-14 137-105 228T510-117v45q0 13-8.5 21.5T480-42q-13 0-21.5-8.5T450-72Zm244.5-193.5Q784-355 784-480t-89.5-214.5Q605-784 480-784t-214.5 89.5Q176-605 176-480t89.5 214.5Q355-176 480-176t214.5-89.5Zm-321-108Q330-417 330-480t43.5-106.5Q417-630 480-630t106.5 43.5Q630-543 630-480t-43.5 106.5Q543-330 480-330t-106.5-43.5ZM544-416q26-26 26-64t-26-64q-26-26-64-26t-64 26q-26 26-26 64t26 64q26 26 64 26t64-26Zm-64-64Z") }
 }
 
 @Composable
@@ -220,10 +231,17 @@ fun ChapterList(session: ReaderSession, currentId: Long, onPick: (Long) -> Unit,
       }
     }
     Row(Modifier.fillMaxWidth().padding(4.dp), Arrangement.SpaceBetween) {
-      TextButton(onClick = { scope.launch { list.scrollToItem(0) } }) { Text("Scroll to top") }
-      TextButton(onClick = { scope.launch { list.scrollToItem((at - 4).coerceAtLeast(0)) } }) { Text("Current chapter") }
+      TextButton(onClick = { scope.launch { list.scrollToItem(0) } }) { IconLabel(ReaderIcons.ToTop, "Scroll to top") }
+      TextButton(onClick = { scope.launch { list.scrollToItem((at - 4).coerceAtLeast(0)) } }) { IconLabel(ReaderIcons.Here, "Current chapter") }
     }
   }
+}
+
+@Composable
+private fun IconLabel(icon: ImageVector, label: String) {
+  Icon(icon, null, Modifier.size(18.dp))
+  Spacer(Modifier.width(8.dp))
+  Text(label)
 }
 
 // ---- settings ----------------------------------------------------------------------------------
@@ -336,11 +354,13 @@ fun SettingsSheet(c: ReaderController, s: ReaderSession, onReopen: () -> Unit, o
   }
 }
 
-internal fun openInBrowser(context: Context, url: String) {
-  try {
-    if (!url.startsWith("http")) throw IllegalArgumentException(url)
-    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-  } catch (_: Exception) {
-    Toast.makeText(context, "Couldn't open this chapter's web page", Toast.LENGTH_SHORT).show()
+/** The chapter's page on its site, inside the app. */
+internal suspend fun openWebPage(context: Context, id: Long, session: ReaderSession) {
+  val page = withContext(Dispatchers.IO) { runCatching { ReaderNative.webPage(id) }.getOrDefault("") }
+  val url = page.ifEmpty { session.item(id)?.url.orEmpty() }
+  val t = readerColours(session.dark, session.theme)
+  val colours = intArrayOf(t.surfaceContainer.toArgb(), t.onSurface.toArgb(), t.onSurfaceVariant.toArgb(), t.primary.toArgb())
+  if (!WebActivity.open(context, url, WebLook(session.dark, colours, session.secure, session.lockAfterMinutes))) {
+    Toast.makeText(context, "This chapter doesn't have a web page", Toast.LENGTH_SHORT).show()
   }
 }

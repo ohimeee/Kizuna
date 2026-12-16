@@ -252,6 +252,8 @@ pub fn run() {
             commands::cookies_clear,
             commands::appearance_set,
             commands::share_link,
+            commands::web_page_open,
+            commands::web_page_address,
             commands::log_breadcrumb,
             commands::backup_import,
             commands::backup_create,

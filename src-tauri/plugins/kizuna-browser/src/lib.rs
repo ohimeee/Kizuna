@@ -129,6 +129,11 @@ impl<R: Runtime> Browser<R> {
         self.call::<EvalResult>("eval", JsArgs { js }).map(|r| r.result)
     }
 
+    /// Android: opens a site's page on its own screen in the app ("Open in WebView").
+    pub fn open_page(&self, page: serde_json::Value) -> Result<(), String> {
+        self.call::<serde_json::Value>("openPage", page).map(|_| ())
+    }
+
     /// Shows the page as a sheet so the user can complete a check.
     pub fn show(&self) -> Result<(), String> {
         self.call::<serde_json::Value>("show", ()).map(|_| ())

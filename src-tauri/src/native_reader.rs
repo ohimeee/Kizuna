@@ -268,6 +268,15 @@ pub extern "system" fn Java_app_kizuna_beta_reader_ReaderNative_page<'l>(
     reply(&mut env, r)
 }
 
+/// ReaderNative.webUrl: `{url}`, empty when the extension has no address for the chapter.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_kizuna_beta_reader_ReaderNative_webUrl<'l>(mut env: JNIEnv<'l>, _c: JClass<'l>, id: jlong) -> jstring {
+    let r = state()
+        .and_then(|s| crate::commands::extension_page(s, id, true))
+        .map(|u| json!({ "url": u.unwrap_or_default() }));
+    reply(&mut env, r)
+}
+
 /// ReaderNative.progress: the same save the web reader makes (history, read mark, widget).
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_kizuna_beta_reader_ReaderNative_progress<'l>(

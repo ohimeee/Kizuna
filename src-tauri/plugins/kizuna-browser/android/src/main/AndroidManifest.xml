@@ -6,4 +6,12 @@
   <!-- Background library updates: ask to be left out of battery optimisation (allowBackground),
        as Mihon does; some phones otherwise kill the update job. -->
   <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+  <application>
+    <activity
+      android:name=".WebActivity"
+      android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|density|fontScale"
+      android:theme="@style/Theme.kizuna_web"
+      android:windowSoftInputMode="adjustResize"
+      android:exported="false" />
+  </application>
 </manifest>

@@ -220,10 +220,9 @@ fun ReaderScreen(
       )
     }
     if (showBars) {
-      val url = session.item(c.entry.id)?.url.orEmpty()
       TopBar(
         session.title, c.entry.name, Modifier.align(Alignment.TopCenter),
-        { onLeave("back", c.entry.id) }, { openInBrowser(context, url) }, { sheet = Sheet.Settings },
+        { onLeave("back", c.entry.id) }, { scope.launch { openWebPage(context, c.entry.id, session) } }, { sheet = Sheet.Settings },
       )
     }
     when (sheet) {
@@ -465,7 +464,7 @@ private fun EndCard(c: ReaderController, ch: LoadedChapter, ink: Color) {
 }
 
 @Composable
-private fun TopBar(title: String, chapter: String, modifier: Modifier, onBack: () -> Unit, onBrowser: () -> Unit, onSettings: () -> Unit) {
+private fun TopBar(title: String, chapter: String, modifier: Modifier, onBack: () -> Unit, onWebView: () -> Unit, onSettings: () -> Unit) {
   Row(
     modifier.fillMaxWidth().background(Bar).pointerInput(Unit) { detectTapGestures { } }.statusBarsPadding().padding(4.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -475,7 +474,7 @@ private fun TopBar(title: String, chapter: String, modifier: Modifier, onBack: (
       Text(title, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp)
       Text(chapter, color = Faint, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
     }
-    IconAction(ReaderIcons.Browser, "Open in browser", onClick = onBrowser)
+    IconAction(ReaderIcons.Browser, "Open in WebView", onClick = onWebView)
     IconAction(ReaderIcons.Settings, "Reader settings", onClick = onSettings)
   }
 }
@@ -501,6 +500,7 @@ private fun BottomBar(c: ReaderController, session: ReaderSession, ch: LoadedCha
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
       IconAction(ReaderIcons.Previous, "Previous chapter", c.previous != null) { c.open(c.position - 1) }
+      IconAction(ReaderIcons.ToTop, "Scroll to top") { onSeek(0) }
       IconAction(ReaderIcons.Chapters, "Chapters", onClick = onChapters)
       val item = session.item(ch.id)
       if (item != null) {

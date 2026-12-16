@@ -427,6 +427,11 @@ pub fn pages(host: &ExtHost, source: &str, chapter_url: &str, memo: &str) -> Res
     host.call("pages", json!({ "source": source, "url": chapter_url, "memo": memo_value(memo) }))
 }
 
+/// A title's or chapter's page on its site, as the extension builds it.
+pub fn web_url(host: &ExtHost, source: &str, url: &str, title: &str, memo: &str, chapter: bool) -> Result<String> {
+    host.call("webUrl", json!({ "source": source, "url": url, "title": title, "memo": memo_value(memo), "chapter": chapter }))
+}
+
 pub fn image_url(host: &ExtHost, source: &str, page_url: &str) -> Result<String> {
     host.call("imageUrl", json!({ "source": source, "pageUrl": page_url }))
 }

@@ -128,6 +128,15 @@ suspend fun handle(reg: ExtensionRegistry, method: String, p: JsonObject): JsonE
             val chapter = SChapter.create().apply { url = p.str("url"); name = ""; memo = p.memo() }
             json.encodeToJsonElement(reg.source(p).getPageList(chapter).map { PageDto(it.index, it.url, it.imageUrl) })
         }
+        "webUrl" -> {
+            // A title's or chapter's page on the site: `url` can be an ID only the extension understands.
+            val source = reg.source(p) as? HttpSource ?: error("This source has no website")
+            val chapter = (p["chapter"] as? JsonPrimitive)?.content == "true"
+            JsonPrimitive(
+                if (chapter) source.getChapterUrl(SChapter.create().apply { url = p.str("url"); name = p.str("title"); memo = p.memo() })
+                else source.getMangaUrl(mangaOf(p)),
+            )
+        }
         "imageUrl" -> {
             // For pages whose image URL is resolved lazily from the page URL.
             val source = reg.source(p) as? HttpSource ?: error("Source can't resolve image URLs")
