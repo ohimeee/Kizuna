@@ -129,8 +129,6 @@ export const defaults = {
   mangaLanguages: null as string[] | null,
   /** The default reading mode; a series picked in the reader keeps its own (mangaModeBySeries). */
   mangaReaderMode: "webtoon" as MangaMode,
-  /** Android: manga opens in the native reader (ReaderActivity). */
-  nativeMangaReader: false,
   /** Per-series reading mode by novel id (Mihon's per-series viewer). */
   mangaModeBySeries: {} as Record<string, MangaMode>,
   /** Scanlators hidden from a title's chapter list, by novel id. */

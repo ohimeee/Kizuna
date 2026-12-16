@@ -127,7 +127,7 @@
         sourceId = view.novel.sourceId;
         baseUrl = view.source?.baseUrl ?? null;
       }
-      if (isAndroid && settings.values.nativeMangaReader && !stayOnWeb) return void readNatively(ch);
+      if (native) return void readNatively(ch);
       // Fetched ahead while the previous chapter was ending (see prepareNext), or now.
       const list = nextPages.get(id) ?? (await mangaApi.pages(id));
       nextPages.delete(id);
@@ -156,10 +156,10 @@
     }
   }
 
-  // ---- Android's native reader (when turned on in More) --------------------
+  // ---- Android's native reader (this page reads only if it fails to open) ----
   // It opens over this page, which shows only the reader's background, so there's one loading circle.
   let stayOnWeb = $state(false);
-  const native = $derived(isAndroid && s.nativeMangaReader && !stayOnWeb);
+  const native = $derived(isAndroid && !stayOnWeb);
   let left = false;
   onMount(() => () => void (left = true));
   async function readNatively(ch: Chapter) {
