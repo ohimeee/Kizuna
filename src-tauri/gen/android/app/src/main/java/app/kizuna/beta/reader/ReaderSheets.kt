@@ -6,11 +6,15 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,25 +50,34 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -93,27 +106,72 @@ internal fun IconAction(icon: ImageVector, label: String, enabled: Boolean = tru
   IconButton(onClick, enabled = enabled) { Icon(icon, label, tint = Color.White.copy(alpha = if (enabled) 1f else 0.35f)) }
 }
 
+/** How far a sheet is dragged down, and its height, in px. */
+private class SheetDrag {
+  var by by mutableFloatStateOf(0f)
+  var height = 0
+}
+
 /**
  * A panel over the reader: a tap outside it or Back closes it. It's docked: flush with the bottom,
- * or with the left side (`side`), running on behind the system bars, and slides in from there.
+ * or with the left side (`side`), running on behind the system bars, and slides in from there. The
+ * bottom ones have a handle and can be dragged down to close.
  */
 @Composable
 private fun Panel(onClose: () -> Unit, size: Modifier, side: Boolean = false, shade: Color = Color(0x99000000), content: @Composable ColumnScope.() -> Unit) {
   BackHandler(onBack = onClose)
   val shown = remember { Animatable(0f) }
   LaunchedEffect(Unit) { shown.animateTo(1f, tween(200)) }
-  Box(Modifier.fillMaxSize().drawBehind { drawRect(shade, alpha = shown.value) }.pointerInput(Unit) { detectTapGestures { onClose() } }) {
+  val scope = rememberCoroutineScope()
+  val drag = remember { SheetDrag() }
+  suspend fun letGo(speed: Float) {
+    if (drag.by <= 0f) return
+    val close = speed > 1500f || (speed > -300f && drag.by > drag.height / 4f)
+    animate(drag.by, if (close) drag.height.toFloat() else 0f, speed) { v, _ -> drag.by = maxOf(0f, v) }
+    if (close) onClose()
+  }
+  val onDrag = rememberDraggableState { drag.by = maxOf(0f, drag.by + it) }
+  // What the sheet's own scrolling leaves over at its top drags the sheet.
+  val scrolled = remember {
+    object : NestedScrollConnection {
+      override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+        if (side || drag.by <= 0f || available.y >= 0) return Offset.Zero
+        val used = maxOf(available.y, -drag.by)
+        drag.by += used
+        return Offset(0f, used)
+      }
+
+      override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        if (side || source != NestedScrollSource.UserInput || available.y <= 0) return Offset.Zero
+        drag.by += available.y
+        return Offset(0f, available.y)
+      }
+
+      override suspend fun onPreFling(available: Velocity): Velocity {
+        if (drag.by <= 0f) return Velocity.Zero
+        letGo(available.y)
+        return available
+      }
+    }
+  }
+  Box(Modifier.fillMaxSize().drawBehind { drawRect(shade, alpha = shown.value) }.pointerInput(Unit) { detectTapGestures { onClose() } }
+    .draggable(onDrag, Orientation.Vertical, enabled = !side, onDragStopped = { speed -> scope.launch { letGo(speed) } })) {
     Column(
       size.align(if (side) Alignment.CenterStart else Alignment.BottomCenter)
         .graphicsLayer {
           val away = 1 - shown.value
-          if (side) translationX = -this.size.width * away else translationY = this.size.height * away
+          if (side) translationX = -this.size.width * away else translationY = this.size.height * away + drag.by
         }
+        .onSizeChanged { drag.height = it.height }
+        .nestedScroll(scrolled)
         .background(PanelColour, if (side) RectangleShape else RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
         .pointerInput(Unit) { detectTapGestures { } }
         .windowInsetsPadding(WindowInsets.safeDrawing.only(if (side) WindowInsetsSides.Vertical + WindowInsetsSides.Start else WindowInsetsSides.Bottom)),
-      content = content,
-    )
+    ) {
+      // The same handle as the app's other sheets (Dialog.svelte).
+      if (!side) Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp, bottom = 4.dp).size(32.dp, 4.dp).background(Color.White.copy(alpha = 0.4f), CircleShape))
+      content()
+    }
   }
 }
 
