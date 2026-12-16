@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -44,6 +45,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,6 +58,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -64,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
@@ -285,6 +289,65 @@ internal fun colour(hex: String): Color = try {
   Color.Black
 }
 
+private val RAINBOW = listOf(0xFFFF0000, 0xFFFFFF00, 0xFF00FF00, 0xFF00FFFF, 0xFF0000FF, 0xFFFF00FF, 0xFFFF0000).map { Color(it) }
+
+/**
+ * The filter's colour: the ready-made ones, or your own from three sliders. `onTry` shows a colour
+ * while a slider moves, `onPick` saves it.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FilterColour(picked: String, onTry: (String) -> Unit, onPick: (String) -> Unit) {
+  var custom by remember { mutableStateOf(picked !in FILTER_COLOURS) }
+  // Kept here and not worked out from `picked`: black and grays have no hue to go back to.
+  var hsv by remember { mutableStateOf(hsvOf(picked)) }
+  FlowRow(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Arrangement.spacedBy(8.dp)) {
+    for (hex in FILTER_COLOURS) {
+      Swatch(SolidColor(colour(hex)), !custom && hex == picked, "Filter colour $hex") {
+        custom = false
+        onPick(hex)
+      }
+    }
+    Swatch(Brush.sweepGradient(RAINBOW), custom, "Custom filter colour") {
+      if (!custom) hsv = hsvOf(picked)
+      custom = true
+    }
+  }
+  if (!custom) return
+  val (h, sat, v) = hsv
+  val part = @Composable { label: String, value: Float, max: Float, track: List<Color>, change: (Float) -> FloatArray ->
+    ColourSlider(label, value, max, track, { hsv = change(it); onTry(hexOf(hsv)) }) { onPick(hexOf(hsv)) }
+  }
+  part("Hue", h, 360f, RAINBOW) { floatArrayOf(it, hsv[1], hsv[2]) }
+  part("Saturation", sat, 1f, listOf(Color.hsv(h, 0f, v), Color.hsv(h, 1f, v))) { floatArrayOf(hsv[0], it, hsv[2]) }
+  part("Brightness", v, 1f, listOf(Color.Black, Color.hsv(h, sat, 1f))) { floatArrayOf(hsv[0], hsv[1], it) }
+}
+
+private fun hsvOf(hex: String) = FloatArray(3).also { android.graphics.Color.colorToHSV(colour(hex).toArgb(), it) }
+
+/** "#rrggbb", the only form the web reader's colour field takes. */
+private fun hexOf(hsv: FloatArray) = "#" + (android.graphics.Color.HSVToColor(hsv) and 0xFFFFFF).toString(16).padStart(6, '0')
+
+@Composable
+private fun Swatch(fill: Brush, on: Boolean, label: String, onClick: () -> Unit) {
+  Box(
+    Modifier.size(36.dp).clip(CircleShape).background(fill).border(if (on) 3.dp else 1.dp, if (on) Ink else Faint, CircleShape)
+      .clickable(onClick = onClick).semantics { contentDescription = label },
+  )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ColourSlider(label: String, value: Float, max: Float, track: List<Color>, onChange: (Float) -> Unit, onDone: () -> Unit) {
+  Row(verticalAlignment = Alignment.CenterVertically) {
+    Text(label, color = Ink, fontSize = 14.sp, modifier = Modifier.width(88.dp))
+    Slider(
+      value, onChange, Modifier.weight(1f).semantics { contentDescription = label }, onValueChangeFinished = onDone, valueRange = 0f..max,
+      track = { Box(Modifier.fillMaxWidth().height(12.dp).background(Brush.horizontalGradient(track), CircleShape).border(1.dp, Faint, CircleShape)) },
+    )
+  }
+}
+
 /** The web reader's settings sheet. `onReopen`: a change to which chapters are skipped. */
 @Composable
 fun SettingsSheet(c: ReaderController, s: ReaderSession, onReopen: () -> Unit, onClose: () -> Unit) {
@@ -321,16 +384,7 @@ fun SettingsSheet(c: ReaderController, s: ReaderSession, onReopen: () -> Unit, o
       }
       Toggle("Colour filter", s.on("mangaColorFilter")) { c.set("mangaColorFilter", it) }
       if (s.on("mangaColorFilter")) {
-        val picked = s.text("mangaFilterColor", "#ff9800")
-        Row(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(12.dp)) {
-          for (hex in (FILTER_COLOURS + picked).distinct()) {
-            val on = hex == picked
-            Box(
-              Modifier.size(36.dp).clip(CircleShape).background(colour(hex)).border(if (on) 3.dp else 1.dp, if (on) Ink else Faint, CircleShape)
-                .clickable { c.set("mangaFilterColor", hex) }.semantics { contentDescription = "Filter colour $hex" },
-            )
-          }
-        }
+        FilterColour(s.text("mangaFilterColor", "#ff9800"), { s.put("mangaFilterColor", it) }) { c.set("mangaFilterColor", it) }
         Amount("Strength", s.number("mangaFilterAlpha", 30), 5..100, 5, "%") { c.set("mangaFilterAlpha", it) }
         Choice(
           "Blend", s.text("mangaFilterBlend", "normal"),
