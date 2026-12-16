@@ -17,6 +17,7 @@
   import ChapterListPanel from "$lib/reader/ChapterListPanel.svelte";
   import ReaderSettingsPanel from "$lib/reader/ReaderSettingsPanel.svelte";
   import { deleteWhenLeft, keepScreenOn, volumeKeys } from "$lib/reader/device";
+  import { customFontCss, customFontFile, fontReady } from "$lib/reader/customFonts.svelte";
   import { progressPercent, splitNovelParagraphs, withChapterTitle } from "$lib/reader/paragraphs";
   import { paragraphHtml, paragraphText, type TextHighlight } from "$lib/reader/richtext";
   import { findMatches, isSearchable, MAX_SEARCH_MATCHES, MIN_SEARCH_LENGTH, SEARCH_DEBOUNCE_MS } from "$lib/reader/search";
@@ -89,15 +90,20 @@
 
   // ---- theme ------------------------------------------------------------------------------
   const pageColors = $derived(readerColours(s));
+  const customFont = $derived(customFontFile(s.fontFamily));
   const fontCss = $derived(
-    ({
+    customFont ? customFontCss(customFont) : ({
       original: "var(--font-ui)",
       serif: "Georgia, 'Times New Roman', serif",
       sans: "Arial, 'Segoe UI', sans-serif",
       mono: "Consolas, 'Cascadia Mono', monospace",
       lora: "Lora, Georgia, serif",
       nunito: "Nunito, 'Segoe UI', sans-serif",
-    })[s.fontFamily],
+      literata: "Literata, Georgia, serif",
+      bitter: "Bitter, Georgia, serif",
+      atkinson: "'Atkinson Hyperlegible', 'Segoe UI', sans-serif",
+      dyslexic: "OpenDyslexic, 'Segoe UI', sans-serif",
+    } as Record<string, string>)[s.fontFamily],
   );
   const paragraphSpacing = $derived(s.removeExtraSpacing ? 4 : 16);
 
@@ -126,7 +132,9 @@
         novelTitle = view.novel.title;
         favorite = view.novel.favorite;
       }
+      const font = fontReady(s.fontFamily); // before the text shows, or it would shift under the saved position
       const text = await api.chapterContent(id);
+      await font;
       if (gen !== loadGen) return;
       paragraphs = withChapterTitle(ch.name, splitNovelParagraphs(text));
       loading = false;

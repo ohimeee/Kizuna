@@ -8,6 +8,7 @@ pub mod db;
 pub mod doh;
 pub mod downloads;
 pub mod errors;
+pub mod fonts;
 pub mod legacy;
 pub mod legacy_downloads;
 pub mod library_csv;
@@ -242,6 +243,10 @@ pub fn run() {
             commands::novel_custom_get,
             commands::novel_custom_set,
             commands::novel_cover_set_bytes,
+            commands::reader_fonts_list,
+            commands::reader_font_add,
+            commands::reader_font_read,
+            commands::reader_font_remove,
             commands::novel_cover_set_page,
             commands::novel_cover_reset,
             commands::manga_page_share,

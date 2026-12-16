@@ -7,7 +7,7 @@ import { DEFAULT_CHAPTER_PREFS, type ChapterPrefs } from "./chapterPrefs";
 
 export type ReaderTheme = "follow" | "light" | "sepia" | "mint" | "gray" | "black" | "custom";
 export type TextAlign = "left" | "center" | "justify" | "right";
-export type ReaderFont = "original" | "serif" | "sans" | "mono" | "lora" | "nunito";
+export type ReaderFont = "original" | "serif" | "sans" | "mono" | "lora" | "nunito" | "literata" | "bitter" | "atkinson" | "dyslexic" | `custom:${string}`;
 export type ThemeMode = "system" | "light" | "dark";
 export type MangaMode = "webtoon" | "paged-ltr" | "paged-rtl" | "paged-vertical";
 

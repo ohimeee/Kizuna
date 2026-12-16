@@ -4,6 +4,9 @@
   // page in view, to see what a change does (like the manga reader's, ReaderSheets.kt).
   import Icon from "$lib/components/Icon.svelte";
   import ColourSliders from "$lib/components/ColourSliders.svelte";
+  import { toast } from "$lib/components/Toasts.svelte";
+  import { errorText } from "$lib/api";
+  import { customFontCss, customFontFile, customFonts, fontName } from "$lib/reader/customFonts.svelte";
   import { contrast, isHex } from "$lib/colour";
   import { READER_LIMITS, READER_THEMES, readerColours, settings, type ReaderFont, type ReaderTheme, type TextAlign } from "$lib/settings.svelte";
   import { isAndroid } from "$lib/platform";
@@ -36,6 +39,36 @@
     settings.set("readerTheme", "custom");
   }
 
+  // ---- your own fonts (Android only for now) ----
+  let fontInput = $state<HTMLInputElement>();
+  let addingFont = $state(false);
+  const customFont = $derived(customFontFile(v.fontFamily));
+  if (isAndroid) customFonts.refresh().catch((e) => console.error("listing the reader fonts", e));
+
+  async function addFont() {
+    const file = fontInput?.files?.[0];
+    if (!fontInput || !file) return;
+    fontInput.value = ""; // so the same file can be picked again
+    addingFont = true;
+    try {
+      settings.set("fontFamily", (await customFonts.add(file)) as ReaderFont);
+    } catch (e) {
+      toast(errorText(e));
+    } finally {
+      addingFont = false;
+    }
+  }
+
+  async function removeFont(file: string) {
+    settings.set("fontFamily", "original");
+    try {
+      await customFonts.remove(file);
+      toast(`Removed ${fontName(file)}`);
+    } catch (e) {
+      toast(errorText(e));
+    }
+  }
+
   const aligns: { id: TextAlign; icon: string }[] = [
     { id: "left", icon: "format_align_left" },
     { id: "center", icon: "format_align_center" },
@@ -49,6 +82,15 @@
     { id: "mono", label: "Monospace", css: "Consolas, monospace" },
     { id: "lora", label: "Lora", css: "Lora, serif" },
     { id: "nunito", label: "Nunito", css: "Nunito, sans-serif" },
+    // Android only for now.
+    ...(isAndroid
+      ? ([
+          { id: "literata", label: "Literata", css: "Literata, serif" },
+          { id: "bitter", label: "Bitter", css: "Bitter, serif" },
+          { id: "atkinson", label: "Atkinson", css: "'Atkinson Hyperlegible', sans-serif" },
+          { id: "dyslexic", label: "Dyslexic", css: "OpenDyslexic, sans-serif" },
+        ] as const)
+      : []),
   ];
 
   type NumKey = "fontSize" | "lineSpacing" | "contentPadding" | "autoScrollSpeed" | "columnWidth";
@@ -102,7 +144,7 @@
         <div class="swatches">
           {#each themes as t}
             <button class="swatch" class:on={v.readerTheme === t.id} style:background={t.bg} style:color={t.fg} title={t.label} onclick={() => settings.set("readerTheme", t.id)}>
-              {#if v.readerTheme === t.id}<Icon name="check" size={20} />{:else}Aa{/if}
+              {#if v.readerTheme === t.id}<Icon name="check" size={20} />{:else if isAndroid && t.id === "follow"}<Icon name="contrast" size={22} />{:else}Aa{/if}
             </button>
           {/each}
           {#if isAndroid}
@@ -170,9 +212,20 @@
         <span>Font style</span>
         <div class="fonts">
           {#each fonts as f}
-            <button class="chip" class:selected={v.fontFamily === f.id} style:font-family={f.css} onclick={() => settings.set("fontFamily", f.id)}>{f.label}</button>
+            <button class="chip" class:selected={v.fontFamily === f.id} style:font-family={f.css} onclick={() => settings.set("fontFamily", f.id)}><span class="font-name">{f.label}</span></button>
           {/each}
+          {#if isAndroid}
+            {#each customFonts.files as file (file)}
+              <button class="chip" class:selected={customFont === file} style:font-family={customFontCss(file)} onclick={() => settings.set("fontFamily", `custom:${file}`)}><span class="font-name">{fontName(file)}</span></button>
+            {/each}
+            <button class="chip" disabled={addingFont} onclick={() => fontInput?.click()}><Icon name="add" size={16} />{addingFont ? "Adding…" : "Add font"}</button>
+            <!-- No `accept`: Android's picker grays out fonts whose type the phone doesn't know. -->
+            <input bind:this={fontInput} type="file" hidden onchange={addFont} />
+          {/if}
         </div>
+        {#if isAndroid && customFont}
+          <button class="btn text remove-font" onclick={() => removeFont(customFont)}><Icon name="delete" size={18} />Remove {fontName(customFont)}</button>
+        {/if}
       </div>
     {:else}
       {#each toggles as t}
@@ -285,6 +338,11 @@
     font-weight: 600;
   }
   .swatch.on { box-shadow: 0 0 0 3px var(--primary); }
+  /* An even, compact grid: every font button the same size, four to a row on most phones. */
+  :global(html.android) .fonts { display: grid; grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 6px; }
+  :global(html.android) .fonts .chip { justify-content: center; width: 100%; height: 34px; min-width: 0; padding: 0 4px; gap: 2px; font-size: 12px; }
+  .font-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .remove-font { align-self: flex-start; }
   .rainbow { padding: 0; border: none; background: conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
   .rainbow span { display: grid; place-items: center; width: 75%; height: 75%; border-radius: 50%; }
   /* Seven of them on one row, down to a 320 px wide phone. */

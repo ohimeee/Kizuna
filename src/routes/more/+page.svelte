@@ -805,7 +805,7 @@
           <Icon name="open_in_new" size={18} class="ext" />
         </button>{/if}
         <div class="body-small muted note">
-          Free and open source under the Apache 2.0 license. Reader fonts Lora and Nunito are under the SIL Open Font License.
+          Free and open source under the Apache 2.0 license. Reader fonts Lora, Nunito, Literata, Bitter, Atkinson Hyperlegible and OpenDyslexic are under the SIL Open Font License.
         </div>
       </section>
       {/if}

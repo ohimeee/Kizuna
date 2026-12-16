@@ -21,6 +21,8 @@ pub struct AppState {
     pub image_cache: std::path::PathBuf,
     /// `<app data>/covers`: covers the user set (Edit, or a manga page's "Set as cover").
     pub covers: std::path::PathBuf,
+    /// `<app data>/fonts`: fonts the user added to the novel reader.
+    pub fonts: std::path::PathBuf,
     /// `<app data>/backups`: automatic backups.
     pub backups: std::path::PathBuf,
 }
@@ -60,6 +62,7 @@ impl AppState {
             default_downloads,
             image_cache,
             covers: data_dir.join("covers"),
+            fonts: data_dir.join("fonts"),
             backups: data_dir.join("backups"),
         })
     }
@@ -1376,6 +1379,32 @@ pub async fn novel_custom_set(state: Shared<'_>, id: i64, title: Option<String>,
 #[tauri::command]
 pub async fn novel_cover_set_bytes(state: Shared<'_>, id: i64, bytes: Vec<u8>) -> CmdResult<()> {
     blocking_widget(&state, move |s| store_cover(s, id, &bytes).map(|_| ())).await
+}
+
+/// Novel reader: the fonts the user added (file names).
+#[tauri::command]
+pub async fn reader_fonts_list(state: Shared<'_>) -> CmdResult<Vec<String>> {
+    blocking(&state, move |s| crate::fonts::list(&s.fonts)).await
+}
+
+/// Saves a picked font file (base64: Android's IPC carries text) and returns its file name.
+#[tauri::command]
+pub async fn reader_font_add(state: Shared<'_>, name: String, data: String) -> CmdResult<String> {
+    blocking(&state, move |s| {
+        use base64::Engine;
+        crate::fonts::add(&s.fonts, &name, &base64::engine::general_purpose::STANDARD.decode(data)?)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn reader_font_read(state: Shared<'_>, file: String) -> CmdResult<tauri::ipc::Response> {
+    Ok(tauri::ipc::Response::new(blocking(&state, move |s| crate::fonts::read(&s.fonts, &file)).await?))
+}
+
+#[tauri::command]
+pub async fn reader_font_remove(state: Shared<'_>, file: String) -> CmdResult<()> {
+    blocking(&state, move |s| crate::fonts::remove(&s.fonts, &file)).await
 }
 
 /// Manga reader long-press → Set as cover: the page behind a `kimg` URL.
