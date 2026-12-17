@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { updateMessages } from "$lib/updateResult";
   import { isAndroid } from "$lib/platform";
+  import { onReturn } from "$lib/onReturn";
   import { api, errorText, type UpdateItem } from "$lib/api";
   import Icon from "$lib/components/Icon.svelte";
   import { readerHref } from "$lib/api";
@@ -15,6 +16,7 @@
   let updating = $state(false);
 
   onMount(load);
+  onReturn(load);
   async function load() {
     items = await api.updatesList();
     loaded = true;

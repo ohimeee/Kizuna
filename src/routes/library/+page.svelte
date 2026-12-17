@@ -15,6 +15,7 @@
   import { goto } from "$app/navigation";
   import { updateMessages } from "$lib/updateResult";
   import { isAndroid } from "$lib/platform";
+  import { onReturn } from "$lib/onReturn";
   import { api, errorText, readerHref, type Category, type LibraryItem } from "$lib/api";
   import CoverCard from "$lib/components/CoverCard.svelte";
   import VirtualList from "$lib/components/VirtualList.svelte";
@@ -38,6 +39,7 @@
   let updating = $state(false);
 
   onMount(load);
+  onReturn(load);
   // The old app's library moving in (first launch after the update).
   $effect(() => {
     if (legacyImport.version) untrack(load);

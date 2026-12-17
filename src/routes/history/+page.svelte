@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { onReturn } from "$lib/onReturn";
   import { api, type HistoryItem } from "$lib/api";
   import Dialog from "$lib/components/Dialog.svelte";
   import Icon from "$lib/components/Icon.svelte";
@@ -13,6 +14,7 @@
   let confirmClear = $state(false);
 
   onMount(load);
+  onReturn(load);
   async function load() {
     items = await api.historyList();
     loaded = true;

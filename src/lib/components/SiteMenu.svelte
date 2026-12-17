@@ -27,7 +27,7 @@
   <button class="icon-btn" title="More" aria-haspopup="menu" aria-expanded={open} onclick={() => (open = !open)}><Icon name="more_vert" /></button>
   {#if open}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="scrim" onclick={() => (open = false)}></div>
+    <div class="scrim menu-scrim" onclick={() => (open = false)}></div>
     <div class="menu" role="menu">
       <button role="menuitem" onclick={webView}><Icon name="public" size={20} />Open in WebView</button>
       <button role="menuitem" onclick={browser}><Icon name="open_in_new" size={20} />Open in browser</button>

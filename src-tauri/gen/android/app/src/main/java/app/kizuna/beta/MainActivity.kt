@@ -127,6 +127,8 @@ class MainActivity : TauriActivity() {
     // Before the page loads: +layout.svelte calls it when it sets window.__kizunaReady.
     webView.addJavascriptInterface(object {
       @JavascriptInterface fun ready() { main.post { waitForPage(webView, again = false) } }
+      /** Back on the library (androidBack.ts): to the background, still running. */
+      @JavascriptInterface fun leave() { main.post { moveTaskToBack(true) } }
     }, "KizunaStart")
     ViewCompat.setOnApplyWindowInsetsListener(webView) { _, insets ->
       val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())

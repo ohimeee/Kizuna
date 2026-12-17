@@ -131,6 +131,8 @@
       appLock.onVisible();
       updatesBadge.refresh();
       autoBackup();
+      // Not over a chapter being read: the next return elsewhere asks.
+      if (!import.meta.env.DEV && !/^\/(manga-)?reader\//.test(location.pathname)) updater.checkOnReturn();
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {

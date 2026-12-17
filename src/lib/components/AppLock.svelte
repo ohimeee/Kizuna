@@ -2,11 +2,15 @@
   // Covers the app while App lock is locked; asks for the fingerprint / screen lock right away.
   import { onMount } from "svelte";
   import { appLock } from "$lib/appLock.svelte";
+  import { onReturn } from "$lib/onReturn";
   import Icon from "./Icon.svelte";
 
   onMount(() => {
     appLock.unlock();
   });
+  // Left from the lock screen and back again: ask again. Closing the prompt itself can report a
+  // return too; authenticate() ignores that one.
+  onReturn(() => appLock.unlock());
 </script>
 
 <div class="lock" role="dialog" aria-modal="true" aria-label="Kizuna is locked">

@@ -11,6 +11,7 @@ import { isAndroid, isMobile } from "./platform";
 import { isNewer } from "./iosUpdate.svelte";
 
 const ANDROID_REPO = "ohimeee/Kizuna";
+const RETURN_CHECK_MS = 12 * 3600_000;
 
 /** What the update dialog shows; both kinds of update fill it. */
 export interface UpdateInfo {
@@ -45,6 +46,8 @@ class UpdaterStore {
   /** Android: the installer needs "Install unknown apps" allowed first; tap Update again after. */
   needsPermission = $state(false);
   dialogOpen = $state(false);
+  /** When the last check started (checkOnReturn). */
+  private checkedAt = 0;
   private desktopUpdate: Update | null = null;
   private apkUrl: string | null = null;
   private apkPath: string | null = null;
@@ -53,6 +56,7 @@ class UpdaterStore {
   async check(quiet = false): Promise<boolean> {
     if (this.checking || (isMobile && !isAndroid)) return false;
     this.checking = true;
+    this.checkedAt = Date.now();
     this.lastError = null;
     try {
       this.available = isAndroid ? await this.checkAndroid() : await this.checkDesktop();
@@ -65,6 +69,11 @@ class UpdaterStore {
     } finally {
       this.checking = false;
     }
+  }
+
+  /** Android: the app stays running between uses, so the check at startup alone would hardly ever run. */
+  checkOnReturn() {
+    if (isAndroid && !this.installing && !this.dialogOpen && Date.now() - this.checkedAt >= RETURN_CHECK_MS) void this.check(true);
   }
 
   private async checkDesktop(): Promise<UpdateInfo | null> {
