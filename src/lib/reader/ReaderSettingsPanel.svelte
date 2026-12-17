@@ -117,6 +117,17 @@
   const toggles = $derived(allToggles.filter((t) => (!t.android || isAndroid) && (t.key !== "volumeKeysInverted" || v.volumeKeys)));
 </script>
 
+{#snippet scrollSpeed()}
+  <div class="row" class:under={isAndroid}>
+    <span>Auto-scroll speed</span>
+    <div class="stepper">
+      <button class="icon-btn" onclick={() => step("autoScrollSpeed", -1)}>−</button>
+      <span class="val">{v.autoScrollSpeed}</span>
+      <button class="icon-btn" onclick={() => step("autoScrollSpeed", 1)}>+</button>
+    </div>
+  </div>
+{/snippet}
+
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="scrim" onclick={onClose}></div>
 <aside class="panel" use:sheetDrag={onClose}>
@@ -237,17 +248,9 @@
           <input type="checkbox" checked={v[t.key]} onchange={(e) => settings.set(t.key, (e.target as HTMLInputElement).checked)} />
           <span class="switch"></span>
         </label>
+        {#if isAndroid && t.key === "autoScroll" && v.autoScroll}{@render scrollSpeed()}{/if}
       {/each}
-      {#if v.autoScroll}
-        <div class="row">
-          <span>Auto-scroll speed</span>
-          <div class="stepper">
-            <button class="icon-btn" onclick={() => step("autoScrollSpeed", -1)}>−</button>
-            <span class="val">{v.autoScrollSpeed}</span>
-            <button class="icon-btn" onclick={() => step("autoScrollSpeed", 1)}>+</button>
-          </div>
-        </div>
-      {/if}
+      {#if !isAndroid && v.autoScroll}{@render scrollSpeed()}{/if}
       <div class="keys desktop-only">
         <div class="label-medium keys-title">Keyboard shortcuts</div>
         <dl class="body-small">
@@ -268,6 +271,8 @@
 </aside>
 
 <style>
+  /* Belongs to the switch above it. */
+  .row.under { padding-left: 16px; }
   .scrim {
     position: absolute;
     inset: 0;

@@ -9,6 +9,8 @@
   import Icon from "$lib/components/Icon.svelte";
   import CoverSkeleton from "$lib/components/CoverSkeleton.svelte";
   import Select from "$lib/components/Select.svelte";
+  import Dialog from "$lib/components/Dialog.svelte";
+  import { isAndroid } from "$lib/platform";
   import { sources } from "$lib/sources.svelte";
   import { onMount, untrack } from "svelte";
   import type { Snapshot } from "./$types";
@@ -24,6 +26,24 @@
   let tab = $state<Tab>(startQuery ? "search" : (page.url.searchParams.get("tab") as Tab) || "popular");
   let filterValues = $state<Record<string, string>>({});
   let showFilters = $state(false);
+  // Android: a sheet with its own copy, so nothing changes until Apply.
+  let draft = $state<Record<string, string>>({});
+  const activeFilters = $derived(Object.values(filterValues).filter(Boolean).length);
+  function openFilters() {
+    draft = { ...filterValues };
+    showFilters = true;
+  }
+  function applyFilters() {
+    showFilters = false;
+    filterValues = { ...draft };
+    // Nothing picked and nothing typed: back to the plain list.
+    if (!query.trim() && !activeFilters) {
+      if (tab === "search") tab = "popular";
+      return;
+    }
+    tab = "search";
+    reset();
+  }
 
   let items = $state<BrowseItem[]>([]);
   let pageNo = $state(0);
@@ -136,6 +156,12 @@
     io.observe(sentinel);
     return () => io.disconnect();
   });
+
+  /** "Any" first, unless the source has its own "all" choice (Webnovel): two empty values broke the picker. */
+  function pickerOptions(options: { value: string; label: string }[]) {
+    const own = options.map((o) => [o.value, o.label] as const);
+    return own.some(([v]) => v === "") ? own : [["", "Any"] as const, ...own];
+  }
 </script>
 
 <div class="screen">
@@ -156,12 +182,32 @@
       <button class="chip" class:selected={tab === "latest"} onclick={() => (tab = "latest")}><Icon name="new_label" size={18} />Latest</button>
     {/if}
     {#if source?.filters.length}
-      <button class="chip" class:selected={showFilters} onclick={() => (showFilters = !showFilters)}><Icon name="filter_list" size={18} />Filter</button>
+      {#if isAndroid}
+        <button class="chip" class:selected={activeFilters > 0} onclick={openFilters}><Icon name="filter_list" size={18} />Filter{activeFilters ? ` (${activeFilters})` : ""}</button>
+      {:else}
+        <button class="chip" class:selected={showFilters} onclick={() => (showFilters = !showFilters)}><Icon name="filter_list" size={18} />Filter</button>
+      {/if}
     {/if}
-    {#if tab === "search"}<span class="chip selected"><Icon name="search" size={18} />{query || "Filtered"}</span>{/if}
+    {#if tab === "search" && (!isAndroid || query)}<span class="chip selected"><Icon name="search" size={18} />{query || "Filtered"}</span>{/if}
   </div>
 
-  {#if showFilters && source}
+  {#if isAndroid && source}
+    <Dialog bind:open={showFilters} title="Filter">
+      <div class="sheet-filters">
+        {#each source.filters as f (f.id)}
+          <div class="sheet-filter" class:set={!!draft[f.id]}>
+            <span class="label-medium">{f.name}</span>
+            <Select title={f.name} value={draft[f.id] ?? ""} onchange={(v) => (draft[f.id] = v)}
+              options={pickerOptions(f.options)} />
+          </div>
+        {/each}
+      </div>
+      {#snippet actions()}
+        <button class="btn text" disabled={!Object.values(draft).some(Boolean)} onclick={() => (draft = {})}>Reset</button>
+        <button class="btn apply" onclick={applyFilters}>Apply</button>
+      {/snippet}
+    </Dialog>
+  {:else if showFilters && source}
     <div class="filters">
       {#each source.filters as f (f.id)}
         <div class="filter">
@@ -238,6 +284,31 @@
     min-width: 180px;
     justify-content: space-between;
   }
+  .sheet-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 12px;
+  }
+  .sheet-filter {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  /* An odd one out takes the whole row instead of leaving a gap. */
+  .sheet-filter:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .sheet-filter :global(.sel-pill) {
+    width: 100%;
+    height: 48px;
+    padding: 0 10px 0 16px;
+    border-radius: var(--radius-m);
+    justify-content: space-between;
+  }
+  .sheet-filter.set :global(.sel-pill) {
+    border-color: var(--primary);
+    color: var(--primary);
+  }
+  .apply { flex: 1; }
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(var(--cover-min, 150px), 1fr));

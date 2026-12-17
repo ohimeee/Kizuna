@@ -1,3 +1,8 @@
+<script module lang="ts">
+  // Android: the side used last, so Back from a source (or the Browse tab) doesn't return to Novels.
+  let lastKind: "novels" | "manga" = "novels";
+</script>
+
 <script lang="ts">
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
@@ -8,6 +13,7 @@
   import { sources } from "$lib/sources.svelte";
   import MangaBrowse from "$lib/components/MangaBrowse.svelte";
   import { page } from "$app/state";
+  import type { Snapshot } from "./$types";
   import { hasMihon, isAndroid, isMobile } from "$lib/platform";
   import { settings } from "$lib/settings.svelte";
   import MissingSources from "$lib/components/MissingSources.svelte";
@@ -16,7 +22,15 @@
   // Novels and manga are separate lists. Desktop's Manga side is the Java engine (Mihon
   // extensions); phones can't run it, so there Manga lists the JS manga sources the same way
   // Novels lists the novel ones.
-  let kind = $state<"novels" | "manga">(page.url.searchParams.get("kind") === "manga" ? "manga" : "novels");
+  let kind = $state<"novels" | "manga">(page.url.searchParams.get("kind") === "manga" ? "manga" : isAndroid ? lastKind : "novels");
+  $effect(() => {
+    lastKind = kind;
+  });
+  // Back: over a ?kind= still in the address from a link followed earlier.
+  export const snapshot: Snapshot<"novels" | "manga"> = {
+    capture: () => kind,
+    restore: (k) => { if (isAndroid) kind = k; },
+  };
   // A link that names a kind (an "Add repo" deep link) switches to it, also when Browse is open.
   $effect(() => {
     const k = page.url.searchParams.get("kind");

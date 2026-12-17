@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { isAndroid } from "$lib/platform";
   import { sheetDrag } from "$lib/sheetDrag";
 
   let {
@@ -11,8 +12,13 @@
   }: { open: boolean; title: string; children: Snippet; actions?: Snippet; width?: number } = $props();
 
   function onKey(e: KeyboardEvent) {
-    if (open && e.key === "Escape") open = false;
+    if (!open || e.key !== "Escape") return;
+    // A picker opened from this dialog closes by itself first.
+    const all = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
+    if (isAndroid && el && all[all.length - 1] !== el) return;
+    open = false;
   }
+  let el = $state<HTMLElement>();
 </script>
 
 <svelte:window onkeydown={onKey} />
@@ -21,7 +27,7 @@
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="scrim" onclick={() => (open = false)}>
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="dialog" style:width="{width}px" use:sheetDrag={() => (open = false)} onclick={(e) => e.stopPropagation()} role="dialog" tabindex="-1" aria-modal="true" aria-label={title}>
+    <div class="dialog" bind:this={el} style:width="{width}px" use:sheetDrag={() => (open = false)} onclick={(e) => e.stopPropagation()} role="dialog" tabindex="-1" aria-modal="true" aria-label={title}>
       <h2 class="title-large">{title}</h2>
       <div class="content body-medium">{@render children()}</div>
       {#if actions}<div class="actions">{@render actions()}</div>{/if}
