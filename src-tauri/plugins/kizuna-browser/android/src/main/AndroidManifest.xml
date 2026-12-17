@@ -6,6 +6,8 @@
   <!-- Background library updates: ask to be left out of battery optimisation (allowBackground),
        as Mihon does; some phones otherwise kill the update job. -->
   <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+  <!-- App lock (authenticate): without it the system refuses to show the fingerprint / PIN prompt. -->
+  <uses-permission android:name="android.permission.USE_BIOMETRIC" />
   <application>
     <activity
       android:name=".WebActivity"

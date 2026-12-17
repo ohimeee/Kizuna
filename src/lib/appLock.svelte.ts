@@ -46,7 +46,8 @@ class AppLockStore {
     this.authenticating = true;
     try {
       return await invoke<boolean>("app_lock_authenticate");
-    } catch {
+    } catch (e) {
+      console.error("App lock prompt failed", e);
       return false;
     } finally {
       // The prompt's activity may report "visible" a moment after it closes.
