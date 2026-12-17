@@ -270,12 +270,62 @@ pub async fn novel_get(state: Shared<'_>, id: i64) -> CmdResult<NovelView> {
 
 /// Fetches details and/or the chapter list from the source, saves them, returns the result.
 #[tauri::command]
-pub async fn novel_refresh(state: Shared<'_>, id: i64, details: bool, chapters: bool) -> CmdResult<NovelView> {
+pub async fn novel_refresh(
+    app: tauri::AppHandle,
+    state: Shared<'_>,
+    id: i64,
+    details: bool,
+    chapters: bool,
+    first: Option<bool>,
+) -> CmdResult<NovelView> {
+    let shared = Arc::clone(state.inner());
     blocking(&state, move |s| {
+        if first == Some(true) && chapters && !details {
+            first_chapters(app, shared, id)?;
+            return novel_view(s, id);
+        }
         refresh_novel(s, id, details, chapters)?;
         novel_view(s, id)
     })
     .await
+}
+
+/// The chapter list of a title opened for the first time (Android). A long list comes in pages: its
+/// start is saved and announced (`chapters-partial`) while the rest is still loading.
+fn first_chapters(app: tauri::AppHandle, s: Arc<AppState>, id: i64) -> anyhow::Result<()> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use tauri::Emitter;
+    let novel = s.db.novel(id)?;
+    if novel.kind == "manga" && !is_js_source(&s, &novel.source_id) {
+        return refresh_novel(&s, id, false, true);
+    }
+    let path = s.plugins.path_for(&novel.source_id)?;
+    // Several long lists at once run into the site's request limit, and the title just opened waits
+    // for it too: once a load has shown its start, a newer one takes over. The page asks for the
+    // rest on the next visit.
+    static NEWEST: AtomicU64 = AtomicU64::new(0);
+    let mine = NEWEST.fetch_add(1, Ordering::SeqCst) + 1;
+    let shown = std::rc::Rc::new(std::cell::Cell::new(false));
+    // Clearing the database meanwhile can give the id to another title.
+    let url = novel.url.clone();
+    let same = move |s: &AppState| s.db.novel(id).is_ok_and(|n| n.url == url);
+    let (state, same_now, shown_now) = (Arc::clone(&s), same.clone(), shown.clone());
+    let on_partial = move |start: Vec<plugins::ChapterItem>| {
+        // Never over a longer list (a load that was cut short, then started again).
+        if same_now(&state)
+            && state.db.chapter_count(id).is_ok_and(|n| n < start.len())
+            && state.db.sync_first_chapters(id, &start).is_ok()
+        {
+            let _ = app.emit("chapters-partial", id);
+            shown_now.set(true);
+        }
+    };
+    let list = plugins::chapters_with_partial(&path, &novel.url, on_partial, move || {
+        shown.get() && NEWEST.load(Ordering::SeqCst) != mine
+    })?;
+    anyhow::ensure!(same(&s), "this title was removed meanwhile");
+    s.db.sync_first_chapters(id, &list)?;
+    Ok(())
 }
 
 /// Fetches a title's details and/or chapter list from its source into the database.
@@ -958,6 +1008,24 @@ pub fn enqueue_downloads(s: &AppState, app: &tauri::AppHandle, chapter_ids: Vec<
 #[tauri::command]
 pub async fn database_clear_unlisted(state: Shared<'_>, keep_read: bool) -> CmdResult<usize> {
     blocking(&state, move |s| s.db.clear_unlisted(keep_read)).await
+}
+
+/// Android: fetches a manga cover into the image cache, for a grid tile whose `kimg` URL (`&q=1`)
+/// said it isn't there yet (manga/images.rs).
+#[tauri::command]
+pub async fn cover_load(state: Shared<'_>, source_id: String, url: String) -> CmdResult<()> {
+    blocking(&state, move |s| manga::images::warm_cover(&s.manga, &s.plugins, &s.image_cache, &source_id, &url)).await
+}
+
+/// Android: starts on the covers the first screen shows while the page is still drawing the list.
+fn warm_first_covers(state: &Arc<AppState>, source_id: &str, covers: impl Iterator<Item = String>) {
+    for url in covers.take(15) {
+        let (s, source) = (Arc::clone(state), source_id.to_string());
+        tauri::async_runtime::spawn_blocking(move || {
+            // A failure shows on the tile, which asks for it again.
+            let _ = manga::images::warm_cover(&s.manga, &s.plugins, &s.image_cache, &source, &url);
+        });
+    }
 }
 
 /// Bytes in the cover / page image cache.
@@ -1754,10 +1822,14 @@ pub async fn manga_browse(
     page: i32,
     query: Option<String>,
 ) -> CmdResult<BrowsePage> {
+    let shared = Arc::clone(state.inner());
     blocking(&state, move |s| {
         let t = std::time::Instant::now();
         let res = manga::browse(&s.manga, &source_id, &kind, page, query.as_deref().unwrap_or(""))?;
         let fetched_ms = t.elapsed().as_millis();
+        if cfg!(target_os = "android") && page == 1 && source_id != LOCAL_SOURCE_ID {
+            warm_first_covers(&shared, &source_id, res.mangas.iter().filter_map(|m| m.thumbnail_url.clone()));
+        }
         let listed: Vec<db::ListedItem> = res
             .mangas
             .iter()
@@ -1905,9 +1977,16 @@ fn open_by_search(s: &AppState, src: &SiteSource, link: &str) -> anyhow::Result<
 
 /// Manga equivalent of a novel refresh: details and/or chapters through the host.
 pub fn manga_refresh(s: &AppState, novel: &Novel, details: bool, chapters: bool) -> anyhow::Result<usize> {
+    let mut listed = None;
     if details {
         let memo = s.db.novel_memo(novel.id)?;
-        let d = manga::details(&s.manga, &novel.source_id, &novel.url, &novel.title, &memo)?;
+        let d = if cfg!(target_os = "android") && chapters && novel.source_id != LOCAL_SOURCE_ID {
+            let (d, list) = manga::details_and_chapters(&s.manga, &novel.source_id, &novel.url, &novel.title, &memo)?;
+            listed = Some(list);
+            d
+        } else {
+            manga::details(&s.manga, &novel.source_id, &novel.url, &novel.title, &memo)?
+        };
         let (nd, memo) = manga_novel_details(d);
         if let Some(memo) = memo {
             s.db.set_novel_memo(novel.id, &memo)?;
@@ -1915,8 +1994,11 @@ pub fn manga_refresh(s: &AppState, novel: &Novel, details: bool, chapters: bool)
         s.db.apply_details(novel.id, &nd)?;
     }
     if chapters {
-        let memo = s.db.novel_memo(novel.id)?;
-        let list: Vec<plugins::ChapterItem> = manga::chapters(&s.manga, &novel.source_id, &novel.url, &memo)?
+        let fetched = match listed {
+            Some(list) => list,
+            None => manga::chapters(&s.manga, &novel.source_id, &novel.url, &s.db.novel_memo(novel.id)?)?,
+        };
+        let list: Vec<plugins::ChapterItem> = fetched
             .into_iter()
             .map(|c| plugins::ChapterItem {
                 memo: manga::memo_text(&c.memo),

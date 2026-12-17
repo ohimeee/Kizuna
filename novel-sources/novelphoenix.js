@@ -247,6 +247,8 @@ function chapterPages(novelUrl, page) {
       });
     }
     if (added === 0 || urls.length < PER_PAGE) break;
+    // Newer apps show the first page while the rest loads.
+    if (page === 1 && typeof partialChapters === "function") partialChapters(JSON.stringify(chapters));
     page += 1;
   }
 

@@ -58,6 +58,9 @@ data class ChapterDto(
 )
 
 @Serializable
+data class UpdateDto(val manga: MangaDto, val chapters: List<ChapterDto>)
+
+@Serializable
 data class PageDto(val index: Int, val url: String, val imageUrl: String?)
 
 @Serializable
@@ -124,6 +127,12 @@ suspend fun handle(reg: ExtensionRegistry, method: String, p: JsonObject): JsonE
             val update = reg.source(p).getMangaUpdate(mangaOf(p), emptyList(), fetchDetails = false, fetchChapters = true)
             json.encodeToJsonElement(update.chapters.map { it.toDto() })
         }
+        // Both at once: about the time of the slower one. Extensions refuse two calls at the same time
+        // for one title, so asking for each separately means waiting for one after the other.
+        "update" -> {
+            val update = reg.source(p).getMangaUpdate(mangaOf(p), emptyList(), fetchDetails = true, fetchChapters = true)
+            json.encodeToJsonElement(UpdateDto(update.manga.toDto(), update.chapters.map { it.toDto() }))
+        }
         "pages" -> {
             val chapter = SChapter.create().apply { url = p.str("url"); name = ""; memo = p.memo() }
             json.encodeToJsonElement(reg.source(p).getPageList(chapter).map { PageDto(it.index, it.url, it.imageUrl) })
@@ -148,7 +157,8 @@ suspend fun handle(reg: ExtensionRegistry, method: String, p: JsonObject): JsonE
             val source = reg.source(p)
             val outFile = File(p.str("out"))
             outFile.parentFile?.mkdirs()
-            val url = p.str("url")
+            // Android blocks plain http; these image servers answer on https too.
+            val url = p.str("url").replaceFirst(Regex("^http://"), "https://")
             // A reader page's own URL comes along: some sources build the request from both.
             val pageUrl = (p["pageUrl"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
             val response = if (source is HttpSource) {

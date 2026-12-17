@@ -631,7 +631,13 @@ impl Db {
     /// chapters that still exist, removes chapters the source dropped, and stamps new ones
     /// with `date_fetch` (what the Updates screen lists). Returns how many were new.
     pub fn sync_chapters(&self, novel_id: i64, fetched: &[ChapterItem]) -> Result<usize> {
-        self.sync_chapters_at(novel_id, 0, fetched)
+        self.sync_chapters_at(novel_id, 0, fetched, false)
+    }
+
+    /// A title's very first chapter list, maybe after the start of it was saved already: nothing in
+    /// it is news for the Updates tab.
+    pub fn sync_first_chapters(&self, novel_id: i64, fetched: &[ChapterItem]) -> Result<usize> {
+        self.sync_chapters_at(novel_id, 0, fetched, true)
     }
 
     /// Adds the end of a chapter list (everything from position `start` on) to the chapters the
@@ -646,7 +652,7 @@ impl Db {
         if !fits {
             return Ok(None);
         }
-        self.sync_chapters_at(novel_id, start, tail).map(Some)
+        self.sync_chapters_at(novel_id, start, tail, false).map(Some)
     }
 
     /// A title's chapter URLs in the source's order.
@@ -663,7 +669,7 @@ impl Db {
 
     /// `fetched` starts at position `start` of the list; chapters are only removed when it's the
     /// whole list (`start` 0).
-    fn sync_chapters_at(&self, novel_id: i64, start: usize, fetched: &[ChapterItem]) -> Result<usize> {
+    fn sync_chapters_at(&self, novel_id: i64, start: usize, fetched: &[ChapterItem], first: bool) -> Result<usize> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         let had_any: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM chapters WHERE novel_id = ?1)", [novel_id], |r| r.get(0))?;
@@ -673,6 +679,7 @@ impl Db {
         if cfg!(not(target_os = "ios")) && fetched.is_empty() && had_any {
             anyhow::bail!("the source returned no chapters, so the ones you have were kept");
         }
+        let had_any = had_any && !first;
         let now = now_ms();
         let mut new_count = 0;
         {

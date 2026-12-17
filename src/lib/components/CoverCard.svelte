@@ -1,5 +1,7 @@
 <script module lang="ts">
-  import { isMobile } from "$lib/platform";
+  import { isAndroid, isMobile } from "$lib/platform";
+  import { api } from "$lib/api";
+  import { queueCover } from "$lib/coverQueue";
 
   // Phones have no web inspector: the first few covers that fail to load put the reason
   // (the image route's status and message) into the on-screen error log.
@@ -51,6 +53,11 @@
 
   let failed = $state(false);
   let retried = $state(false);
+  /** Android, manga covers: the URL only answers from the image cache (`&q=1`) until the app has
+   *  fetched the cover, so a download never holds up the covers that are ready (images.rs). */
+  let fetched = $state(false);
+  let card = $state<HTMLElement>();
+  const viaApp = $derived(isAndroid && !!cover?.includes("kimg.localhost/i?s=") && cover.endsWith("&t=1"));
   // Virtualized grids reuse a card for another title: start over when the cover changes.
   let lastCover: string | null = null;
   $effect.pre(() => {
@@ -58,6 +65,7 @@
       lastCover = cover;
       failed = false;
       retried = false;
+      fetched = false;
     }
   });
   // A failed cover tries again when an extension gets installed (its source may be the reason).
@@ -70,6 +78,7 @@
       if (failed || retried) {
         failed = false;
         retried = false;
+        fetched = false;
         bust = epoch;
       }
     }
@@ -78,7 +87,7 @@
   // the placeholder.
   const src = $derived.by(() => {
     if (!cover) return cover;
-    const extra = [retried && "retry=1", bust && `r=${bust}`].filter(Boolean).join("&");
+    const extra = [viaApp && !fetched && "q=1", retried && "retry=1", bust && `r=${bust}`].filter(Boolean).join("&");
     return extra ? cover + (cover.includes("?") ? "&" : "?") + extra : cover;
   });
   /** Shows a cover only once it's fully decoded (a short fade), instead of letting it paint in
@@ -90,7 +99,24 @@
     img.addEventListener("load", onLoad, { once: true });
     return { destroy: () => img.removeEventListener("load", onLoad) };
   }
+  async function fetchCover(of: string) {
+    const q = new URL(of).searchParams;
+    const load = () => api.coverLoad(q.get("s")!, q.get("u")!);
+    try {
+      await load().catch(() => new Promise((r) => setTimeout(r, 1500)).then(load));
+      if (cover === of) fetched = true;
+    } catch {
+      if (cover !== of) return;
+      failed = true;
+      reportFailure(of);
+    }
+  }
   function onError() {
+    if (viaApp && !fetched) {
+      const of = cover!;
+      // A tile reused for another title meanwhile asks for its own.
+      return queueCover(card, () => (cover === of ? fetchCover(of) : Promise.resolve()));
+    }
     if (!retried && cover?.includes("kimg")) {
       setTimeout(() => (retried = true), 1500);
       return;
@@ -100,7 +126,7 @@
   }
 </script>
 
-<a {href} class="card" class:dimmed title={title}>
+<a {href} bind:this={card} class="card" class:dimmed title={title}>
   <div class="cover">
     {#if cover && !failed}
       {#key src}<img use:reveal src={src} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror={onError} />{/key}

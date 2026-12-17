@@ -12,6 +12,10 @@
 //!   `&t=1` on a direct image: a cover thumbnail (at most THUMB_WIDTH wide, cached beside the
 //!   original), so a grid doesn't decode dozens of full-size covers.
 //!
+//!   `&q=1` (Android, covers): only answers from the cache. The WebView has a handful of threads for
+//!   these requests and each one waits for its answer, so covers being downloaded there held back
+//!   the ones already finished. The page asks `cover_load` for a missing one instead.
+//!
 //! (On Windows the webview addresses it as http://kimg.localhost/...)
 
 use std::collections::HashMap;
@@ -98,14 +102,59 @@ fn serve(
         }
     }
     let source = source.ok_or_else(|| anyhow!("missing source"))?;
-    let path = cached_file(host, plugins, cache_dir, &source, image.as_deref(), page.as_deref())?;
     let thumb = parsed.query_pairs().any(|(k, v)| k == "t" && v == "1");
+    if thumb {
+        image = image.map(|u| small_cover(&u));
+    }
+    if let Some(u) = &image
+        && parsed.query_pairs().any(|(k, v)| k == "q" && v == "1")
+        && !cover_ready(&cache_path(cache_dir, &source, u))
+    {
+        anyhow::bail!("not cached yet");
+    }
+    let path = cached_file(host, plugins, cache_dir, &source, image.as_deref(), page.as_deref())?;
     if thumb && let Some(bytes) = thumbnail(&path) {
         return Ok((bytes, "image/jpeg"));
     }
     let bytes = std::fs::read(&path)?;
     let mime = sniff(&bytes);
     Ok((bytes, mime))
+}
+
+fn cache_path(cache_dir: &Path, source: &str, image: &str) -> PathBuf {
+    cache_dir.join(format!("{:x}", md5::compute(format!("{source}|{image}").as_bytes())))
+}
+
+/// Downloads a cover and makes its thumbnail, unless both are there.
+pub fn warm_cover(host: &ExtHost, plugins: &crate::plugins::PluginStore, cache_dir: &Path, source: &str, url: &str) -> Result<()> {
+    let url = &small_cover(url);
+    if cover_ready(&cache_path(cache_dir, source, url)) {
+        return Ok(());
+    }
+    let path = cached_file(host, plugins, cache_dir, source, Some(url), None)?;
+    thumbnail(&path);
+    Ok(())
+}
+
+/// MangaDex offers each cover in 512 px too (its API docs: the address plus `.512.jpg`): about
+/// 0.1 MB instead of the several a full one can take, for a tile that shows 360 px.
+fn small_cover(url: &str) -> String {
+    let full = url.starts_with("https://uploads.mangadex.org/covers/") && !url.ends_with(".256.jpg") && !url.ends_with(".512.jpg");
+    if cfg!(not(target_os = "ios")) && full { format!("{url}.512.jpg") } else { url.to_string() }
+}
+
+/// A cover that can be served without downloading or shrinking anything.
+fn cover_ready(original: &Path) -> bool {
+    original.is_file() && (thumb_path(original).is_file() || !needs_thumb(original))
+}
+
+/// One download per file: a cover can be asked for by the list that names it and by its tile.
+fn file_lock(path: &Path) -> std::sync::Arc<std::sync::Mutex<()>> {
+    use std::sync::{Arc, LazyLock, Mutex};
+    static LOCKS: LazyLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = LazyLock::new(Default::default);
+    let mut locks = LOCKS.lock().unwrap();
+    locks.retain(|_, l| Arc::strong_count(l) > 1);
+    locks.entry(path.to_path_buf()).or_default().clone()
 }
 
 /// The image cache's file for an image (`image` = its URL) or a reader page (`page` = its page URL),
@@ -124,6 +173,11 @@ pub fn cached_file(
         _ => anyhow::bail!("missing image or page url"),
     };
     let path: PathBuf = cache_dir.join(format!("{:x}", md5::compute(key.as_bytes())));
+    if path.is_file() {
+        return Ok(path);
+    }
+    let lock = file_lock(&path);
+    let _one = lock.lock().unwrap_or_else(|e| e.into_inner());
 
     if !path.is_file() && let Ok(plugin) = plugins.path_for(source) {
         let url = image.or(page).ok_or_else(|| anyhow!("missing image url"))?;
@@ -145,19 +199,32 @@ pub fn cached_file(
 /// Cover thumbnails: about the size a grid tile shows on a phone screen (3 per row at ~2.6x).
 const THUMB_WIDTH: u32 = 360;
 
+fn thumb_path(original: &Path) -> PathBuf {
+    let mut p = original.as_os_str().to_os_string();
+    p.push(".thumb");
+    PathBuf::from(p)
+}
+
+/// Whether an image is wider than a thumbnail, from its header alone. False when it can't be read.
+fn needs_thumb(original: &Path) -> bool {
+    image::ImageReader::open(original)
+        .ok()
+        .and_then(|r| r.with_guessed_format().ok())
+        .and_then(|r| r.into_dimensions().ok())
+        .is_some_and(|(w, _)| w > THUMB_WIDTH)
+}
+
 /// A cached image's thumbnail (`<file>.thumb`), made on first use. None when the image can't be
 /// decoded (AVIF, JPEG XL), so the original is served instead. Small images are their own thumbnail.
 fn thumbnail(original: &Path) -> Option<Vec<u8>> {
-    let mut thumb_path = original.as_os_str().to_os_string();
-    thumb_path.push(".thumb");
-    let thumb_path = PathBuf::from(thumb_path);
+    let thumb_path = thumb_path(original);
     if let Ok(b) = std::fs::read(&thumb_path) {
         return Some(b);
     }
-    let img = image::ImageReader::open(original).ok()?.with_guessed_format().ok()?.decode().ok()?;
-    if img.width() <= THUMB_WIDTH {
+    if !needs_thumb(original) {
         return None;
     }
+    let img = image::ImageReader::open(original).ok()?.with_guessed_format().ok()?.decode().ok()?;
     let h = ((img.height() as u64 * THUMB_WIDTH as u64) / img.width() as u64).max(1) as u32;
     let small = img.resize_exact(THUMB_WIDTH, h, image::imageops::FilterType::Triangle).into_rgb8();
     let mut out = Vec::new();
@@ -263,6 +330,15 @@ pub fn cache_size(dir: &Path) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::sniff;
+
+    #[test]
+    fn mangadex_covers_use_the_small_size() {
+        let full = "https://uploads.mangadex.org/covers/a/b.png";
+        assert_eq!(super::small_cover(full), format!("{full}.512.jpg"));
+        let small = format!("{full}.256.jpg");
+        assert_eq!(super::small_cover(&small), small);
+        assert_eq!(super::small_cover("https://example.org/covers/a.jpg"), "https://example.org/covers/a.jpg");
+    }
 
     #[test]
     fn thumbnails_shrink_big_covers_and_skip_small_ones() {

@@ -268,6 +268,24 @@ pub fn chapters(path: &Path, url: &str) -> Result<Vec<ChapterItem>> {
     parse("chapterList", &run(path, &Call::Chapters(url.to_string()))?)
 }
 
+/// `chapters`, with the start of a long list handed to `on_partial` as soon as it's read.
+/// `stop` ends the call early, with an error.
+pub fn chapters_with_partial(
+    path: &Path,
+    url: &str,
+    on_partial: impl Fn(Vec<ChapterItem>) + 'static,
+    stop: impl Fn() -> bool + 'static,
+) -> Result<Vec<ChapterItem>> {
+    let partial = move |json: String| {
+        if let Ok(list) = parse::<Vec<ChapterItem>>("partialChapters", &json)
+            && !list.is_empty()
+        {
+            on_partial(list);
+        }
+    };
+    engine::with_partial(Box::new(partial), Box::new(stop), || chapters(path, url))
+}
+
 /// The end of a chapter list: `chapters` is everything from position `start` (0 = the first) on.
 #[derive(Debug, Deserialize)]
 pub struct ChapterTail {

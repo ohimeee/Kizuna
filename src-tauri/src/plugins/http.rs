@@ -51,7 +51,11 @@ impl HttpClient {
 
     pub fn get(&self, url: &str, headers_json: &str) -> Result<String> {
         let headers = parse_headers(headers_json)?;
-        self.send("GET", url, None, headers)
+        // iOS: as before, until it's ported there.
+        if cfg!(target_os = "ios") {
+            return self.send("GET", url, None, headers);
+        }
+        share(format!("{url}\n{headers_json}"), || self.send("GET", url, None, headers))
     }
 
     pub fn post(&self, url: &str, body: &str, headers_json: &str) -> Result<String> {
@@ -182,6 +186,24 @@ impl HttpClient {
     }
 }
 
+/// The same page asked for twice at the same time (a title's details and chapters are often on one
+/// page) is fetched once; both get the answer.
+fn share(key: String, fetch: impl FnOnce() -> Result<String>) -> Result<String> {
+    use std::sync::{Mutex, OnceLock};
+    type Answer = Arc<OnceLock<Result<String, String>>>;
+    static RUNNING: LazyLock<Mutex<HashMap<String, Answer>>> = LazyLock::new(Default::default);
+    let answer = RUNNING.lock().unwrap_or_else(|e| e.into_inner()).entry(key.clone()).or_default().clone();
+    // The first caller fetches, the others wait here for it.
+    let out = answer
+        .get_or_init(|| {
+            let out = fetch().map_err(|e| format!("{e:#}"));
+            RUNNING.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
+            out
+        })
+        .clone();
+    out.map_err(|e| anyhow::anyhow!(e))
+}
+
 const SITE_DOWN: &str = "the site is down (HTTP";
 
 /// Statuses a proxy (Cloudflare's 520-527 included) sends when the site behind it doesn't answer.
@@ -263,6 +285,26 @@ mod tests {
             let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
         });
         url
+    }
+
+    #[test]
+    fn the_same_page_at_once_is_fetched_once() {
+        // `serve` answers a single request, so a second one would fail.
+        let url = serve("200 OK");
+        let both: Vec<_> = (0..2)
+            .map(|_| {
+                let key = url.clone();
+                std::thread::spawn(move || {
+                    share(key.clone(), || {
+                        std::thread::sleep(Duration::from_millis(200));
+                        HTTP.send("GET", &key, None, HeaderMap::new())
+                    })
+                })
+            })
+            .collect();
+        assert!(both.into_iter().all(|t| t.join().unwrap().unwrap().contains("page")));
+        // Not kept afterwards: the next call fetches again.
+        assert_eq!(share(url, || Ok("new".into())).unwrap(), "new");
     }
 
     #[test]

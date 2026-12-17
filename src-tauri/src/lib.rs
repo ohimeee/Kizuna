@@ -206,6 +206,7 @@ pub fn run() {
             commands::database_clear_unlisted,
             commands::image_cache_size,
             commands::image_cache_clear,
+            commands::cover_load,
             commands::novel_set_favorite,
             commands::novel_set_categories,
             commands::chapter_get,

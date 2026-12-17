@@ -207,8 +207,8 @@ export const api = {
   novelCoverSetBytes: (id: number, bytes: Uint8Array) => invoke<void>("novel_cover_set_bytes", { id, bytes: Array.from(bytes) }),
   novelCoverSetPage: (id: number, uri: string) => invoke<void>("novel_cover_set_page", { id, uri }),
   novelCoverReset: (id: number) => invoke<void>("novel_cover_reset", { id }),
-  novelRefresh: (id: number, details = true, chapters = true) =>
-    invoke<NovelView>("novel_refresh", { id, details, chapters }),
+  novelRefresh: (id: number, details = true, chapters = true, first = false) =>
+    invoke<NovelView>("novel_refresh", { id, details, chapters, first }),
   novelSetFavorite: (id: number, favorite: boolean, categoryIds?: number[]) =>
     invoke<void>("novel_set_favorite", { id, favorite, categoryIds }),
   novelSetCategories: (id: number, categoryIds: number[]) =>
@@ -227,6 +227,8 @@ export const api = {
   /** Forgets titles that aren't in the library (keeps downloads; with keepRead, read ones). */
   databaseClearUnlisted: (keepRead: boolean) => invoke<number>("database_clear_unlisted", { keepRead }),
   imageCacheSize: () => invoke<number>("image_cache_size"),
+  /** Android: fetches a manga cover into the image cache (CoverCard). */
+  coverLoad: (sourceId: string, url: string) => invoke<void>("cover_load", { sourceId, url }),
   imageCacheClear: () => invoke<void>("image_cache_clear"),
   /** Moves (removeOld) or copies a library title to another source's entry `to`. */
   novelMigrate: (from: number, to: number, o: { chapters: boolean; categories: boolean; removeOld: boolean; deleteDownloads: boolean }) =>

@@ -1,3 +1,17 @@
+<script module lang="ts">
+  import { api as chapterApi, type NovelView as View } from "$lib/api";
+  // First chapter lists still loading, by title: leaving the page and coming back joins the load.
+  const loadingChapters = new Map<number, Promise<View>>();
+  function firstChapters(novelId: number): Promise<View> {
+    let p = loadingChapters.get(novelId);
+    if (!p) {
+      p = chapterApi.novelRefresh(novelId, false, true, true).finally(() => loadingChapters.delete(novelId));
+      loadingChapters.set(novelId, p);
+    }
+    return p;
+  }
+</script>
+
 <script lang="ts">
   import { goBack } from "$lib/androidBack";
   import { longpress } from "$lib/longpress";
@@ -20,6 +34,7 @@
   import { pageAddress } from "$lib/webPage";
   import SiteMenu from "$lib/components/SiteMenu.svelte";
   import { tick, untrack } from "svelte";
+  import { listen } from "@tauri-apps/api/event";
   import type { Snapshot } from "./$types";
   import { navState, restoreScrollTop } from "$lib/scrollRestore";
   import { downloads } from "$lib/downloads.svelte";
@@ -248,7 +263,10 @@
     try {
       view = await api.novelGet(novelId);
       custom = await api.novelCustomGet(novelId).catch(() => null);
-      if (!view.novel.initialized || view.chapters.length === 0) await refresh();
+      if (!view.novel.initialized || view.chapters.length === 0 || (isAndroid && localStorage.getItem(`chapters-partial:${novelId}`))) {
+        // Manga: one request brings both (manga_refresh in commands.rs).
+        await (isAndroid && view.novel.kind !== "manga" ? firstLoad(novelId) : refresh());
+      }
     } catch (e) {
       error = errorText(e);
     }
@@ -256,6 +274,47 @@
 
   // Why the chapter list is empty, when a refresh failed (e.g. a licensed MangaDex title).
   let refreshError = $state<string | null>(null);
+
+  /** A novel opened for the first time: details and chapters are asked for together, and each shows
+   *  as soon as it's in (one after the other took about twice as long, with an empty page). */
+  async function firstLoad(novelId: number) {
+    refreshing = true;
+    refreshError = null;
+    // The address, not `id`: this can finish after the page is gone.
+    const open = () => Number(page.params.id) === novelId;
+    const here = () => open() && view?.novel.id === novelId;
+    const details = api.novelRefresh(novelId, true, false).then((v) => {
+      // Either answer may have been read before the other half was saved: keep the half already here.
+      if (here()) view = view!.chapters.length > v.chapters.length ? { ...v, chapters: view!.chapters } : v;
+    });
+    const showChapters = (v: NovelView) => {
+      if (here()) view = view!.novel.initialized && !v.novel.initialized ? { ...v, novel: view!.novel } : v;
+    };
+    // The start of a long list shows while the rest loads. The mark makes the next visit load it
+    // again if the app closes in between.
+    const mark = `chapters-partial:${novelId}`;
+    const stop = await listen<number>("chapters-partial", (e) => {
+      if (e.payload !== novelId) return;
+      localStorage.setItem(mark, "1");
+      api.novelGet(novelId).then((v) => { if (here() && !done) showChapters(v); }).catch(() => {});
+    });
+    let done = false;
+    const getChapters = () => firstChapters(novelId).then((v) => {
+      done = true;
+      localStorage.removeItem(mark);
+      showChapters(v);
+      if (open()) refreshing = false;
+    });
+    const [d, c] = await Promise.allSettled([details, getChapters()]);
+    stop();
+    if (!open()) return;
+    refreshing = false;
+    const failed = c.status === "rejected" ? c : d.status === "rejected" ? d : null;
+    if (!failed) return;
+    const why = errorText(failed.reason);
+    if (c.status === "rejected") refreshError = why;
+    toast(`Refresh failed: ${why}`, undefined, 8000);
+  }
 
   async function refresh() {
     if (!view) return;
@@ -606,6 +665,7 @@
       <section class="chapters">
         <div class="ch-head">
           <span class="title-medium count">{view.chapters.length} {view.chapters.length === 1 ? "chapter" : "chapters"}</span>
+          {#if isAndroid && refreshing && view.chapters.length > 0}<div class="spinner small" title="Loading more chapters"></div>{/if}
           <span class="spacer"></span>
           <button class="chip" class:selected={anyFilter(prefs)} title="Filter, sort and display" onclick={() => (optsOpen = true)}>
             <Icon name="filter_list" size={18} />{anyFilter(prefs) ? "Filtered" : "Options"}
@@ -981,6 +1041,7 @@
     border-radius: var(--radius-l) var(--radius-l) 0 0;
     background: var(--surface-container-low);
   }
+  .ch-head .spinner { width: 18px; height: 18px; border-width: 2px; margin-left: 10px; }
   .ch-head {
     display: flex;
     align-items: center;

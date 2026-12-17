@@ -23,6 +23,9 @@ const MEMORY_LIMIT: usize = 256 * 1024 * 1024;
 const PRELUDE: &str = r#"
 function Register(json) { __register(json); }
 
+// A long chapter list that comes in pages: hands over what's read so far (JSON, from chapter 1 on).
+function partialChapters(json) { __partialChapters(json); }
+
 function fetchApi(url, options) {
     options = options || {};
     var method = (options.method || 'GET').toUpperCase();
@@ -43,6 +46,24 @@ function selectHtml(html, selector) { return Html.selectHtml(html, selector); }
 function selectAllText(html, selector) { return Html.selectAllText(html, selector); }
 function selectAllAttr(html, selector, attr) { return Html.selectAllAttr(html, selector, attr); }
 "#;
+
+type OnPartial = Box<dyn Fn(String)>;
+type Stop = Box<dyn Fn() -> bool>;
+thread_local! {
+    static ON_PARTIAL: RefCell<Option<OnPartial>> = const { RefCell::new(None) };
+    static STOP: RefCell<Option<Stop>> = const { RefCell::new(None) };
+}
+
+/// Runs `f` with `on_partial` receiving what the plugin passes to `partialChapters`; once `stop`
+/// says so, the plugin's next request fails and ends the call.
+pub fn with_partial<T>(on_partial: OnPartial, stop: Stop, f: impl FnOnce() -> T) -> T {
+    ON_PARTIAL.set(Some(on_partial));
+    STOP.set(Some(stop));
+    let out = f();
+    ON_PARTIAL.set(None);
+    STOP.set(None);
+    out
+}
 
 /// One of the plugin's entry points.
 #[derive(Debug, Clone)]
@@ -68,7 +89,7 @@ pub fn metadata(script: &str, file_name: &str) -> Result<String> {
 
 /// Evaluates the script, then calls one of `globalThis.source`'s functions.
 pub fn invoke(script: &str, file_name: &str, call: &Call) -> Result<String> {
-    with_engine(script, file_name, |ctx, source| {
+    let out = with_engine(script, file_name, |ctx, source| {
         if matches!(call, Call::ChaptersFrom { .. }) && !source.contains_key("chapterListFrom").unwrap_or(false) {
             return Ok(String::new());
         }
@@ -90,7 +111,9 @@ pub fn invoke(script: &str, file_name: &str, call: &Call) -> Result<String> {
         let value = result.catch(ctx).map_err(|e| anyhow!("{name}() failed: {e}"))?;
         to_text(ctx, value).map_err(|e| anyhow!("{name}() returned an unusable value: {e}"))
     })
-    .map(|(out, _)| out)
+    .map(|(out, _)| out);
+    html::forget_page();
+    out
 }
 
 fn call_fn<'js, A: rquickjs::function::IntoArgs<'js>>(
@@ -169,10 +192,20 @@ fn install_bridges<'js>(ctx: &Ctx<'js>, registered: Rc<RefCell<Option<String>>>)
         })?,
     )?;
 
+    globals.set(
+        "__partialChapters",
+        Function::new(ctx.clone(), |json: String| {
+            ON_PARTIAL.with_borrow(|f| if let Some(f) = f { f(json) });
+        })?,
+    )?;
+
     let http = Object::new(ctx.clone())?;
     http.set(
         "get",
         Function::new(ctx.clone(), |ctx: Ctx<'js>, url: String, headers: rquickjs::function::Opt<String>| {
+            if STOP.with_borrow(|s| s.as_ref().is_some_and(|stop| stop())) {
+                return Err(throw(&ctx, anyhow!("stopped for another title")));
+            }
             HTTP.get(&url, headers.0.as_deref().unwrap_or("")).map_err(|e| throw(&ctx, e))
         })?,
     )?;

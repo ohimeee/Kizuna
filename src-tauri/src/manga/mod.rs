@@ -423,6 +423,18 @@ pub fn chapters(host: &ExtHost, source: &str, url: &str, memo: &str) -> Result<V
     Ok(list)
 }
 
+/// Android: details and chapters (reading order) in one request to the extension.
+pub fn details_and_chapters(host: &ExtHost, source: &str, url: &str, title: &str, memo: &str) -> Result<(MangaDto, Vec<ChapterDto>)> {
+    #[derive(Deserialize)]
+    struct Update {
+        manga: MangaDto,
+        chapters: Vec<ChapterDto>,
+    }
+    let mut u: Update = host.call("update", json!({ "source": source, "url": url, "title": title, "memo": memo_value(memo) }))?;
+    u.chapters.reverse();
+    Ok((u.manga, u.chapters))
+}
+
 pub fn pages(host: &ExtHost, source: &str, chapter_url: &str, memo: &str) -> Result<Vec<PageDto>> {
     host.call("pages", json!({ "source": source, "url": chapter_url, "memo": memo_value(memo) }))
 }
