@@ -344,3 +344,71 @@ fn a_bulk_write_is_noted_like_one_by_one() {
     };
     assert_eq!(strip(a.db.sync_snapshot().unwrap()), strip(b.db.sync_snapshot().unwrap()));
 }
+
+/// Google Drive's app folder, in memory.
+#[derive(Default)]
+struct MemStore {
+    files: std::cell::RefCell<Vec<(drive::RemoteFile, Vec<u8>)>>,
+    writes: std::cell::Cell<u32>,
+}
+
+impl drive::Store for MemStore {
+    fn list(&self) -> Result<Vec<drive::RemoteFile>> {
+        Ok(self.files.borrow().iter().map(|f| f.0.clone()).collect())
+    }
+    fn download(&self, id: &str) -> Result<Vec<u8>> {
+        Ok(self.files.borrow().iter().find(|f| f.0.id == id).unwrap().1.clone())
+    }
+    fn create(&self, name: &str, bytes: &[u8]) -> Result<drive::RemoteFile> {
+        self.writes.set(self.writes.get() + 1);
+        let f = drive::RemoteFile { id: format!("id{}", self.files.borrow().len()), name: name.into(), modified_time: format!("t{}", self.writes.get()) };
+        self.files.borrow_mut().push((f.clone(), bytes.to_vec()));
+        Ok(f)
+    }
+    fn update(&self, id: &str, bytes: &[u8]) -> Result<drive::RemoteFile> {
+        self.writes.set(self.writes.get() + 1);
+        let mut files = self.files.borrow_mut();
+        let f = files.iter_mut().find(|f| f.0.id == id).unwrap();
+        f.0.modified_time = format!("t{}", self.writes.get());
+        f.1 = bytes.to_vec();
+        Ok(f.0.clone())
+    }
+}
+
+#[test]
+fn sync_now_through_a_shared_folder() {
+    let store = MemStore::default();
+    let phone = device("drive-phone");
+    let pc = device("drive-pc");
+    clock(&phone, 1000);
+    let id = title(&phone);
+    phone.db.set_read(&[chapter(&phone, id, "c1").id], true).unwrap();
+
+    let first = drive::sync(&phone.db, &store).unwrap();
+    assert!(first.uploaded && first.devices == 0);
+    let pc_first = drive::sync(&pc.db, &store).unwrap();
+    assert_eq!((pc_first.devices, pc_first.read), (1, 1));
+    assert_eq!(pc_first.merged.titles, 1);
+    assert!(pc_first.uploaded, "the PC writes its own file");
+    assert_eq!(pc.db.library().unwrap().len(), 1);
+
+    // Nothing changed: nothing read, nothing written.
+    let writes = store.writes.get();
+    let again = drive::sync(&phone.db, &store).unwrap();
+    assert_eq!(again.read, 1, "the PC's new file is read once");
+    let quiet = drive::sync(&phone.db, &store).unwrap();
+    assert_eq!((quiet.read, quiet.uploaded), (0, false));
+    assert!(!drive::sync(&pc.db, &store).unwrap().uploaded);
+    assert_eq!(store.writes.get(), writes + u32::from(again.uploaded));
+
+    // A change on the PC reaches the phone.
+    let pid = novel_id(&pc).unwrap();
+    pc.db.sync_chapters(pid, &[ch("c1"), ch("c2"), ch("c3")]).unwrap();
+    clock(&pc, 5000);
+    pc.db.set_bookmark(&[chapter(&pc, pid, "c3").id], true).unwrap();
+    assert!(drive::sync(&pc.db, &store).unwrap().uploaded);
+    let got = drive::sync(&phone.db, &store).unwrap();
+    assert_eq!(got.merged.chapters, 1);
+    assert!(chapter(&phone, id, "c3").bookmark);
+    assert!(drive::last_sync(&phone.db).unwrap().is_some());
+}

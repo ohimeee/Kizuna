@@ -845,5 +845,8 @@ fn merge_chapter(conn: &Connection, t: &TitleState, novel_id: Option<i64>, c: &C
     Ok(true)
 }
 
+pub mod commands;
+pub mod drive;
+
 #[cfg(test)]
 mod tests;

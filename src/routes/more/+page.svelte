@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { sync } from "$lib/sync.svelte";
   import { goBack } from "$lib/androidBack";
   import { getVersion } from "@tauri-apps/api/app";
   import { api, errorText, type AutoBackup, type Category } from "$lib/api";
@@ -283,6 +284,7 @@
 
   let version = $state("");
   onMount(async () => (version = await getVersion()));
+  onMount(() => { if (isAndroid) void sync.refresh(); });
   onMount(() => {
     if (!isMobile) {
       mangaEngine.refresh();
@@ -389,6 +391,12 @@
             <Icon name="query_stats" />
             <span class="two-line"><span>Statistics</span>{#if statsText}<span class="body-small muted">{statsText}</span>{/if}</span>
           </a>
+          {#if isAndroid}
+          <a class="row link" href="/more/sync">
+            <Icon name="sync" />
+            <span class="two-line"><span>Sync</span><span class="body-small muted">{sync.status?.enabled ? "On, through Google Drive" : "Between your devices"}</span></span>
+          </a>
+          {/if}
           <a class="row link" href="/more?section=data"><Icon name="storage" /><span>Data and storage</span></a>
         </section>
         <section class="menu">
