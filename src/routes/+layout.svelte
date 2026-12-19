@@ -25,7 +25,7 @@
   import { updater } from "$lib/updater.svelte";
   import { applyTheme } from "$lib/theme/apply";
   import { onMount, tick, untrack } from "svelte";
-  import { afterNavigate, goto, onNavigate } from "$app/navigation";
+  import { afterNavigate, goto, onNavigate, preloadCode } from "$app/navigation";
   import { navState } from "$lib/scrollRestore";
   import { updatesBadge } from "$lib/updatesBadge.svelte";
   import { appLock } from "$lib/appLock.svelte";
@@ -111,6 +111,19 @@
   });
   // Phones: holding a link or cover started Chromium's drag-and-drop, which floats a grey box with
   // the link's text and URL (http://tauri.localhost/...) under the finger. Nothing here is dragged.
+  // Android: load the novel reader's code once the app has started and the phone is idle, so the
+  // first chapter opened from anywhere (title page, History, Updates) doesn't wait for it. A few
+  // seconds in, so it never competes with drawing the library.
+  onMount(() => {
+    if (!isAndroid) return;
+    const preload = () => preloadCode("/reader/0").catch(() => {});
+    const timer = setTimeout(() => {
+      if ("requestIdleCallback" in window) requestIdleCallback(preload, { timeout: 2000 });
+      else preload();
+    }, 3000);
+    return () => clearTimeout(timer);
+  });
+
   onMount(() => {
     if (!isMobile) return;
     const noDrag = (e: DragEvent) => e.preventDefault();

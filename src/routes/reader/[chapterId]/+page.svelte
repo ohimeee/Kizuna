@@ -19,6 +19,7 @@
   import { deleteWhenLeft, keepScreenOn, volumeKeys } from "$lib/reader/device";
   import { customFontCss, customFontFile, fontReady } from "$lib/reader/customFonts.svelte";
   import { progressPercent, splitNovelParagraphs, withChapterTitle } from "$lib/reader/paragraphs";
+  import { chapterText, prefetchChapterText } from "$lib/reader/chapterText";
   import { paragraphHtml, paragraphText, type TextHighlight } from "$lib/reader/richtext";
   import { findMatches, isSearchable, MAX_SEARCH_MATCHES, MIN_SEARCH_LENGTH, SEARCH_DEBOUNCE_MS } from "$lib/reader/search";
   import { readerColours, settings } from "$lib/settings.svelte";
@@ -120,6 +121,11 @@
     error = null;
     showChapterList = false;
     closeSearch();
+    // Android: the site request starts now, side by side with the lookups below, instead of
+    // after them (the novel lookup reads the whole chapter list). A chapter fetched ahead is
+    // already here.
+    const early = isAndroid ? chapterText(id) : null;
+    early?.catch(() => {}); // handled where it's awaited; this only silences an early rejection
     try {
       const ch = await api.chapterGet(id);
       if (gen !== loadGen) return;
@@ -133,7 +139,7 @@
         favorite = view.novel.favorite;
       }
       const font = fontReady(s.fontFamily); // before the text shows, or it would shift under the saved position
-      const text = await api.chapterContent(id);
+      const text = await (early ?? api.chapterContent(id));
       await font;
       if (gen !== loadGen) return;
       paragraphs = withChapterTitle(ch.name, splitNovelParagraphs(text));
@@ -172,7 +178,19 @@
       if (el.offsetTop + el.offsetHeight > top + 1) { found = mid; hi = mid - 1; } else lo = mid + 1;
     }
     firstVisible = Math.max(0, found);
+    prefetchNextAtHalf();
     scheduleSave();
+  }
+
+  // Android: halfway through a chapter, fetch the next one's text so moving on is instant. Not
+  // earlier: a chapter that's only peeked at (hopping through chapters) shouldn't cost the site a
+  // second request. A short chapter that fits the screen counts as read to the end.
+  let prefetchedFrom = -1;
+  function prefetchNextAtHalf() {
+    if (!isAndroid || !chapter || loading || error || !next || prefetchedFrom === chapter.id) return;
+    if (progressPercent(firstVisible, paragraphs.length, atEnd) < 50) return;
+    prefetchedFrom = chapter.id;
+    prefetchChapterText(next.id);
   }
 
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -279,6 +297,14 @@
     tp = e.touches.length === 1 ? { lastY: e.touches[0].clientY, base: null, dir: 1 } : null;
   }
   function onPullMove(e: TouchEvent) {
+    // While a chapter loads the page is empty, so it's at the top and the bottom at once and any
+    // drag would count as a full pull (and the next-chapter pull marks the unread one as read).
+    // No pull, no hint and no overscroll stretch until the chapter is on screen.
+    if (isAndroid && loading) {
+      if (e.cancelable) e.preventDefault();
+      onPullEnd();
+      return;
+    }
     if (!tp || !scroller || e.touches.length !== 1 || searchOpen) return;
     const y = e.touches[0].clientY;
     const step = y - tp.lastY;
