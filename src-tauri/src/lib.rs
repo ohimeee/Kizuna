@@ -22,6 +22,7 @@ pub mod open_url;
 pub mod autobackup;
 pub mod plugins;
 pub mod schedule;
+pub mod sync;
 pub mod widget;
 mod smoke;
 
