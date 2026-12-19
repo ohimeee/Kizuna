@@ -56,8 +56,9 @@ them together: one library, one set of categories, one history, one update check
 
 ### Reading
 
-* **Novel reader:** font family and size, line height, padding, alignment, reading colours, bionic
-  reading, auto-scroll, keep-screen-on and a vertical seekbar.
+* **Novel reader:** font family and size (or your own font files), line height, padding, alignment,
+  reading colours or your own, bionic reading, auto-scroll, keep-screen-on and a vertical seekbar.
+  The next chapter is fetched while you read, so moving on is instant.
 * **Manga reader:** built natively for Android. Left to right, right to left, vertical or long strip, with
   zoom, border cropping and colour filters. Pages load ahead of you, and the next chapter's first pages
   are ready before you get there.
