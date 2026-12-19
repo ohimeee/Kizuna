@@ -1,5 +1,5 @@
-//! The app's sync commands (More -> Sync). Android signs in through Google Play services; Desktop's
-//! browser sign-in comes later (until then `available` is false there).
+//! The app's sync commands (More -> Sync). Android signs in through Google Play services, desktop
+//! through the browser (google.rs).
 
 use std::sync::{Arc, Mutex};
 
@@ -45,7 +45,7 @@ pub async fn sync_status(state: Shared<'_>) -> Result<SyncStatus, String> {
 pub async fn sync_sign_in(app: tauri::AppHandle, state: Shared<'_>) -> Result<SyncOutcome, String> {
     let s = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || -> Result<SyncOutcome> {
-        let token = token(&app, true, None)?.ok_or_else(|| anyhow!("Google sign-in didn't finish"))?;
+        let token = token_fn(&app, &s, true, None)?.ok_or_else(|| anyhow!("Google sign-in didn't finish"))?;
         // Whatever was read or written before belongs to whichever account it was.
         drive::forget_remote(&s.db)?;
         drive::set_meta(&s.db, ENABLED, "1")?;
@@ -65,7 +65,7 @@ pub async fn sync_now(app: tauri::AppHandle, state: Shared<'_>) -> Result<Option
         if !available() || !enabled(&s)? {
             return Ok(None);
         }
-        let token = token(&app, false, None)?.ok_or_else(|| anyhow!(drive::SIGNED_OUT))?;
+        let token = token_fn(&app, &s, false, None)?.ok_or_else(|| anyhow!(drive::SIGNED_OUT))?;
         run(&app, &s, token).map(Some)
     })
     .await
@@ -79,6 +79,8 @@ pub async fn sync_sign_out(state: Shared<'_>) -> Result<(), String> {
     let s = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || -> Result<()> {
         drive::set_meta(&s.db, ENABLED, "0")?;
+        #[cfg(desktop)]
+        super::google::forget(&s.db)?;
         drive::forget_remote(&s.db)
     })
     .await
@@ -92,7 +94,7 @@ fn run(app: &tauri::AppHandle, s: &AppState, token: String) -> Result<SyncOutcom
     let out = match drive::sync(&s.db, &Drive::new(&token)?) {
         // Google's cached token can be revoked or expired early: one more try with a fresh one.
         Err(e) if e.to_string() == drive::SIGNED_OUT => {
-            let fresh = token_fn(app, false, Some(&token))?.ok_or_else(|| anyhow!(drive::SIGNED_OUT))?;
+            let fresh = token_fn(app, s, false, Some(&token))?.ok_or_else(|| anyhow!(drive::SIGNED_OUT))?;
             drive::sync(&s.db, &Drive::new(&fresh)?)
         }
         other => other,
@@ -116,22 +118,23 @@ fn run(app: &tauri::AppHandle, s: &AppState, token: String) -> Result<SyncOutcom
     out
 }
 
-fn token(app: &tauri::AppHandle, interactive: bool, stale: Option<&str>) -> Result<Option<String>> {
-    token_fn(app, interactive, stale)
-}
-
 #[cfg(target_os = "android")]
 fn available() -> bool {
     true
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
+fn available() -> bool {
+    super::google::configured()
+}
+
+#[cfg(target_os = "ios")]
 fn available() -> bool {
     false
 }
 
 #[cfg(target_os = "android")]
-fn token_fn(app: &tauri::AppHandle, interactive: bool, stale: Option<&str>) -> Result<Option<String>> {
+fn token_fn(app: &tauri::AppHandle, _s: &AppState, interactive: bool, stale: Option<&str>) -> Result<Option<String>> {
     use tauri::Manager;
     let b = app
         .try_state::<tauri_plugin_kizuna_browser::Browser<tauri::Wry>>()
@@ -142,8 +145,12 @@ fn token_fn(app: &tauri::AppHandle, interactive: bool, stale: Option<&str>) -> R
     })
 }
 
-#[cfg(not(target_os = "android"))]
-fn token_fn(app: &tauri::AppHandle, _interactive: bool, _stale: Option<&str>) -> Result<Option<String>> {
-    let _ = app;
+#[cfg(desktop)]
+fn token_fn(app: &tauri::AppHandle, s: &AppState, interactive: bool, stale: Option<&str>) -> Result<Option<String>> {
+    super::google::token(app, &s.db, interactive, stale)
+}
+
+#[cfg(target_os = "ios")]
+fn token_fn(_app: &tauri::AppHandle, _s: &AppState, _interactive: bool, _stale: Option<&str>) -> Result<Option<String>> {
     Err(anyhow!("Sync isn't on this device yet"))
 }

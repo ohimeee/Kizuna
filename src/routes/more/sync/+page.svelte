@@ -7,6 +7,7 @@
   import { errorText } from "$lib/api";
   import { formatDate, formatTime } from "$lib/format";
   import { sync } from "$lib/sync.svelte";
+  import { isAndroid } from "$lib/platform";
 
   let confirmOut = $state(false);
 
@@ -71,13 +72,14 @@
           <Icon name={status.enabled ? "cloud_done" : "sync"} size={40} />
         </div>
         {#if !status.available}
-          <h2 class="title-large">Not on this device yet</h2>
+          <h2 class="title-large">Sync isn't set up in this build</h2>
         {:else if !status.enabled}
           <h2 class="title-large">Sync your library</h2>
           <p class="body-medium muted">Library, progress and history on all your devices, through your Google Drive.</p>
           <button class="btn big" disabled={sync.running} onclick={signIn}>
             <Icon name="login" size={20} />{sync.running ? "Signing in…" : "Sign in with Google"}
           </button>
+          {#if sync.running && !isAndroid}<p class="body-small muted">Finish in your browser</p>{/if}
         {:else}
           <h2 class="title-large">{sync.running ? "Syncing…" : "Synced"}</h2>
           <p class="body-medium muted">{when(status.lastSync)}</p>

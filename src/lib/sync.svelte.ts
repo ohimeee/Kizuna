@@ -1,6 +1,6 @@
-// Sync between devices through the user's Google Drive (src-tauri/src/sync). Android for now.
+// Sync between devices through the user's Google Drive (src-tauri/src/sync). Android and desktop.
 import { api, errorText, type SyncOutcome, type SyncStatus } from "./api";
-import { isAndroid } from "./platform";
+import { hasSync } from "./platform";
 
 /** Other devices' changes came in: pages that show the library, history or chapters reload. */
 export const SYNCED_EVENT = "kizuna-synced";
@@ -40,14 +40,14 @@ class Sync {
 
   /** On app open and return, and after a chapter: quietly, when signed in, not too often. */
   auto() {
-    if (!isAndroid || this.running || Date.now() - this.lastAuto < AUTO_GAP_MS) return;
+    if (!hasSync || this.running || Date.now() - this.lastAuto < AUTO_GAP_MS) return;
     this.lastAuto = Date.now();
     void this.run(() => api.syncNow()).catch(() => {});
   }
 
   /** A few seconds from now (after leaving a chapter: its position is saved by then). */
   soon(ms = 4000) {
-    if (!isAndroid) return;
+    if (!hasSync) return;
     clearTimeout(this.soonTimer);
     this.soonTimer = setTimeout(() => {
       this.lastAuto = 0;

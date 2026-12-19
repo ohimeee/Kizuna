@@ -19,7 +19,7 @@
   import { updater } from "$lib/updater.svelte";
   import { toast } from "$lib/components/Toasts.svelte";
   import { mangaEngine } from "$lib/mangaEngine.svelte";
-  import { isAndroid, isMobile, isIOS } from "$lib/platform";
+  import { hasSync, isAndroid, isMobile, isIOS } from "$lib/platform";
   import Dialog from "$lib/components/Dialog.svelte";
   import Select from "$lib/components/Select.svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
@@ -284,7 +284,7 @@
 
   let version = $state("");
   onMount(async () => (version = await getVersion()));
-  onMount(() => { if (isAndroid) void sync.refresh(); });
+  onMount(() => { if (hasSync) void sync.refresh(); });
   onMount(() => {
     if (!isMobile) {
       mangaEngine.refresh();
@@ -391,7 +391,7 @@
             <Icon name="query_stats" />
             <span class="two-line"><span>Statistics</span>{#if statsText}<span class="body-small muted">{statsText}</span>{/if}</span>
           </a>
-          {#if isAndroid}
+          {#if hasSync}
           <a class="row link" href="/more/sync">
             <Icon name="sync" />
             <span class="two-line"><span>Sync</span><span class="body-small muted">{sync.status?.enabled ? "On, through Google Drive" : "Between your devices"}</span></span>
