@@ -36,6 +36,7 @@
   const REPO = `https://github.com/${REPO_NAME}`;
   const ANDROID = "https://github.com/ohimeee/Kizuna";
   const KOFI = "https://ko-fi.com/kizunaorg";
+  const SITE = "https://ohimeee.github.io";
 
   /** "iOS 18.2" / "iPadOS 18.2" from the user agent ("CPU iPhone OS 18_2 like Mac OS X"). */
   function iosVersion() {
@@ -782,6 +783,17 @@
         <button class="row link btn-row" onclick={() => (onboarding.open = true)}>
           <Icon name="explore" /><span>Onboarding guide</span>
         </button>
+        {#if !isIOS}
+        <!-- Like Mihon's About: the website and its privacy policy (the site covers Android and Windows). -->
+        <button class="row link btn-row" onclick={() => openUrl(SITE)}>
+          <Icon name="public" /><span>Website</span>
+          <Icon name="open_in_new" size={18} class="ext" />
+        </button>
+        <button class="row link btn-row" onclick={() => openUrl(`${SITE}/privacy`)}>
+          <Icon name="lock" /><span>Privacy policy</span>
+          <Icon name="open_in_new" size={18} class="ext" />
+        </button>
+        {/if}
       </section>
 
       {/if}
@@ -789,6 +801,13 @@
       {#if shows("help")}
       <section>
         <h2 class="label-large">Help & support</h2>
+        {#if !isIOS}
+        <button class="row link btn-row" onclick={() => openUrl(`${SITE}/docs/getting-started`)}>
+          <Icon name="menu_book" />
+          <span class="two-line"><span>User guide</span><span class="body-small muted">Getting started, sources, sync and common problems</span></span>
+          <Icon name="open_in_new" size={18} class="ext" />
+        </button>
+        {/if}
         <button class="row link btn-row" onclick={() => openIssue("bug")}>
           <Icon name="bug_report" />
           <span class="two-line"><span>Report a problem</span><span class="body-small muted">Tell us what went wrong; your app and {isAndroid ? "Android" : isMobile ? "iOS" : "Windows"} version are added for you</span></span>
