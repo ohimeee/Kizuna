@@ -105,6 +105,8 @@ them together: one library, one set of categories, one history, one update check
 ### Your data
 
 * Backups you make and restore yourself, plus automatic backups.
+* Sync with [Kizuna for Windows](https://github.com/ohimeee/Kizuna-Desktop) through your own Google Drive:
+  library, progress and history, kept in a hidden app folder. Kizuna can't see your other files.
 * App lock with your phone's screen lock, and a secure screen that hides the app in Recents.
 * The app updates itself from this repo's releases.
 * 15 themes, each in light, dark and pure black.
