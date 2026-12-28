@@ -32,7 +32,7 @@ Register(JSON.stringify({
   name: "NovelPing",
   lang: "en",
   baseUrl: "https://novelping.com",
-  version: "2.0.0",
+  version: "2.0.1",
   supportsLatest: true,
   // The site's favicon is an .ico, which doesn't render in the sources list; its apple-touch-icon
   // is a real PNG at the same origin.
@@ -54,6 +54,7 @@ Register(JSON.stringify({
         { label: "Fantasy", value: "fantasy" },
         { label: "Game", value: "game" },
         { label: "Gender Bender", value: "gender-bender" },
+        { label: "General", value: "general" },
         { label: "Harem", value: "harem" },
         { label: "Historical", value: "historical" },
         { label: "Horror", value: "horror" },
@@ -67,6 +68,7 @@ Register(JSON.stringify({
         { label: "Mecha", value: "mecha" },
         { label: "Military", value: "military" },
         { label: "Modern Life", value: "modern-life" },
+        { label: "Movies", value: "movies" },
         { label: "Mystery", value: "mystery" },
         { label: "Psychological", value: "psychological" },
         { label: "Realistic", value: "realistic" },

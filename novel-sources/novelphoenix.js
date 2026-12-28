@@ -27,102 +27,194 @@ Register(JSON.stringify({
   name: "Novel Phoenix",
   lang: "en",
   baseUrl: "https://novelphoenix.com",
-  version: "1.1.1",
+  version: "1.2.0",
   supportsLatest: true,
   iconUrl: "https://www.google.com/s2/favicons?sz=64&domain=novelphoenix.com",
   // Genre slugs scraped from the site's own nav on /genre-all/sort-popular/status-all/all-novel
   // (56 of them; labels tidied where the site's own casing is inconsistent, e.g. "Magical realism").
   filters: [
     {
-      id: "genre",
-      name: "Genre",
-      options: [
-        { label: "Action", value: "action" },
-        { label: "Adult", value: "adult" },
-        { label: "Adventure", value: "adventure" },
-        { label: "Anime", value: "anime" },
-        { label: "Arts", value: "arts" },
-        { label: "Comedy", value: "comedy" },
-        { label: "Drama", value: "drama" },
-        { label: "Eastern", value: "eastern" },
-        { label: "Ecchi", value: "ecchi" },
-        { label: "Fan-fiction", value: "fan-fiction" },
-        { label: "Fantasy", value: "fantasy" },
-        { label: "Game", value: "game" },
-        { label: "Gender Bender", value: "gender-bender" },
-        { label: "Harem", value: "harem" },
-        { label: "Historical", value: "historical" },
-        { label: "Horror", value: "horror" },
-        { label: "Isekai", value: "isekai" },
-        { label: "Josei", value: "josei" },
-        { label: "LGBT+", value: "lgbt" },
-        { label: "Magic", value: "magic" },
-        { label: "Magical Realism", value: "magical-realism" },
-        { label: "Manhua", value: "manhua" },
-        { label: "Martial Arts", value: "martial-arts" },
-        { label: "Mature", value: "mature" },
-        { label: "Mecha", value: "mecha" },
-        { label: "Military", value: "military" },
-        { label: "Modern Life", value: "modern-life" },
-        { label: "Movies", value: "movies" },
-        { label: "Mystery", value: "mystery" },
-        { label: "Other", value: "other" },
-        { label: "Psychological", value: "psychological" },
-        { label: "Realistic Fiction", value: "realistic-fiction" },
-        { label: "Reincarnation", value: "reincarnation" },
-        { label: "Romance", value: "romance" },
-        { label: "School Life", value: "school-life" },
-        { label: "Sci-fi", value: "sci-fi" },
-        { label: "Seinen", value: "seinen" },
-        { label: "Shoujo", value: "shoujo" },
-        { label: "Shoujo Ai", value: "shoujo-ai" },
-        { label: "Shounen", value: "shounen" },
-        { label: "Shounen Ai", value: "shounen-ai" },
-        { label: "Slice of Life", value: "slice-of-life" },
-        { label: "Smut", value: "smut" },
-        { label: "Sports", value: "sports" },
-        { label: "Supernatural", value: "supernatural" },
-        { label: "System", value: "system" },
-        { label: "Tragedy", value: "tragedy" },
-        { label: "Urban", value: "urban" },
-        { label: "Urban Life", value: "urban-life" },
-        { label: "Video Games", value: "video-games" },
-        { label: "War", value: "war" },
-        { label: "Wuxia", value: "wuxia" },
-        { label: "Xianxia", value: "xianxia" },
-        { label: "Xuanhuan", value: "xuanhuan" },
-        { label: "Yaoi", value: "yaoi" },
-        { label: "Yuri", value: "yuri" },
-      ],
-    },
-    {
       id: "sort",
-      name: "Sort Results By",
+      name: "Sort by",
       options: [
-        { label: "Popular", value: "popular" },
-        { label: "New Novel", value: "new" },
-        { label: "Latest Release", value: "latest-release" },
+        { label: "Last updated", value: "date" },
+        { label: "Trending", value: "trending" },
+        { label: "Rank", value: "rank-top" },
+        { label: "Rating score", value: "rating-score-top" },
+        { label: "Reviews", value: "review" },
+        { label: "Comments", value: "comment" },
+        { label: "Bookmarks", value: "bookmark" },
+        { label: "Today's views", value: "today-view" },
+        { label: "Monthly views", value: "monthly-view" },
+        { label: "Total views", value: "total-view" },
+        { label: "Chapters", value: "chapter-count-most" },
+        { label: "Random", value: "random" },
+        { label: "Title A-Z", value: "abc" },
+        { label: "Title Z-A", value: "cba" },
       ],
     },
     {
       id: "status",
       name: "Status",
       options: [
-        { label: "Ongoing", value: "ongoing" },
-        { label: "Completed", value: "completed" },
+        { label: "Ongoing", value: "0" },
+        { label: "Completed", value: "1" },
       ],
     },
     {
       id: "country",
       name: "Country",
       options: [
-        { label: "Chinese", value: "chinese-novel" },
-        { label: "Japanese", value: "japanese-novel" },
-        { label: "English", value: "english-novel" },
+        { label: "Chinese", value: "1" },
+        { label: "Korean", value: "2" },
+        { label: "Japanese", value: "3" },
+        { label: "English", value: "4" },
+      ],
+    },
+    {
+      id: "rating",
+      name: "Rating",
+      options: [
+        { label: "1 star and up", value: "1" },
+        { label: "2 stars and up", value: "2" },
+        { label: "3 stars and up", value: "3" },
+        { label: "4 stars and up", value: "4" },
+        { label: "5 stars", value: "5" },
+      ],
+    },
+    {
+      id: "chapterMin",
+      name: "Chapters, at least",
+      options: [
+        { label: "50", value: "50" },
+        { label: "100", value: "100" },
+        { label: "200", value: "200" },
+        { label: "500", value: "500" },
+        { label: "1000", value: "1000" },
+        { label: "2000", value: "2000" },
+      ],
+    },
+    {
+      id: "chapterMax",
+      name: "Chapters, at most",
+      options: [
+        { label: "50", value: "50" },
+        { label: "100", value: "100" },
+        { label: "200", value: "200" },
+        { label: "500", value: "500" },
+        { label: "1000", value: "1000" },
+        { label: "2000", value: "2000" },
+      ],
+    },
+    {
+      id: "released",
+      name: "Last release",
+      options: [
+        { label: "Last 24 hours", value: "0" },
+        { label: "Last 7 days", value: "1" },
+        { label: "Last 30 days", value: "2" },
+        { label: "Last 3 months", value: "3" },
+      ],
+    },
+    {
+      id: "content",
+      name: "Content rating",
+      options: [
+        { label: "Safe", value: "0" },
+        { label: "Suggestive", value: "1" },
+        { label: "18+", value: "2" },
+      ],
+    },
+    {
+      id: "match",
+      name: "Match genres and tags",
+      options: [
+        { label: "All of them", value: "and" },
+        { label: "Any of them", value: "or" },
+      ],
+    },
+    {
+      // Over 2,000 tags, which the site's form finds by name as you type, so names are typed here too.
+      id: "tags",
+      name: "Tags",
+      type: "text",
+      hint: "Magic, Isekai, -Harem",
+      options: [],
+    },
+    {
+      id: "genre",
+      name: "Genres",
+      type: "tri",
+      options: [
+        { label: "Action", value: "3" },
+        { label: "Adult", value: "28" },
+        { label: "Adventure", value: "4" },
+        { label: "Anime", value: "46" },
+        { label: "Arts", value: "47" },
+        { label: "Comedy", value: "5" },
+        { label: "Drama", value: "24" },
+        { label: "Eastern", value: "44" },
+        { label: "Ecchi", value: "26" },
+        { label: "Fan-fiction", value: "48" },
+        { label: "Fantasy", value: "6" },
+        { label: "Game", value: "19" },
+        { label: "Gender Bender", value: "25" },
+        { label: "Harem", value: "7" },
+        { label: "Historical", value: "12" },
+        { label: "Horror", value: "37" },
+        { label: "Isekai", value: "49" },
+        { label: "Josei", value: "2" },
+        { label: "LGBT+", value: "45" },
+        { label: "Magic", value: "50" },
+        { label: "Magical realism", value: "51" },
+        { label: "Manhua", value: "52" },
+        { label: "Martial Arts", value: "15" },
+        { label: "Mature", value: "8" },
+        { label: "Mecha", value: "34" },
+        { label: "Military", value: "53" },
+        { label: "Modern life", value: "54" },
+        { label: "Movies", value: "55" },
+        { label: "Mystery", value: "16" },
+        { label: "Other", value: "64" },
+        { label: "Psychological", value: "9" },
+        { label: "Realistic fiction", value: "56" },
+        { label: "Reincarnation", value: "43" },
+        { label: "Romance", value: "1" },
+        { label: "School Life", value: "21" },
+        { label: "Sci-fi", value: "20" },
+        { label: "Seinen", value: "10" },
+        { label: "Shoujo", value: "38" },
+        { label: "Shoujo ai", value: "57" },
+        { label: "Shounen", value: "17" },
+        { label: "Shounen Ai", value: "39" },
+        { label: "Slice of Life", value: "13" },
+        { label: "Smut", value: "29" },
+        { label: "Sports", value: "42" },
+        { label: "Supernatural", value: "18" },
+        { label: "System", value: "58" },
+        { label: "Tragedy", value: "32" },
+        { label: "Urban", value: "63" },
+        { label: "Urban life", value: "59" },
+        { label: "Video games", value: "60" },
+        { label: "War", value: "61" },
+        { label: "Wuxia", value: "31" },
+        { label: "Xianxia", value: "23" },
+        { label: "Xuanhuan", value: "22" },
+        { label: "Yaoi", value: "14" },
+        { label: "Yuri", value: "62" },
       ],
     },
   ],
 }));
+
+// "a,!b" (what the app sends for a list filter) -> { on: ["a"], off: ["b"] }
+function picks(value) {
+  var out = { on: [], off: [] };
+  (value || "").split(",").forEach(function (v) {
+    if (v) (v.charAt(0) === "!" ? out.off : out.on).push(v.replace(/^!/, ""));
+  });
+  return out;
+}
 
 var BASE_URL = "https://novelphoenix.com/";
 
@@ -265,6 +357,37 @@ function chapterPages(novelUrl, page) {
   return chapters;
 }
 
+// The site's id for a tag typed by name.
+function tagId(name) {
+  var found = [];
+  try { found = JSON.parse(fetchPage(BASE_URL + "ajax/getTags?term=" + encodeURIComponent(name))).data || []; } catch (e) {}
+  var same = found.filter(function (t) { return t.name.toLowerCase() === name.toLowerCase(); })[0] || found[0];
+  if (!same) throw new Error("Novel Phoenix has no tag called " + name);
+  return same.id;
+}
+
+// The advanced search (/search-adv), with the names and values of its own form (read 2026-12-28).
+function advancedUrl(filters, page) {
+  var match = filters.match || "and";
+  var url = BASE_URL + "search-adv?ctgcon=" + match + "&tagcon=" + match +
+    "&country_id=" + (filters.country || "-1") +
+    "&content_rating=" + (filters.content || "-1") +
+    "&latest_release_date=" + (filters.released || "-1") +
+    "&ratcon=min&rating=" + (filters.rating || "0") +
+    "&status=" + (filters.status || "-1") +
+    "&sort=" + (filters.sort || "total-view") +
+    "&chapter_min=" + (filters.chapterMin || "0") +
+    "&chapter_max=" + (filters.chapterMax || "15000");
+  var genres = picks(filters.genre);
+  genres.on.forEach(function (id) { url += "&categories%5B%5D=" + id; });
+  genres.off.forEach(function (id) { url += "&categories_excluded%5B%5D=" + id; });
+  (filters.tags || "").split(",").forEach(function (t) {
+    var name = t.trim().replace(/^[-!]\s*/, "");
+    if (name) url += (/^\s*[-!]/.test(t) ? "&tags_excluded%5B%5D=" : "&tags%5B%5D=") + tagId(name);
+  });
+  return url + "&page=" + page;
+}
+
 globalThis.source = {
 
   popularNovels: function (page) {
@@ -278,18 +401,12 @@ globalThis.source = {
   },
 
   // The app's filter sheet always routes through searchNovels, never popularNovels/latestNovels,
-  // so filter-only browsing (no keyword) is handled here via the same genre-listing URL.
+  // so filter-only browsing (no keyword) is handled here, through the site's advanced search. That
+  // has no keyword field, and the keyword search no filters.
   searchNovels: function (query, page, filtersJson) {
     var filters = JSON.parse(filtersJson || "{}");
 
-    if (!query && (filters.genre || filters.sort || filters.status || filters.country)) {
-      var genre = filters.genre || "all";
-      var sort = filters.sort || "popular";
-      var status = filters.status || "all";
-      var country = filters.country || "all-novel";
-      var url = BASE_URL + "genre-" + genre + "/sort-" + sort + "/status-" + status + "/" + country + "?page=" + page;
-      return parseListing(fetchPage(url));
-    }
+    if (!query && Object.keys(filters).length) return parseListing(fetchPage(advancedUrl(filters, page)));
 
     var html = fetchPage(BASE_URL + "search?keyword=" + encodeURIComponent(query) + "&page=" + page);
     return parseListing(html);

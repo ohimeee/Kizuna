@@ -5,7 +5,7 @@
 // - Popular: /api/v3/stories?filter=hot, Latest: ?filter=new (offset paging; `nextUrl` is absent
 //   on the last page). The v3 `category` parameter returns nothing, so genres go through search.
 // - Search: /v4/search/stories?query=..., where a "#tag" term restricts results to that tag
-//   (verified: "#horror" returned only horror-tagged stories). The Genre filter appends one.
+//   (verified: "#horror" returned only horror-tagged stories). The Genres filter appends them.
 // - Details and parts: /api/v3/stories/{id}?fields=... (parts in reading order, with dates).
 // - Text: /apiv2/storytext?id={partId}. Without a page number it returns the whole part as
 //   <p> paragraphs (with page=N it returns one screen-sized slice).
@@ -24,13 +24,51 @@ Register(JSON.stringify({
   name: "Wattpad",
   lang: "en",
   baseUrl: BASE,
-  version: "1.0.0",
+  version: "1.1.0",
   supportsLatest: true,
   iconUrl: "https://www.google.com/s2/favicons?sz=64&domain=wattpad.com",
   filters: [
     {
+      id: "length",
+      name: "Length",
+      options: [
+        { label: "1 - 10 parts", value: "1-10" },
+        { label: "10 - 20 parts", value: "10-20" },
+        { label: "20 - 50 parts", value: "20-50" },
+        { label: "50 parts or more", value: "50-" },
+      ],
+    },
+    {
+      // Hours, as the site sends them.
+      id: "updated",
+      name: "Last updated",
+      options: [
+        { label: "Today", value: "24" },
+        { label: "This week", value: "168" },
+        { label: "This month", value: "720" },
+        { label: "This year", value: "8760" },
+      ],
+    },
+    {
+      id: "status",
+      name: "Status",
+      options: [
+        { label: "Completed", value: "complete" },
+      ],
+    },
+    {
+      id: "price",
+      name: "Price",
+      options: [
+        { label: "Free", value: "free" },
+        { label: "Paid", value: "paid" },
+      ],
+    },
+    {
       id: "genre",
-      name: "Genre",
+      name: "Genres",
+      type: "multi",
+      hint: "Stories with all of these",
       options: [
         { label: "Action", value: "action" },
         { label: "Adventure", value: "adventure" },
@@ -57,6 +95,15 @@ Register(JSON.stringify({
     },
   ],
 }));
+
+// "a,!b" (what the app sends for a list filter) -> { on: ["a"], off: ["b"] }
+function picks(value) {
+  var out = { on: [], off: [] };
+  (value || "").split(",").forEach(function (v) {
+    if (v) (v.charAt(0) === "!" ? out.off : out.on).push(v.replace(/^!/, ""));
+  });
+  return out;
+}
 
 function getJson(url) {
   var text = Http.get(url, "{}");
@@ -99,9 +146,20 @@ globalThis.source = {
   searchNovels: function (query, page, filtersJson) {
     var filters = JSON.parse(filtersJson || "{}");
     var q = (query || "").trim();
-    if (filters.genre) q = (q ? q + " " : "") + "#" + filters.genre;
-    if (!q) return globalThis.source.popularNovels(page);
-    return listing(BASE + "/v4/search/stories?query=" + encodeURIComponent(q) + "&limit=" + PAGE_SIZE + "&offset=" + offset(page) + "&fields=" + LIST_FIELDS);
+    picks(filters.genre).on.forEach(function (g) { q += (q ? " " : "") + "#" + g; });
+    if (!q) {
+      if (!Object.keys(filters).length) return globalThis.source.popularNovels(page);
+      throw new Error("Wattpad only filters a search: type a word or pick a genre too");
+    }
+    // The parameters of the site's own search filters (read from its script on 2026-12-28).
+    var extra = "";
+    var parts = (filters.length || "").split("-");
+    if (parts[0]) extra += "&minParts=" + parts[0];
+    if (parts[1]) extra += "&maxParts=" + parts[1];
+    if (filters.updated) extra += "&updateYoungerThan=" + filters.updated;
+    if (filters.status) extra += "&filter=" + filters.status;
+    if (filters.price) extra += "&" + filters.price + "=1";
+    return listing(BASE + "/v4/search/stories?query=" + encodeURIComponent(q) + extra + "&limit=" + PAGE_SIZE + "&offset=" + offset(page) + "&fields=" + LIST_FIELDS);
   },
 
   novelDetails: function (url) {

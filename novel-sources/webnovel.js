@@ -60,12 +60,13 @@ Register(JSON.stringify({
   name: "Webnovel",
   lang: "en",
   baseUrl: "https://m.webnovel.com",
-  version: "4.6.0",
+  version: "4.7.0",
   supportsLatest: true,
   iconUrl: "https://www.google.com/s2/favicons?sz=64&domain=webnovel.com",
   // Genre: categoryId values of the listing API (categoryAjax's novelCategoryItems). The site lists
   // male- and female-leaning genres separately, so a few names come twice with a different lean.
-  // Sort: the API's orderBy codes.
+  // Sort: the API's orderBy codes. Status and type: bookStatus, sourceType and translateMode, each
+  // checked live (2026-12-28). Fan-fic is a section of its own (categoryType 4) with its own genres.
   filters: [
     {
       id: "genre",
@@ -103,6 +104,24 @@ Register(JSON.stringify({
         { label: "Most Collections", value: "3" },
         { label: "Rating", value: "4" },
         { label: "Time Updated", value: "5" },
+      ],
+    },
+    {
+      id: "status",
+      name: "Status",
+      options: [
+        { label: "Ongoing", value: "1" },
+        { label: "Completed", value: "2" },
+      ],
+    },
+    {
+      id: "type",
+      name: "Type",
+      options: [
+        { label: "Translated", value: "translated" },
+        { label: "Original", value: "original" },
+        { label: "Machine translated", value: "mtl" },
+        { label: "Fan-fic (all genres)", value: "fanfic" },
       ],
     },
   ],
@@ -171,11 +190,11 @@ function parseChapterUrl(url) {
 
 // One page of the site's own listing API (what m.webnovel.com's category page loads): 20 books
 // sorted by orderBy (1 popular, 2 recommended, 3 most collections, 4 rating, 5 time updated),
-// optionally one genre (categoryId). JSON, so it reads the same whether the app fetched it directly
+// optionally one genre (categoryId) and `more` parameters. JSON, so it reads the same whether the app fetched it directly
 // or through its WebView (see the header's note #4).
-function listing(orderBy, categoryId, page) {
+function listing(orderBy, categoryId, page, more) {
   var get = function () {
-    var url = BASE_URL + "go/pcm/category/categoryAjax?categoryType=1" +
+    var url = BASE_URL + "go/pcm/category/categoryAjax?" + (more || "categoryType=1") +
       "&orderBy=" + encodeURIComponent(orderBy || "1") +
       "&pageIndex=" + page +
       (categoryId ? "&categoryId=" + encodeURIComponent(categoryId) : "") +
@@ -240,7 +259,13 @@ globalThis.source = {
     if (!query) {
       // Filters saved before 4.6.0 held www. genre slugs ("novel-fantasy-male"); only ids work now.
       var genre = /^\d+$/.test(filters.genre || "") ? filters.genre : "";
-      return listing(filters.sort || "1", genre, page);
+      var more = "categoryType=" + (filters.type === "fanfic" ? "4" : "1");
+      if (filters.type === "fanfic") genre = "";
+      if (filters.type === "original") more += "&sourceType=2";
+      if (filters.type === "translated") more += "&sourceType=1";
+      if (filters.type === "mtl") more += "&sourceType=1&translateMode=3";
+      if (filters.status) more += "&bookStatus=" + filters.status;
+      return listing(filters.sort || "1", genre, page, more);
     }
 
     var searchUrl = BASE_URL + "go/pcm/search/result" +
