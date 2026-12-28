@@ -6,7 +6,7 @@ import org.json.JSONObject
  *  page may be downloaded): never call them on the main thread. */
 object ReaderNative {
   @JvmStatic private external fun chapter(id: Long): String
-  @JvmStatic private external fun page(id: Long, index: Int, refetch: Boolean): String
+  @JvmStatic private external fun page(id: Long, index: Int, refetch: Boolean, dark: Boolean): String
   @JvmStatic private external fun webUrl(id: Long): String
   @JvmStatic external fun progress(id: Long, page: Int, percent: Int, read: Boolean)
   @JvmStatic private external fun pageAction(id: Long, index: Int, action: String, stem: String): String
@@ -15,14 +15,15 @@ object ReaderNative {
   /** Ends the web side's wait: call once, after the last progress save. */
   @JvmStatic external fun closed(result: String)
 
-  class ChapterInfo(val name: String, val read: Boolean, val lastPage: Int, val pages: Int)
+  class ChapterInfo(val name: String, val read: Boolean, val lastPage: Int, val percent: Int, val pages: Int)
 
   fun loadChapter(id: Long): ChapterInfo = answer(chapter(id)).let {
-    ChapterInfo(it.getString("name"), it.getBoolean("read"), it.getInt("lastPage"), it.getInt("pages"))
+    ChapterInfo(it.getString("name"), it.getBoolean("read"), it.getInt("lastPage"), it.getInt("percent"), it.getInt("pages"))
   }
 
-  /** The file holding a page. `refetch` throws away a cached copy that wouldn't decode. */
-  fun pagePath(id: Long, index: Int, refetch: Boolean = false): String = answer(page(id, index, refetch)).getString("path")
+  /** The file holding a page; `dark`: with the white space between its panels turned dark. `refetch`
+   *  throws away a cached copy that wouldn't decode. */
+  fun pagePath(id: Long, index: Int, dark: Boolean, refetch: Boolean = false): String = answer(page(id, index, refetch, dark)).getString("path")
 
   /** The chapter's page on its site, from its extension; "" when it has none to give. */
   fun webPage(id: Long): String = answer(webUrl(id)).getString("url")

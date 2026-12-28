@@ -14,7 +14,7 @@ export type NativeMode = Settings["mangaReaderMode"];
 /** The settings the reader uses; it saves changes to them under the same names. */
 const READER_SETTINGS = [
   "mangaReaderMode", "mangaModeBySeries", "mangaFit", "mangaZoomStart", "mangaWidePages", "mangaCropBorders",
-  "mangaTapWebtoon", "mangaTapPaged", "mangaTapInvert", "mangaBackground", "mangaPageGap", "mangaMaxWidth",
+  "mangaTapWebtoon", "mangaTapPaged", "mangaTapInvert", "mangaBackground", "mangaPanels", "mangaPageGap", "mangaMaxWidth",
   "mangaDim", "mangaGrayscale", "mangaInvert", "mangaFlash", "mangaColorFilter", "mangaFilterColor",
   "mangaFilterAlpha", "mangaFilterBlend", "mangaOrientation", "volumeKeys", "volumeKeysInverted",
   "readerSkipRead", "readerSkipFiltered", "readerSkipDuplicates",

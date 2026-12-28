@@ -22,5 +22,14 @@ export function pullDistance(travel: number, hasTarget: boolean): number {
   return Math.min(PULL_HARD, PULL_SOFT + (t - easyTravel) * STIFF);
 }
 
+/** Where a chapter opens: a paragraph or page, or its end. `back`: read backwards into it (a pull or a
+ *  page turn past the start), so a finished chapter opens at its end, or where it was left when it was
+ *  being read again. Opened any other way it starts over. ReaderController.kt `open` does the same. */
+export function openAt(ch: { read: boolean; lastParagraph: number; progress: number }, back: boolean): number | "end" {
+  if (!ch.read) return ch.lastParagraph;
+  if (!back) return 0;
+  return ch.progress > 0 && ch.progress < 100 ? ch.lastParagraph : "end";
+}
+
 /** Whether a pull that far switches the chapter. */
 export const pullCommits = (px: number, hasTarget: boolean) => hasTarget && px >= PULL_HARD - 0.01;

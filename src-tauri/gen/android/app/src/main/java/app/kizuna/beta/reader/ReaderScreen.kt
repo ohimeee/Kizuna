@@ -75,6 +75,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.takeWhile
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -166,10 +168,17 @@ fun ReaderScreen(
             step = { d ->
               val to = pager.targetPage + d
               when {
-                to < 0 -> c.open(c.position - 1)
+                to < 0 -> c.goBack()
                 to >= c.leaves.size -> c.finishAndNext()
                 else -> scope.launch { pager.animateScrollToPage(to) }
               }
+            }
+            // Opened at the end: a wide last page turns out to be two, and the second is the end.
+            LaunchedEffect(pager) {
+              if (!ch.toEnd) return@LaunchedEffect
+              snapshotFlow { ch.pages.last().image }.filterNotNull().first()
+              if (ch.toEnd && c.leaves.getOrNull(pager.currentPage)?.page == ch.pages.lastIndex) pager.scrollToPage(c.leaves.lastIndex)
+              ch.toEnd = false
             }
             // E-ink: after each page turn, not when a chapter opens.
             LaunchedEffect(pager) {
@@ -193,12 +202,18 @@ fun ReaderScreen(
             }
             Pages(c, ch, pager, session, ink, paint, hold) { x, y, zoomed -> tap(x, y, zoomed, step) }
           } else {
-            val list = remember(ch, session.mode) { LazyListState(start, 0) }
+            val list = remember(ch, session.mode) { LazyListState(if (ch.toEnd) ch.pages.size else start, 0) }
             // Zoomed out stays so in the next chapter; zoomed in starts over.
             val zoom = remember(list) { StripZoom(list, minOf(1f, stripScale[0])) }
             DisposableEffect(zoom) { onDispose { stripScale[0] = zoom.s } }
-            seek = { i -> scope.launch { list.scrollToItem(i) } }
-            step = { d -> scope.launch { list.animateScrollBy(d * list.layoutInfo.viewportSize.height * 0.75f / zoom.s) } }
+            seek = { i ->
+              ch.toEnd = false
+              scope.launch { list.scrollToItem(i) }
+            }
+            step = { d ->
+              ch.toEnd = false
+              scope.launch { list.animateScrollBy(d * list.layoutInfo.viewportSize.height * 0.75f / zoom.s) }
+            }
             Strip(c, ch, list, zoom, session, ink, paint, hold) { x, y -> tap(x, y, false, step) }
           }
           DisposableEffect(ch, session.mode) {
@@ -334,6 +349,23 @@ private fun Strip(c: ReaderController, ch: LoadedChapter, list: LazyListState, z
       }.collect { c.onViewport(width, screen, it.first, it.offset, it.bottom) }
     }
 
+    // Opened at the end: pages there grow from their placeholders as they load, which would push the
+    // end off the screen.
+    LaunchedEffect(list, width, screen) {
+      if (!ch.toEnd) return@LaunchedEffect
+      snapshotFlow {
+        val pages = list.layoutInfo.visibleItemsInfo.filter { it.index < ch.pages.size }
+        val settled = pages.isNotEmpty() && pages.all {
+          val p = ch.pages[it.index]
+          (p.image != null || p.error != null) && it.size == c.heightOf(p, width, screen)
+        }
+        Triple(settled, list.canScrollForward, pages.sumOf { it.size })
+      }.takeWhile { ch.toEnd }.collect { (settled, more, _) ->
+        if (more) list.scrollToItem(ch.pages.size)
+        else if (settled) ch.toEnd = false
+      }
+    }
+
     val pull = remember(list) {
       ChapterPull(
         c, list, horizontal = false, reversed = false, density.density, view, scope,
@@ -351,6 +383,7 @@ private fun Strip(c: ReaderController, ch: LoadedChapter, list: LazyListState, z
           // scrolls up and down as usual.
           awaitEachGesture {
             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            ch.toEnd = false
             var pinching = false
             var moved = Offset.Zero
             dragged[0] = false

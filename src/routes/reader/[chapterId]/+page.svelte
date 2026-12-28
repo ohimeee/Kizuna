@@ -1,7 +1,7 @@
 <script lang="ts">
   import PullHint from "$lib/reader/PullHint.svelte";
   import { allowPageZoom, pageZoomed, resetPageZoom } from "$lib/reader/pageZoom";
-  import { pullCommits, pullDistance } from "$lib/reader/chapterPull";
+  import { openAt, pullCommits, pullDistance } from "$lib/reader/chapterPull";
   import { isAndroid, isMobile } from "$lib/platform";
   import * as haptics from "$lib/haptics";
   // The novel reader. Behaviour follows the Android reader's regression log
@@ -117,6 +117,8 @@
 
   async function load(id: number) {
     const gen = ++loadGen;
+    const cameBack = goingBack;
+    goingBack = false;
     loading = true;
     error = null;
     showChapterList = false;
@@ -146,7 +148,7 @@
       loading = false;
       downloadAhead(ch.id);
       await tick();
-      restorePosition(ch);
+      restorePosition(ch, cameBack);
     } catch (e) {
       if (gen === loadGen) {
         error = errorText(e);
@@ -155,11 +157,12 @@
     }
   }
 
-  function restorePosition(ch: Chapter) {
+  function restorePosition(ch: Chapter, cameBack: boolean) {
     if (!scroller) return;
-    // A finished chapter reopens at the top, like Android.
-    const target = ch.read ? 0 : ch.lastParagraph;
-    if (target > 0) scroller.querySelector<HTMLElement>(`[data-i="${target}"]`)?.scrollIntoView({ block: "start" });
+    // A finished chapter reopens at the top, or at its end when pulled back into.
+    const target = openAt(ch, cameBack);
+    if (target === "end") scroller.scrollTop = scroller.scrollHeight;
+    else if (target > 0) scroller.querySelector<HTMLElement>(`[data-i="${target}"]`)?.scrollIntoView({ block: "start" });
     else scroller.scrollTop = 0;
     measure();
   }
@@ -224,9 +227,12 @@
   }
 
   // ---- navigation -------------------------------------------------------------------------
-  function goChapter(c: Chapter | null) {
+  /** Reading backwards into the chapter that loads next (see `openAt`). */
+  let goingBack = false;
+  function goChapter(c: Chapter | null, back = false) {
     if (!c) return;
     saveNow();
+    goingBack = back && isAndroid;
     goto(`/reader/${c.id}`, { replaceState: true });
   }
 
@@ -274,7 +280,7 @@
     clearTimeout(pullReset);
     if (pull >= PULL_PREVIOUS_THRESHOLD) {
       pull = 0;
-      goChapter(prev);
+      goChapter(prev, true);
       return;
     }
     pullReset = setTimeout(() => (pull = 0), 700);
@@ -335,7 +341,7 @@
       followPull(0, false);
       haptics.impact("medium");
       if (dir > 0) finishAndNext();
-      else goChapter(prev);
+      else goChapter(prev, true);
     }
   }
   function onPullEnd() {

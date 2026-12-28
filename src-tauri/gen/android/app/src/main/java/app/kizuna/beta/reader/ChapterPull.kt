@@ -84,7 +84,7 @@ class ChapterPull(
       done = true
       travel = 0f
       view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-      if (forward) c.finishAndNext() else c.open(c.position - 1)
+      if (forward) c.finishAndNext() else c.goBack()
     }
     return available
   }

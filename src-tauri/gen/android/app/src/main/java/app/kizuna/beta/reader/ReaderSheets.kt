@@ -376,6 +376,7 @@ fun SettingsSheet(c: ReaderController, s: ReaderSession, onReopen: () -> Unit, o
         Toggle("Gap between pages", s.pageGap) { c.set("mangaPageGap", it) }
       }
       Choice("Background", s.background, listOf("black" to "Black", "gray" to "Gray", "white" to "White")) { c.set("mangaBackground", it) }
+      Choice("Panel background", if (s.darkPanels) "dark" else "light", listOf("light" to "Light", "dark" to "Dark")) { c.set("mangaPanels", it) }
       Amount("Dim", s.number("mangaDim", 0), 0..80, 5, "%") { c.set("mangaDim", it) }
       Toggle("Grayscale", s.on("mangaGrayscale")) { c.set("mangaGrayscale", it) }
       Toggle("Invert colours", s.on("mangaInvert")) { c.set("mangaInvert", it) }

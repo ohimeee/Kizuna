@@ -119,6 +119,9 @@ export function mangaPageImage(sourceId: string, page: MangaPageRef): string {
   return page.pageUrl && page.pageUrl !== page.image ? `${src}&p=${encodeURIComponent(page.pageUrl)}` : src;
 }
 
+/** The same page with the white space between its panels turned dark (reader setting "Panel background"). */
+export const darkPanels = (pageUrl: string) => `${pageUrl}&d=1`;
+
 /** Cover src for a library/browse item of either kind. */
 export function coverSrc(kind: string | undefined, sourceId: string, cover: string | null): string | null {
   // A cover the user set (Edit / "Set as cover"): a file in the app's covers folder.

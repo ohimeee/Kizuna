@@ -100,12 +100,13 @@ fn change(what: &Value) -> Result<()> {
 fn warm(session: &Value) {
     let start = session["start"].as_u64().unwrap_or(0) as usize;
     let Some(id) = session["chapters"][start]["id"].as_i64() else { return };
+    let dark = session["settings"]["mangaPanels"] == "dark";
     std::thread::spawn(move || {
         let r = state().and_then(|s| {
             let ch = s.db.chapter(id)?;
             let last = pages(s, id, None)?.pages.len().saturating_sub(1);
             let at = if ch.read { 0 } else { (ch.last_paragraph.max(0) as usize).min(last) };
-            page_file(s, id, at, false)
+            shown_file(s, id, at, false, dark)
         });
         if let Err(e) = r {
             crate::log_warn!("reader", "loading chapter {id} early: {e:#}");
@@ -168,6 +169,18 @@ fn save_list(file: &Path, key: &str, pages: &[MangaPageRef]) -> Result<()> {
 /// Pages taken out of a CBZ for decoding, in their own folder so they can be dropped together.
 fn cbz_dir(s: &AppState) -> PathBuf {
     s.image_cache.with_file_name("reader-pages")
+}
+
+/// The file the reader shows for a page: the page itself, or with the reader's dark "Panel
+/// background" its copy with dark gaps, when it has gaps.
+fn shown_file(s: &AppState, id: i64, index: usize, refetch: bool, dark: bool) -> Result<PathBuf> {
+    let file = page_file(s, id, index, refetch)?;
+    if !dark {
+        return Ok(file);
+    }
+    let chapter = pages(s, id, None)?;
+    let local = chapter.pages.get(index).and_then(|p| p.local.as_deref());
+    Ok(crate::manga::images::dark_file(&s.image_cache, &file, local, refetch).unwrap_or(file))
 }
 
 /// The file holding a page, fetched or unpacked first when needed. `refetch` drops a cached copy
@@ -241,19 +254,19 @@ fn reply(env: &mut JNIEnv, r: Result<Value>) -> jstring {
     env.new_string(v.to_string()).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
 }
 
-/// ReaderNative.chapter: `{name, read, lastPage, pages}`; blocks while the source answers.
+/// ReaderNative.chapter: `{name, read, lastPage, percent, pages}`; blocks while the source answers.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_kizuna_beta_reader_ReaderNative_chapter<'l>(mut env: JNIEnv<'l>, _c: JClass<'l>, id: jlong) -> jstring {
     let r = (|| {
         let s = state()?;
         let ch = s.db.chapter(id)?;
         let list = pages(s, id, None)?;
-        Ok(json!({ "name": ch.name, "read": ch.read, "lastPage": ch.last_paragraph, "pages": list.pages.len() }))
+        Ok(json!({ "name": ch.name, "read": ch.read, "lastPage": ch.last_paragraph, "percent": ch.progress, "pages": list.pages.len() }))
     })();
     reply(&mut env, r)
 }
 
-/// ReaderNative.page: `{path}`; blocks while the page is fetched.
+/// ReaderNative.page: `{path}`; blocks while the page is fetched (and its gaps turned dark).
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_kizuna_beta_reader_ReaderNative_page<'l>(
     mut env: JNIEnv<'l>,
@@ -261,9 +274,10 @@ pub extern "system" fn Java_app_kizuna_beta_reader_ReaderNative_page<'l>(
     id: jlong,
     index: jint,
     refetch: jboolean,
+    dark: jboolean,
 ) -> jstring {
     let r = state()
-        .and_then(|s| page_file(s, id, index.max(0) as usize, refetch != 0))
+        .and_then(|s| shown_file(s, id, index.max(0) as usize, refetch != 0, dark != 0))
         .map(|p: PathBuf| json!({ "path": p.to_string_lossy() }));
     reply(&mut env, r)
 }

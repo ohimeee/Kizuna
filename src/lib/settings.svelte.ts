@@ -153,6 +153,9 @@ export const defaults = {
   mangaTapInvert: "none" as TapInvert,
   /** Manga reader colours: page background, a dimming layer (0-80 %), grayscale, inverted pages. */
   mangaBackground: "black" as "black" | "gray" | "white",
+  /** The white space around and between a page's panels: as drawn, or dark (src-tauri panels.rs).
+   *  The reader's own choice, never tied to the app's theme. */
+  mangaPanels: "light" as "light" | "dark",
   mangaDim: 0,
   mangaGrayscale: false,
   /** E-ink: flash the screen on each paged page turn to clear ghosting (100 ms per colour). */

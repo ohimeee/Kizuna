@@ -98,6 +98,8 @@ class ReaderSession(json: String) {
   val tapInvert: String get() = text("mangaTapInvert", "none")
 
   val background: String get() = text("mangaBackground", "black")
+  /** The white space around and between the panels turned dark; never tied to the app's theme. */
+  val darkPanels: Boolean get() = text("mangaPanels", "light") == "dark"
   val pageGap: Boolean get() = on("mangaPageGap")
   val maxWidth: Int get() = number("mangaMaxWidth", 900)
   val orientation: String get() = text("mangaOrientation", "free")

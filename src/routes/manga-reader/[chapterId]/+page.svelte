@@ -3,7 +3,7 @@
   // vertical scroll), paged left-to-right, right-to-left or vertical. Progress is the page index,
   // stored in the same chapter fields the novel reader uses.
   import PullHint from "$lib/reader/PullHint.svelte";
-  import { pullCommits, pullDistance } from "$lib/reader/chapterPull";
+  import { openAt, pullCommits, pullDistance } from "$lib/reader/chapterPull";
   import { saveProgress } from "$lib/progress";
   import { page } from "$app/state";
   import { afterNavigate, goto } from "$app/navigation";
@@ -15,7 +15,7 @@
   import Icon from "$lib/components/Icon.svelte";
   import Select from "$lib/components/Select.svelte";
   import ChapterListPanel from "$lib/reader/ChapterListPanel.svelte";
-  import { mangaApi, mangaPageImage, type MangaPageRef } from "$lib/manga";
+  import { darkPanels, mangaApi, mangaPageImage, type MangaPageRef } from "$lib/manga";
   import { progressPercent } from "$lib/reader/paragraphs";
   import { settings, type MangaMode } from "$lib/settings.svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
@@ -112,6 +112,8 @@
   }
   async function load(id: number) {
     const gen = ++loadGen;
+    const cameBack = goingBack;
+    goingBack = false;
     loading = true;
     error = null;
     failed = {};
@@ -141,12 +143,14 @@
       crops = {};
       wide = {};
       half = 0;
-      backHalf = false;
+      const at = openAt(ch, cameBack);
+      backHalf = at === "end" && splitting;
       loading = false;
       downloadAhead(ch.id);
       resetTouchZoom();
       slideX = 0;
-      const start = ch.read ? 0 : Math.min(ch.lastParagraph, Math.max(0, list.length - 1));
+      const last = Math.max(0, list.length - 1);
+      const start = at === "end" ? last : Math.min(at, last);
       current = start;
       startPage = start;
       atEnd = false;
@@ -252,7 +256,7 @@
       if (delta < 0 && half === 1) return turnHalf(0);
     }
     const target = current + delta;
-    if (target < 0) return goChapter(prev);
+    if (target < 0) return goChapter(prev, true);
     if (target >= pages.length) return finishAndNext();
     resetTouchZoom();
     current = target;
@@ -282,9 +286,12 @@
   }
 
   // ---- chapters ---------------------------------------------------------------------------
-  function goChapter(c: Chapter | null) {
+  /** Reading backwards into the chapter that loads next (see `openAt`). */
+  let goingBack = false;
+  function goChapter(c: Chapter | null, back = false) {
     if (!c) return;
     saveNow();
+    goingBack = back && isAndroid;
     goto(`/manga-reader/${c.id}`, { replaceState: true });
   }
 
@@ -541,7 +548,7 @@
     live = false;
     haptics.impact("medium");
     if (dir > 0) finishAndNext();
-    else goChapter(prev);
+    else goChapter(prev, true);
     return true;
   }
 
@@ -869,8 +876,12 @@
   function retry(i: number) {
     failed[i] = (failed[i] ?? 0) + 1;
   }
+  const pageUrl = (p: MangaPageRef) => {
+    const url = mangaPageImage(sourceId, p);
+    return s.mangaPanels === "dark" ? darkPanels(url) : url;
+  };
   const src = (p: MangaPageRef, i: number) => {
-    const base = mangaPageImage(sourceId, p);
+    const base = pageUrl(p);
     return failed[i] ? `${base}&r=${failed[i]}` : base;
   };
 
@@ -894,7 +905,7 @@
       nextPages.set(n.id, list);
       nextPreloads = list.slice(0, NEXT_PRELOAD_PAGES).map((p) => {
         const img = new Image();
-        img.src = mangaPageImage(sourceId, p);
+        img.src = pageUrl(p);
         return img;
       });
     } catch {
@@ -1250,6 +1261,12 @@
       <div class="seg">
         {#each [["black", "Black"], ["gray", "Gray"], ["white", "White"]] as [b, label]}
           <button class:on={s.mangaBackground === b} onclick={() => settings.set("mangaBackground", b as typeof s.mangaBackground)}>{label}</button>
+        {/each}
+      </div>
+      <div class="label-large">Panel background</div>
+      <div class="seg">
+        {#each [["light", "Light"], ["dark", "Dark"]] as [v, label]}
+          <button class:on={s.mangaPanels === v} aria-pressed={s.mangaPanels === v} onclick={() => settings.set("mangaPanels", v as typeof s.mangaPanels)}>{label}</button>
         {/each}
       </div>
       <div class="row-s"><span>Dim</span>

@@ -26,6 +26,8 @@ import kotlin.math.roundToInt
 /** A page of the strip. Its composable reads this state; everything changes on the main thread. */
 class ReaderPage(val index: Int) {
   var image by mutableStateOf<PageImage?>(null)
+  /** Whether [image] was asked for with dark panel gaps; the page is fetched again when that changes. */
+  var dark = false
   var error by mutableStateOf<String?>(null)
   /** Crop borders: the page inside its margins, once measured. */
   var inside by mutableStateOf<Rect?>(null)
@@ -41,7 +43,9 @@ class ReaderPage(val index: Int) {
   var refetched = false
 }
 
-class LoadedChapter(val id: Long, val name: String, val pages: List<ReaderPage>, var read: Boolean)
+/** `toEnd`: opened at its very end; the strip stays there while its pages get their real heights, until
+ *  the reader is touched. */
+class LoadedChapter(val id: Long, val name: String, val pages: List<ReaderPage>, var read: Boolean, var toEnd: Boolean = false)
 
 /** What one step of the paged modes shows: a page, or one half of a split wide page (0 = read first). */
 data class Leaf(val page: Int, val half: Int) {
@@ -97,6 +101,7 @@ class ReaderController(
   /** What runs for the open chapter; cancelled when it changes (or with the activity). */
   private var chapterScope = newChapterScope()
   private var atEnd = false
+  private var cameBack = false
   private var preparedFor = -1L
   private var pendingSave: Job? = null
   private var view = View(0, 0, 0, 0)
@@ -105,8 +110,12 @@ class ReaderController(
   private data class View(val width: Int, val height: Int, val first: Int, val offset: Int)
 
   // ---- chapters ---------------------------------------------------------------------------
-  fun open(at: Int) {
+  /** `back`: read backwards into it (a pull or a page turn past the start), so a finished chapter opens
+   *  at its end, or where it was left when it was being read again, and not at its first page. The same
+   *  rule as chapterPull.ts `openAt`. */
+  fun open(at: Int, back: Boolean = false) {
     if (at !in session.chapters.indices) return
+    cameBack = back
     saveNow()
     release()
     position = at
@@ -119,10 +128,11 @@ class ReaderController(
       try {
         val info = withContext(Dispatchers.IO) { ReaderNative.loadChapter(entry.id) }
         if (info.pages == 0) throw ReaderException("This chapter has no pages")
-        val start = if (info.read) 0 else info.lastPage.coerceIn(0, info.pages - 1)
+        val toEnd = info.read && back && info.percent !in 1..99
+        val start = if (toEnd) info.pages - 1 else if (info.read && !back) 0 else info.lastPage.coerceIn(0, info.pages - 1)
         current = start
         view = view.copy(first = start, offset = 0)
-        chapter = LoadedChapter(entry.id, info.name, List(info.pages) { ReaderPage(it) }, info.read)
+        chapter = LoadedChapter(entry.id, info.name, List(info.pages) { ReaderPage(it) }, info.read, toEnd)
         pump()
         val ahead = session.ahead(entry.id)
         if (ahead.isNotEmpty()) change(JSONObject().put("download", JSONArray(ahead)))
@@ -144,6 +154,10 @@ class ReaderController(
     session.put(key, value)
     change(JSONObject().put("setting", key).put("value", value))
     if (key in LAYOUT_SETTINGS) relayout()
+    if (key == "mangaPanels") {
+      preparedFor = -1 // the next chapter's first pages too
+      pump()
+    }
   }
 
   fun setMode(mode: String) {
@@ -179,7 +193,10 @@ class ReaderController(
     layout++
   }
 
-  fun retryChapter() = open(position)
+  fun retryChapter() = open(position, cameBack)
+
+  /** Past the first page: back into the previous chapter. */
+  fun goBack() = open(position - 1, back = true)
 
   fun retryPage(page: ReaderPage) {
     page.error = null
@@ -370,7 +387,7 @@ class ReaderController(
     for (i in order) {
       if (fetching >= MAX_FETCHES) break
       val p = ch.pages[i]
-      if (p.fetching || p.image != null || p.error != null) continue
+      if (p.fetching || (p.image != null && p.dark == session.darkPanels) || p.error != null) continue
       fetching++
       fetch(ch, p)
     }
@@ -379,29 +396,45 @@ class ReaderController(
 
   private fun fetch(ch: LoadedChapter, p: ReaderPage) {
     p.fetching = true
-    val refetch = p.refetched
+    val dark = session.darkPanels
+    val refetch = p.refetched && p.image == null
     launchInChapter {
       try {
-        p.image = withContext(Dispatchers.IO) {
+        val img = withContext(Dispatchers.IO) {
           try {
-            PageImage(ReaderNative.pagePath(ch.id, p.index, refetch))
+            PageImage(ReaderNative.pagePath(ch.id, p.index, dark, refetch))
           } catch (e: CancellationException) {
             throw e
           } catch (_: Exception) {
             delay(800) // one more try: a timeout, a reset, or a damaged cached file
-            PageImage(ReaderNative.pagePath(ch.id, p.index, true))
+            PageImage(ReaderNative.pagePath(ch.id, p.index, dark, true))
           }
         }
+        p.dark = dark
+        swap(p, img)
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
         onError("page ${p.index + 1} of chapter ${ch.id}", e)
-        p.error = e.message ?: e.toString()
+        if (p.image != null) p.dark = dark // the page stays as it is
+        else p.error = e.message ?: e.toString()
       } finally {
         p.fetching = false
       }
       pump()
     }
+  }
+
+  /** Gives a page its image. One it already had (panel background changed) stays on screen until the
+   *  new one's strips are decoded. */
+  private fun swap(p: ReaderPage, img: PageImage) {
+    val old = p.image
+    p.image = img
+    if (old == null) return
+    // Other strips (JPEG gets shorter ones) can't stand in for the new ones.
+    if (old.cheapRegions != img.cheapRegions || old.width != img.width || old.height != img.height) dropTiles(p) { true }
+    p.samples.clear()
+    if (!p.decoding) old.close() // else its decode closes it when it ends
   }
 
   /** Paged: the page on screen, the next and the one before; every other page lets go of its strips. */
@@ -462,7 +495,7 @@ class ReaderController(
       for (i in 0..(img.height - 1) / rows) {
         val d = distance(i)
         if (d > h * 3 / 2) break
-        if (d < -h / 2 || p.tiles.containsKey(i)) continue
+        if (d < -h / 2 || p.samples.containsKey(i)) continue
         wanted += Want(p, i, if (d < 0) -d * 3 else d, sampleFor(img, shown)) // what's ahead comes before what's behind
       }
     }
@@ -531,6 +564,11 @@ class ReaderController(
           p.tiles.put(tile, b)?.recycle()
         } else b.recycle()
       }
+      if (p.image !== img) { // it got another image meanwhile
+        img.close()
+        pump()
+        return@launch
+      }
       result.onFailure { e ->
         onError("decoding page ${p.index + 1} of chapter ${ch.id}", e)
         img.close()
@@ -559,13 +597,14 @@ class ReaderController(
     val n = next ?: return
     if (preparedFor == n.id || current < ch.pages.size - 3) return
     preparedFor = n.id
+    val dark = session.darkPanels
     launchInChapter {
       try {
         withContext(Dispatchers.IO) {
           val info = ReaderNative.loadChapter(n.id)
           for (i in 0 until minOf(NEXT_PRELOAD_PAGES, info.pages)) {
             if (!isActive) break
-            ReaderNative.pagePath(n.id, i)
+            ReaderNative.pagePath(n.id, i, dark)
           }
         }
       } catch (_: ReaderException) {
