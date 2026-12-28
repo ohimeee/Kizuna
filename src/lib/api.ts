@@ -12,8 +12,9 @@ function toBase64(bytes: Uint8Array): Promise<string> {
   });
 }
 
-export interface FilterOption { label: string; value: string }
-export interface FilterDef { id: string; name: string; options: FilterOption[] }
+export interface FilterOption { label: string; value: string; /** Heading it's listed under. */ group?: string }
+/** `type` (default "select") says what the source gets for `id`: "a"; multi "a,b"; tri "a,!b" (! = without); text as typed. */
+export interface FilterDef { id: string; name: string; type?: "select" | "multi" | "tri" | "text"; hint?: string; options: FilterOption[] }
 
 export interface SourceInfo {
   id: string;

@@ -55,6 +55,30 @@ const settings: Record<string, unknown> = {
   ...((globalThis as { __mockSettings?: Record<string, unknown> }).__mockSettings ?? {}),
 };
 
+// One of each kind of plugin filter, and more tags than are drawn at once. Preview scripts can put a real
+// plugin's filters here with window.__mockFilters.
+const novelFilters = [
+  { id: "sort", name: "Sort", options: [{ label: "Popular", value: "popular" }, { label: "Newest", value: "new" }] },
+  { id: "status", name: "Status", options: [{ label: "Ongoing", value: "ongoing" }, { label: "Completed", value: "completed" }] },
+  { id: "genre", name: "Genre", type: "tri", options: ["Action", "Adventure", "Comedy", "Fantasy", "Horror", "Romance"].map((g) => ({ label: g, value: g.toLowerCase() })) },
+  { id: "tags", name: "Tags", type: "multi", hint: "Titles with all of these", options: Array.from({ length: 900 }, (_, i) => ({ label: `Tag ${i + 1}`, value: String(i + 1), group: `Group ${Math.floor(i / 90) + 1}` })) },
+  { id: "author", name: "Author", type: "text", hint: "Name", options: [] },
+];
+
+// A Mihon extension's filters, one of each kind (see Filters.kt).
+const extensionFilters = [
+  { type: "header", name: "Filters are ignored when searching by text" },
+  { type: "separator", name: "" },
+  { type: "text", name: "Author", state: "" },
+  { type: "select", name: "Status", values: ["All", "Ongoing", "Completed"], state: 0 },
+  { type: "sort", name: "Sort by", values: ["Views", "Latest", "A-Z"], state: { index: 0, ascending: false } },
+  { type: "check", name: "Has available chapters", state: false },
+  { type: "tri", name: "Full colour", state: 0 },
+  { type: "group", name: "Content rating", state: ["Safe", "Suggestive"].map((name) => ({ type: "check", name, state: true })) },
+  { type: "group", name: "Genres", state: ["Action", "Comedy", "Drama", "Horror", "Isekai", "Romance"].map((name) => ({ type: "tri", name, state: 0 })) },
+  { type: "group", name: "Year", state: [{ type: "text", name: "From", state: "" }, { type: "select", name: "Match", values: ["Exact", "Around"], state: 0 }] },
+];
+
 const sources = ["Royal Road", "Scribble Hub", "Novel Updates", "Wattpad", "MangaDex", "WEBTOON"].map((name, i) => ({
   id: name.toLowerCase().replace(/\W+/g, ""),
   pluginId: name.toLowerCase().replace(/\W+/g, ""),
@@ -63,7 +87,7 @@ const sources = ["Royal Road", "Scribble Hub", "Novel Updates", "Wattpad", "Mang
   baseUrl: "https://example.com",
   version: "1.0." + i,
   supportsLatest: true,
-  filters: [],
+  filters: i === 0 ? ((globalThis as { __mockFilters?: unknown[] }).__mockFilters ?? novelFilters) : [],
   iconUrl: null,
   file: `${name}.js`,
   kind: i >= 4 ? "manga" : "novel",
@@ -127,6 +151,7 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
     { id: "mangadistrict", name: "Manga District", lang: "en", version: "1.2.0", fileUrl: "", iconUrl: null, kind: "manga", nsfw: true },
     { id: "webtoons", name: "WEBTOON", lang: "en", version: "1.0.0", fileUrl: "", iconUrl: null, kind: "manga" },
   ],
+  cover_load: () => null,
   source_browse: () => ({
     novels: library.map((n) => ({ id: n.id, title: n.title, url: n.url, cover: n.cover, favorite: n.id % 2 === 0 })),
     hasNextPage: false,
@@ -158,6 +183,11 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
   },
   usage_add: () => null,
   manga_sources_cached: () => ({}),
+  manga_filters: () => extensionFilters,
+  manga_browse: () => ({
+    novels: library.map((n) => ({ id: n.id, title: n.title, url: n.url, cover: n.cover, favorite: n.id % 2 === 0 })),
+    hasNextPage: false,
+  }),
   manga_engine_status: () => ({ installed: true, running: true, java: "", jar: "", version: 1, latest: 1, downloadSize: 0, dev: false }),
   manga_repo_list: () => ({ extensions: [], errors: [] }),
   manga_extensions: () => [

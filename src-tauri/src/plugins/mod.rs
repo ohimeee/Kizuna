@@ -41,6 +41,9 @@ pub const MANGA_INDEX_URL: &str = "https://raw.githubusercontent.com/ohimeee/Kiz
 pub struct FilterOption {
     pub label: String,
     pub value: String,
+    /// Heading it's listed under (long tag lists).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -48,6 +51,13 @@ pub struct FilterOption {
 pub struct FilterDef {
     pub id: String,
     pub name: String,
+    /// "select" (default), "multi", "tri" or "text": how it's picked, and what searchNovels gets for
+    /// it (src/lib/sourceFilters.ts). Older apps show every one as a select.
+    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
+    #[serde(default)]
     pub options: Vec<FilterOption>,
 }
 
@@ -498,6 +508,23 @@ mod tests {
         std::fs::remove_file(dir.join("demo.js")).unwrap();
         assert!(store.path_for(&id).is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Live check of a source's filters through the real engine and HTTP client:
+    /// `KIZUNA_FILTERS=<plugin.js>|<query>|<filters JSON> cargo test --lib filters_live -- --ignored --nocapture`,
+    /// one try per line (needs the network).
+    #[test]
+    #[ignore]
+    fn filters_live() {
+        for line in std::env::var("KIZUNA_FILTERS").expect("KIZUNA_FILTERS").lines() {
+            let mut parts = line.splitn(3, '|');
+            let (file, query, filters) = (parts.next().unwrap(), parts.next().unwrap_or(""), parts.next().unwrap_or("{}"));
+            match search(Path::new(file), query, 1, filters) {
+                Ok(p) => println!("{filters} -> {} more={} {:?}", p.novels.len(), p.has_next_page, p.novels.iter().take(3).map(|n| &n.title).collect::<Vec<_>>()),
+                Err(e) => println!("{filters} -> ERROR {e:#}"),
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1200));
+        }
     }
 
     /// Live check of the MangaDex manga plugin through the real engine and HTTP client:

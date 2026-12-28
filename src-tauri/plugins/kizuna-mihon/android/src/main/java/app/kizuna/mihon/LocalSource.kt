@@ -129,6 +129,7 @@ object LocalSource {
 
     fun handle(method: String, p: JsonObject): JsonElement = when (method) {
         "popular", "latest", "search" -> listing(method, p)
+        "filters" -> JsonArray(emptyList())
         "details" -> details(p.str("url"))
         "chapters" -> chapters(p.str("url"))
         "pages" -> pages(p.str("url"))

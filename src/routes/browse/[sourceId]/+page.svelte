@@ -2,14 +2,18 @@
   import { goBack } from "$lib/androidBack";
   // One source: Popular / Latest / Search, with the plugin's filters. Infinite scroll.
   import { page } from "$app/state";
-  import { api, errorText, type BrowseItem, type BrowseQuery } from "$lib/api";
+  import { api, errorText, type BrowseItem, type BrowseQuery, type FilterDef } from "$lib/api";
   import CoverCard from "$lib/components/CoverCard.svelte";
   import { settings } from "$lib/settings.svelte";
   import { coverSrc } from "$lib/manga";
   import Icon from "$lib/components/Icon.svelte";
   import CoverSkeleton from "$lib/components/CoverSkeleton.svelte";
   import Select from "$lib/components/Select.svelte";
-  import Dialog from "$lib/components/Dialog.svelte";
+  import ChoiceChips from "$lib/components/ChoiceChips.svelte";
+  import FilterField from "$lib/components/FilterField.svelte";
+  import FilterSection from "$lib/components/FilterSection.svelte";
+  import FilterSheet from "$lib/components/FilterSheet.svelte";
+  import { parsePicks, pickSummary, setFilters, SHORT_LIST, TRI_HINT, withPick, type Choice } from "$lib/sourceFilters";
   import { isAndroid } from "$lib/platform";
   import { sources } from "$lib/sources.svelte";
   import { onMount, untrack } from "svelte";
@@ -28,14 +32,21 @@
   let showFilters = $state(false);
   // Android: a sheet with its own copy, so nothing changes until Apply.
   let draft = $state<Record<string, string>>({});
-  const activeFilters = $derived(Object.values(filterValues).filter(Boolean).length);
+  const activeFilters = $derived(setFilters(source?.filters ?? [], filterValues, () => {}).length);
+  const drafted = $derived(showFilters ? setFilters(source?.filters ?? [], draft, (id, v) => (draft[id] = v)) : []);
   function openFilters() {
     draft = { ...filterValues };
     showFilters = true;
   }
+  const isSelect = (f: FilterDef) => (f.type ?? "select") === "select";
+  /** The options of a "multi" or "tri" filter, with what the draft has picked. */
+  function choices(f: FilterDef): Choice[] {
+    const picks = parsePicks(draft[f.id]);
+    return f.options.map((o) => ({ key: o.value, label: o.label, group: o.group, pick: picks.get(o.value) ?? 0 }));
+  }
   function applyFilters() {
     showFilters = false;
-    filterValues = { ...draft };
+    filterValues = Object.fromEntries(Object.entries(draft).map(([id, v]) => [id, v.trim()]));
     // Nothing picked and nothing typed: back to the plain list.
     if (!query.trim() && !activeFilters) {
       if (tab === "search") tab = "popular";
@@ -192,21 +203,29 @@
   </div>
 
   {#if isAndroid && source}
-    <Dialog bind:open={showFilters} title="Filter">
-      <div class="sheet-filters">
-        {#each source.filters as f (f.id)}
-          <div class="sheet-filter" class:set={!!draft[f.id]}>
-            <span class="label-medium">{f.name}</span>
-            <Select title={f.name} value={draft[f.id] ?? ""} onchange={(v) => (draft[f.id] = v)}
-              options={pickerOptions(f.options)} />
-          </div>
-        {/each}
-      </div>
-      {#snippet actions()}
-        <button class="btn text" disabled={!Object.values(draft).some(Boolean)} onclick={() => (draft = {})}>Reset</button>
-        <button class="btn apply" onclick={applyFilters}>Apply</button>
-      {/snippet}
-    </Dialog>
+    <FilterSheet bind:open={showFilters} set={drafted} onreset={() => (draft = {})} onapply={applyFilters}>
+      {#if source.filters.some(isSelect)}
+        <div class="sheet-selects">
+          {#each source.filters.filter(isSelect) as f (f.id)}
+            <FilterField name={f.name}>
+              <Select title={f.name} value={draft[f.id] ?? ""} onchange={(v) => (draft[f.id] = v)} options={pickerOptions(f.options)} />
+            </FilterField>
+          {/each}
+        </div>
+      {/if}
+      {#each source.filters.filter((f) => f.type === "text") as f (f.id)}
+        <FilterField name={f.name}>
+          <input class="text-field" aria-label={f.name} placeholder={f.hint ?? ""} value={draft[f.id] ?? ""} oninput={(e) => (draft[f.id] = e.currentTarget.value)} />
+        </FilterField>
+      {/each}
+      {#each source.filters.filter((f) => f.type === "multi" || f.type === "tri") as f (f.id)}
+        {@const list = choices(f)}
+        <FilterSection name={f.name} count={list.filter((c) => c.pick).length} summary={pickSummary(list)} fixed={list.length <= SHORT_LIST}
+          hint={[f.hint, f.type === "tri" && TRI_HINT].filter(Boolean).join(". ")}>
+          <ChoiceChips choices={list} tri={f.type === "tri"} onpick={(k, p) => (draft[f.id] = withPick(draft[f.id], String(k), p))} />
+        </FilterSection>
+      {/each}
+    </FilterSheet>
   {:else if showFilters && source}
     <div class="filters">
       {#each source.filters as f (f.id)}
@@ -284,31 +303,13 @@
     min-width: 180px;
     justify-content: space-between;
   }
-  .sheet-filters {
+  .sheet-selects {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 16px 12px;
   }
-  .sheet-filter {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    min-width: 0;
-  }
   /* An odd one out takes the whole row instead of leaving a gap. */
-  .sheet-filter:last-child:nth-child(odd) { grid-column: 1 / -1; }
-  .sheet-filter :global(.sel-pill) {
-    width: 100%;
-    height: 48px;
-    padding: 0 10px 0 16px;
-    border-radius: var(--radius-m);
-    justify-content: space-between;
-  }
-  .sheet-filter.set :global(.sel-pill) {
-    border-color: var(--primary);
-    color: var(--primary);
-  }
-  .apply { flex: 1; }
+  .sheet-selects > :global(:last-child:nth-child(odd)) { grid-column: 1 / -1; }
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(var(--cover-min, 150px), 1fr));

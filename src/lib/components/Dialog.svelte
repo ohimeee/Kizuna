@@ -7,9 +7,18 @@
     open = $bindable(false),
     title,
     children,
+    header,
     actions,
     width = 400,
-  }: { open: boolean; title: string; children: Snippet; actions?: Snippet; width?: number } = $props();
+  }: {
+    open: boolean;
+    title: string;
+    children: Snippet;
+    /** Stays in place between the title and the scrolling content; hairlines then mark where that begins and ends. */
+    header?: Snippet;
+    actions?: Snippet;
+    width?: number;
+  } = $props();
 
   function onKey(e: KeyboardEvent) {
     if (!open || e.key !== "Escape") return;
@@ -29,7 +38,8 @@
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="dialog" bind:this={el} style:width="{width}px" use:sheetDrag={() => (open = false)} onclick={(e) => e.stopPropagation()} role="dialog" tabindex="-1" aria-modal="true" aria-label={title}>
       <h2 class="title-large">{title}</h2>
-      <div class="content body-medium">{@render children()}</div>
+      {#if header}{@render header()}{/if}
+      <div class="content body-medium" class:framed={!!header}>{@render children()}</div>
       {#if actions}<div class="actions">{@render actions()}</div>{/if}
     </div>
   </div>
@@ -66,12 +76,24 @@
     overflow-y: auto;
     color: var(--on-surface-variant);
   }
+  /* To the sides of the sheet, so the lines and the scrollbar sit at its edges. */
+  .content.framed {
+    margin: 0 -24px;
+    padding: 0 24px;
+    border: solid var(--outline-variant);
+    border-width: 1px 0;
+    overscroll-behavior-y: contain;
+  }
   .actions {
     display: flex;
     justify-content: flex-end;
     gap: 8px;
     margin-top: 24px;
   }
+  .framed + .actions { margin-top: 16px; }
+  /* Only the content gives way when the sheet is full. */
+  .dialog:has(> .framed)::before,
+  .dialog:has(> .framed) > :not(.framed) { flex: none; }
   @keyframes fade { from { opacity: 0; } }
   @keyframes pop { from { opacity: 0; transform: scale(0.95); } }
 
@@ -79,6 +101,10 @@
   @media (max-width: 600px) {
     .scrim {
       place-items: end stretch;
+    }
+    /* A header row that scrolls sideways doesn't widen the sheet. */
+    .scrim:has(.framed) {
+      grid-template-columns: minmax(0, 1fr);
     }
     .dialog {
       width: auto !important;

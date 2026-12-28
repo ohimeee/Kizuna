@@ -390,11 +390,19 @@ pub fn uninstall(host: &ExtHost, pkg: &str) -> Result<()> {
     host.call::<serde_json::Value>("uninstall", json!({ "pkg": pkg })).map(|_| ())
 }
 
-pub fn browse(host: &ExtHost, source: &str, kind: &str, page: i32, query: &str) -> Result<MangaPage> {
+/// An extension's search filters as a JSON list (Filters.kt). Only Android's host has them.
+pub fn filters(host: &ExtHost, source: &str) -> Result<serde_json::Value> {
+    host.call("filters", json!({ "source": source }))
+}
+
+/// `filters` (searches): what to change from the extension's default filters, in the shape `filters`
+/// gives; null for none.
+pub fn browse(host: &ExtHost, source: &str, kind: &str, page: i32, query: &str, filters: &serde_json::Value) -> Result<MangaPage> {
     match kind {
         "popular" => host.call("popular", json!({ "source": source, "page": page })),
         "latest" => host.call("latest", json!({ "source": source, "page": page })),
-        "search" => host.call("search", json!({ "source": source, "page": page, "query": query })),
+        "search" if filters.is_null() => host.call("search", json!({ "source": source, "page": page, "query": query })),
+        "search" => host.call("search", json!({ "source": source, "page": page, "query": query, "filters": filters })),
         other => Err(anyhow!("unknown listing {other}")),
     }
 }

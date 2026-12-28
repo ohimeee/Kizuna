@@ -309,6 +309,7 @@ pub fn run() {
             commands::manga_extension_uninstall,
             commands::manga_extension_trust,
             commands::manga_browse,
+            commands::manga_filters,
             commands::open_url,
             commands::manga_pages,
             commands::native_reader_open,

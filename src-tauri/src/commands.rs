@@ -1814,6 +1814,12 @@ pub async fn manga_extension_uninstall(state: Shared<'_>, pkg: String) -> CmdRes
     .await
 }
 
+/// The search filters of a Mihon extension's source, at their defaults (Android).
+#[tauri::command]
+pub async fn manga_filters(state: Shared<'_>, source_id: String) -> CmdResult<serde_json::Value> {
+    blocking(&state, move |s| manga::filters(&s.manga, &source_id)).await
+}
+
 #[tauri::command]
 pub async fn manga_browse(
     state: Shared<'_>,
@@ -1821,11 +1827,12 @@ pub async fn manga_browse(
     kind: String,
     page: i32,
     query: Option<String>,
+    filters: Option<serde_json::Value>,
 ) -> CmdResult<BrowsePage> {
     let shared = Arc::clone(state.inner());
     blocking(&state, move |s| {
         let t = std::time::Instant::now();
-        let res = manga::browse(&s.manga, &source_id, &kind, page, query.as_deref().unwrap_or(""))?;
+        let res = manga::browse(&s.manga, &source_id, &kind, page, query.as_deref().unwrap_or(""), &filters.unwrap_or_default())?;
         let fetched_ms = t.elapsed().as_millis();
         if cfg!(target_os = "android") && page == 1 && source_id != LOCAL_SOURCE_ID {
             warm_first_covers(&shared, &source_id, res.mangas.iter().filter_map(|m| m.thumbnail_url.clone()));
@@ -1966,7 +1973,7 @@ fn open_by_search(s: &AppState, src: &SiteSource, link: &str) -> anyhow::Result<
         let [n] = page.novels.as_slice() else { return Ok(None) };
         return Ok(Some(s.db.upsert_listed(&src.id, &n.url, &n.title, n.cover.as_deref(), &src.kind)?));
     }
-    let page = manga::browse(&s.manga, &src.id, "search", 1, link)?;
+    let page = manga::browse(&s.manga, &src.id, "search", 1, link, &serde_json::Value::Null)?;
     let [m] = page.mangas.as_slice() else { return Ok(None) };
     let id = s.db.upsert_listed(&src.id, &m.url, &m.title, m.thumbnail_url.as_deref(), "manga")?;
     if let Some(memo) = manga::memo_text(&m.memo) {

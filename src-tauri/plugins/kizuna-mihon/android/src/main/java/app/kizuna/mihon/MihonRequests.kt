@@ -10,6 +10,7 @@ import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -117,8 +118,12 @@ suspend fun handle(reg: ExtensionRegistry, method: String, p: JsonObject): JsonE
         "latest" -> json.encodeToJsonElement(reg.catalogue(p).getLatestUpdates(p.page()).toDto())
         "search" -> {
             val source = reg.catalogue(p)
-            json.encodeToJsonElement(source.getSearchManga(p.page(), p.str("query"), source.getFilterList()).toDto())
+            val filters = source.getFilterList()
+            (p["filters"] as? JsonArray)?.let { applyFilters(filters, it) }
+            json.encodeToJsonElement(source.getSearchManga(p.page(), p.str("query"), filters).toDto())
         }
+        // Android only: the desktop ext-host doesn't have this one.
+        "filters" -> filtersToJson(reg.catalogue(p).getFilterList())
         "details" -> {
             val update = reg.source(p).getMangaUpdate(mangaOf(p), emptyList(), fetchDetails = true, fetchChapters = false)
             json.encodeToJsonElement(update.manga.toDto())

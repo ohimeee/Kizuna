@@ -2,6 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { retryFailedCovers } from "./coverRetry.svelte";
 import type { BrowsePage } from "./api";
+import type { FilterNode } from "./sourceFilters";
 
 export interface RepoSource { id: string; name: string; lang: string; baseUrl: string | null }
 export interface RepoExtension {
@@ -71,8 +72,11 @@ export const mangaApi = {
     }),
   uninstall: (pkg: string) => invoke<void>("manga_extension_uninstall", { pkg }),
   sourcesCached: () => invoke<Record<string, CachedSource>>("manga_sources_cached"),
-  browse: (sourceId: string, kind: "popular" | "latest" | "search", page: number, query?: string) =>
-    invoke<BrowsePage>("manga_browse", { sourceId, kind, page, query }),
+  /** `filters` (Android, searches): the states of the extension's filters, see `filterStates`. */
+  browse: (sourceId: string, kind: "popular" | "latest" | "search", page: number, query?: string, filters?: unknown[]) =>
+    invoke<BrowsePage>("manga_browse", { sourceId, kind, page, query, filters }),
+  /** Android: the extension's search filters, at their defaults. Asking again can bring more (genres it fetches). */
+  filters: (sourceId: string) => invoke<FilterNode[]>("manga_filters", { sourceId }),
   pages: (chapterId: number) => invoke<MangaPageRef[]>("manga_pages", { chapterId }),
   /** Android's local source (id "0"): its folder's name, null when none is chosen. */
   localFolder: () => invoke<string | null>("local_folder_get"),

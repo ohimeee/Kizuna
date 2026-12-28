@@ -7,6 +7,10 @@
   import CoverSkeleton from "$lib/components/CoverSkeleton.svelte";
   import { settings } from "$lib/settings.svelte";
   import Icon from "$lib/components/Icon.svelte";
+  import FilterNodes from "$lib/components/FilterNodes.svelte";
+  import FilterSheet from "$lib/components/FilterSheet.svelte";
+  import { changedFilters, countChanged, filterStates, type FilterNode } from "$lib/sourceFilters";
+  import { isAndroid } from "$lib/platform";
   import { LOCAL_SOURCE_ID, mangaApi, mangaCover, type CachedSource } from "$lib/manga";
   import { toast } from "$lib/components/Toasts.svelte";
   import { onMount, untrack } from "svelte";
@@ -28,12 +32,63 @@
   let error = $state<string | null>(null);
   let generation = 0;
 
+  // The extension's own search filters (Android). `defaults` is the list as the extension makes it,
+  // `applied` the one with your changes (null = none), `draft` the open sheet's copy.
+  let defaults = $state.raw<FilterNode[]>([]);
+  let applied = $state.raw<FilterNode[] | null>(null);
+  let draft = $state<FilterNode[]>([]);
+  let showFilters = $state(false);
+  const hasFilters = $derived(defaults.some((n) => n.type !== "header" && n.type !== "separator"));
+  const activeFilters = $derived(applied ? countChanged(applied, defaults) : 0);
+  const drafted = $derived(showFilters ? changedFilters(draft, defaults) : []);
+  /** Some extensions say "press Reset to load the genres": that has to work with nothing set too. */
+  const resetLoads = $derived(defaults.some((n) => n.type === "header" && /reset/i.test(n.name)));
+
+  /** Asks the extension for its list again: some fetch their genres first and have them the next time. */
+  async function loadFilters() {
+    if (!isAndroid || isLocal) return;
+    const id = sourceId;
+    try {
+      const list = await mangaApi.filters(id);
+      if (id !== sourceId || JSON.stringify(list) === JSON.stringify(defaults)) return;
+      const untouched = !drafted.length;
+      defaults = list;
+      if (showFilters && untouched) draft = structuredClone(list);
+    } catch (e) {
+      console.warn("filters", e); // the source still browses and searches without them
+    }
+  }
+  function openFilters() {
+    draft = structuredClone(applied ?? defaults);
+    showFilters = true;
+    if (!applied) loadFilters();
+  }
+  function resetFilters() {
+    draft = structuredClone(defaults);
+    loadFilters();
+  }
+  function applyFilters() {
+    const changed = drafted.length > 0;
+    showFilters = false;
+    applied = changed ? ($state.snapshot(draft) as FilterNode[]) : null;
+    // Nothing picked and nothing typed: back to the plain list.
+    if (!changed && !query.trim()) {
+      if (tab === "search") tab = "popular";
+      return;
+    }
+    // With something typed, the change of tab loads the results by itself (the effect below).
+    const loads = tab !== "search" && !!query.trim();
+    tab = "search";
+    if (!loads) reset();
+  }
+
   // The local source (Android) reads a folder the user chooses; until one is chosen the page
   // explains the layout instead of loading. undefined = not known yet.
   const isLocal = $derived(sourceId === LOCAL_SOURCE_ID);
   let folder = $state<string | null | undefined>(undefined);
 
   onMount(async () => {
+    loadFilters();
     source = (await mangaApi.sourcesCached())[sourceId] ?? null;
     if (isLocal) {
       folder = await mangaApi.localFolder().catch(() => null);
@@ -70,7 +125,7 @@
     const gen = generation;
     let added = 0;
     try {
-      const res = await mangaApi.browse(sourceId, tab, pageNo + 1, tab === "search" ? query.trim() : undefined);
+      const res = await mangaApi.browse(sourceId, tab, pageNo + 1, tab === "search" ? query.trim() : undefined, tab === "search" && applied ? filterStates(applied) : undefined);
       if (gen !== generation) return;
       const seen = new Set(items.map((i) => i.url));
       const fresh = res.novels.filter((n) => !seen.has(n.url));
@@ -96,9 +151,9 @@
   // instead of reloading page 1 at the top.
   let scrollEl: HTMLElement | undefined = $state();
   let restoredKey: string | null = null;
-  type Saved = { tab: Tab; query: string; items: BrowseItem[]; pageNo: number; hasNext: boolean; top: number; filterValues?: Record<string, string> };
+  type Saved = { tab: Tab; query: string; items: BrowseItem[]; pageNo: number; hasNext: boolean; top: number; defaults?: FilterNode[]; applied?: FilterNode[] | null };
   export const snapshot: Snapshot<Saved> = {
-    capture: () => ({ tab, query, items: $state.snapshot(items) as BrowseItem[], pageNo, hasNext, top: scrollEl?.scrollTop ?? 0, }),
+    capture: () => ({ tab, query, items: $state.snapshot(items) as BrowseItem[], pageNo, hasNext, top: scrollEl?.scrollTop ?? 0, defaults, applied }),
     restore: (s) => {
       if (!s?.items?.length) return;
       generation++; // drops the page-1 load that mounting started
@@ -106,6 +161,8 @@
       setTimeout(() => (restoredKey = null), 0);
       tab = s.tab;
       query = s.query;
+      if (!defaults.length) defaults = s.defaults ?? [];
+      applied = s.applied ?? null;
       items = s.items;
       pageNo = s.pageNo;
       hasNext = s.hasNext;
@@ -124,7 +181,7 @@
 
   function submitSearch(e: Event) {
     e.preventDefault();
-    if (!query.trim()) return;
+    if (!query.trim() && !activeFilters) return;
     tab = "search";
     reset();
   }
@@ -181,8 +238,17 @@
     {#if source?.supportsLatest !== false}
       <button class="chip" class:selected={tab === "latest"} onclick={() => (tab = "latest")}><Icon name={isLocal ? "schedule" : "new_label"} size={18} />{isLocal ? "Recently added" : "Latest"}</button>
     {/if}
-    {#if tab === "search"}<span class="chip selected"><Icon name="search" size={18} />{query}</span>{/if}
+    {#if hasFilters}
+      <button class="chip" class:selected={activeFilters > 0} onclick={openFilters}><Icon name="filter_list" size={18} />Filter{activeFilters ? ` (${activeFilters})` : ""}</button>
+    {/if}
+    {#if tab === "search" && query}<span class="chip selected"><Icon name="search" size={18} />{query}</span>{/if}
   </div>
+
+  {#if hasFilters}
+    <FilterSheet bind:open={showFilters} set={drafted} canReset={resetLoads} onreset={resetFilters} onapply={applyFilters}>
+      <FilterNodes bind:nodes={draft} {defaults} />
+    </FilterSheet>
+  {/if}
 
   <div class="scroll" class:locked={loading && !items.length} bind:this={scrollEl}>
     {#if items.length}
