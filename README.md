@@ -61,7 +61,7 @@ them together: one library, one set of categories, one history, one update check
   The next chapter is fetched while you read, so moving on is instant.
 * **Manga reader:** built natively for Android. Left to right, right to left, vertical or long strip, with
   zoom, border cropping and colour filters. Pages load ahead of you, and the next chapter's first pages
-  are ready before you get there.
+  are ready before you get there. The white space between panels can turn dark.
 * Pull up at the end of a chapter for the next one; pull down at the top for the previous one.
 * Incognito mode keeps what you read out of your history.
 
@@ -93,6 +93,7 @@ them together: one library, one set of categories, one history, one update check
 * Manga from any Mihon extension repo you add. No repos are built in.
 * A **local source** for manga files on your phone, pinned at the top of Browse.
 * Global search across every source at once.
+* Each source's own filters: genres and tags to include or exclude, status, rating, length and sort order.
 * Open any title or chapter on its site, inside the app or in your browser.
 * Sites behind a Cloudflare check open in a browser view where you solve it yourself. The app never
   tries to get around it.
