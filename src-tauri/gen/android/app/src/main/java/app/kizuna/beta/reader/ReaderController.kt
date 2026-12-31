@@ -445,7 +445,8 @@ class ReaderController(
         val out = translator.translate(file, session.sourceLanguage, to, best, both)
         if (p.file == file && session.translateMark == mark) {
           if (out != null) swap(p, withContext(Dispatchers.IO) { PageImage(out) })
-          p.language = gets
+          // Nothing to translate: the better translator needn't look again.
+          p.language = if (out == null) mark else gets
         }
       } catch (e: CancellationException) {
         throw e
