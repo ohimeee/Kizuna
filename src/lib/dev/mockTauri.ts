@@ -145,7 +145,17 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
   history_list: () => [],
   updates_list: () => [],
   sources_installed: () => sources,
+  sources_missing: () => [],
+  source_uninstall: (a) => {
+    const i = sources.findIndex((s) => s.id === a.sourceId);
+    if (i >= 0) sources.splice(i, 1);
+    return null;
+  },
+  // Wattpad is left out: installed, but no longer available.
   sources_index: () => [
+    { id: "royalroad", name: "Royal Road", lang: "en", version: "1.0.0", fileUrl: "", iconUrl: null, kind: "novel" },
+    { id: "scribblehub", name: "Scribble Hub", lang: "en", version: "1.2.0", fileUrl: "", iconUrl: null, kind: "novel" },
+    { id: "novelupdates", name: "Novel Updates", lang: "en", version: "1.0.2", fileUrl: "", iconUrl: null, kind: "novel" },
     { id: "mangadex", name: "MangaDex", lang: "en", version: "1.1.0", fileUrl: "", iconUrl: null, kind: "manga" },
     { id: "mangabat", name: "Mangabat", lang: "en", version: "1.0.0", fileUrl: "", iconUrl: null, kind: "manga", nsfw: true },
     { id: "mangadistrict", name: "Manga District", lang: "en", version: "1.2.0", fileUrl: "", iconUrl: null, kind: "manga", nsfw: true },
