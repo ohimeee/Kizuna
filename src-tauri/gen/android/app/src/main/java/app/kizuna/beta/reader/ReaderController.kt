@@ -76,17 +76,23 @@ class ReaderController(
   private val onError: (String, Throwable) -> Unit,
   private val translator: PageTranslator,
 ) {
-  /** A page is being translated; and why the last try failed (shown once, until it's turned on again). */
-  var translating by mutableStateOf(false)
-    private set
-  /** The page it's at, how far that is in percent, and by which translator. */
-  var translatingPage by mutableIntStateOf(-1)
-    private set
-  var translatingPercent by mutableIntStateOf(0)
-    private set
-  var translatingBy by mutableStateOf("")
-    private set
-  init { translator.onProgress = { translatingPercent = it } }
+  /** What each translator is at: a page and how far, in percent. High quality takes a while, so Fast goes
+   *  on with other pages beside it. */
+  class Work {
+    var page by mutableIntStateOf(-1)
+    var percent by mutableIntStateOf(0)
+    val on get() = page >= 0
+  }
+  private val fast = Work()
+  private val best = Work()
+  /** What to show of it: Fast while it's at something, as that's what is waited for. */
+  val translatingBy: String get() = if (fast.on || !best.on) "Fast" else "High quality"
+  val translating: Boolean get() = fast.on || best.on
+  val translatingPercent: Int get() = (if (fast.on) fast else best).percent
+  /** Percent of a page that's still in its own language, or null. */
+  fun percentOf(page: Int): Int? = listOf(fast, best).firstOrNull { it.page == page }?.percent
+  init { translator.onProgress = { high, percent -> (if (high) best else fast).percent = percent } }
+  /** Why the last try failed (shown once, until it's turned on again). */
   var translateError by mutableStateOf<String?>(null)
   var chapter by mutableStateOf<LoadedChapter?>(null)
     private set
@@ -432,41 +438,48 @@ class ReaderController(
     translateNext(ch)
   }
 
-  /** One page at a time: the one on screen, the next few, then the one before. */
+  /** The page on screen first, then the next few, then the one before. */
   private fun translateNext(ch: LoadedChapter) {
     val to = session.translateTo
+    if (to.isEmpty() || translateError != null) return
+    val order = (current..minOf(ch.pages.lastIndex, current + TRANSLATE_AHEAD)) + listOf(current - 1).filter { it >= 0 }
+    val ready = order.map { ch.pages[it] }.filter { it.image != null && !it.fetching && it.error == null && it.index != fast.page && it.index != best.page }
     val mark = session.translateMark
     val high = session.translateHigh
-    if (to.isEmpty() || translating || translateError != null) return
-    val order = (current..minOf(ch.pages.lastIndex, current + TRANSLATE_AHEAD)) + listOf(current - 1).filter { it >= 0 }
-    val ready = order.map { ch.pages[it] }.filter { it.image != null && !it.fetching && it.error == null }
     val both = high && session.translateFastFirst
-    // Fast first: every page near gets that, then the better one, but not under the reader's eyes.
-    val plain = ready.firstOrNull { it.language != mark && !(both && it.language == to) }
-    val p = plain ?: ready.firstOrNull { both && it.language == to && it.index !in current..current + (if (session.paged) 0 else 1) } ?: return
-    val best = high && !(both && p === plain)
-    val gets = if (best) mark else to
+    if (!best.on && high) {
+      // After Fast, and never under the reader's eyes; alone, whatever comes first.
+      val seen = current..current + (if (session.paged) 0 else 1)
+      val p = ready.firstOrNull { if (both) it.language == to && it.index !in seen else it.language != mark }
+      if (p != null) {
+        translate(ch, p, best, to, mark, both)
+        if (!both) ready.firstOrNull { it !== p && it.language != mark }?.let { translator.readAhead(it.file) }
+      }
+    }
+    if (!fast.on && (!high || both)) ready.firstOrNull { it.index != best.page && it.language != mark && it.language != to }?.let { translate(ch, it, fast, to, mark, both) }
+  }
+
+  private fun translate(ch: LoadedChapter, p: ReaderPage, by: Work, to: String, mark: String, both: Boolean) {
     val file = p.file
-    translating = true
-    translatingPage = p.index
-    translatingPercent = 0
-    translatingBy = if (best) "High quality" else "Fast"
+    by.page = p.index
+    by.percent = 0
     launchInChapter {
       try {
-        val out = translator.translate(file, session.sourceLanguage, to, best, both)
+        val out = translator.translate(file, session.sourceLanguage, to, by === best, both)
         if (p.file == file && session.translateMark == mark) {
           if (out != null) swap(p, withContext(Dispatchers.IO) { PageImage(out) })
           // Nothing to translate: the better translator needn't look again.
-          p.language = if (out == null) mark else gets
+          p.language = if (out == null || by === best) mark else to
         }
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
-        onError("translating page ${p.index + 1} of chapter ${ch.id}", e)
-        if (session.translateMark == mark) translateError = e.message ?: "Couldn't translate this page"
+        if (session.translateMark == mark && session.translateTo == to) {
+          onError("translating page ${p.index + 1} of chapter ${ch.id}", e)
+          translateError = e.message ?: "Couldn't translate this page"
+        }
       } finally {
-        translating = false
-        translatingPage = -1
+        by.page = -1
       }
       pump()
     }

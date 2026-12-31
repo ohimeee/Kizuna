@@ -56,9 +56,12 @@ class MozillaTranslator {
     this.#service ??= new m.BlockingService({ cacheSize: 0 });
   }
 
-  async translate(texts, html) {
+  /** Whether the app's High quality is there. */
+  get outside() { return !!this.#port; }
+
+  async translate(texts, html, high = this.high) {
     if (!texts.length) return [];
-    if (this.#port && (this.high || !this.#models.length)) {
+    if (this.#port && (high || !this.#models.length)) {
       return new Promise((resolve, reject) => {
         this.#port.onmessage = ({ data }) => (data.error ? reject(new Error(data.error)) : resolve(data.texts));
         this.#port.postMessage(texts);

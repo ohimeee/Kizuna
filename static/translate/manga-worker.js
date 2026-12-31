@@ -2,7 +2,8 @@
 // the page again. Models: ogkalu's comic bubble detector and PaddleOCR (both Apache 2.0), downloaded
 // by the app (src-tauri/src/translate.rs); translation by mt.js.
 // In:  { id, load: { detect, lines, read, letters, from, to, steps, title? } } (title: the series, so that its logo is left alone)
-//      { id, page: ArrayBuffer, high? }   (high: which translator, when both were loaded)
+//      { id, page: ArrayBuffer, high?, key? }   (high: which translator, when both were loaded; null: only
+//      reads the page; key: names the page, so that it's read once for both). Several can be under way at a time.
 //      { id, progress } while a page is being worked on
 // Out: { id, ok } | { id, page: ArrayBuffer | null, bubbles, ms } (null: nothing to translate) | { id, error }
 importScripts("/translate/ort/ort.wasm.min.js", "/translate/mt.js", "/translate/lettering.js");
@@ -460,10 +461,8 @@ function caption(text, sure, even) {
   return new Set(words.map((w) => w.toLowerCase())).size > 1; // "tap tap tap"
 }
 
-/** Tells the page how far it is, 0..1: finding, reading, translating (most of it with High quality), drawing. */
-let report = () => {};
-
-async function translatePage(bytes) {
+/** Finds and reads a page's texts. `report`: how far it is, 0..0.6 of the whole page's work. */
+async function readPage(bytes, report) {
   const started = performance.now(), ms = {};
   const lap = (k) => { ms[k] = Math.round(performance.now() - started - Object.values(ms).reduce((a, b) => a + b, 0)); };
   const page = await createImageBitmap(new Blob([bytes]));
@@ -562,11 +561,13 @@ async function translatePage(bytes) {
   const large = texts.filter((t) => t.capitals).length > texts.length * 0.6;
   for (const t of texts) if (large && !t.capitals && t.raw.length < 16) Object.assign(t, { said: fromCapitals(tidy(t.raw).toUpperCase()).text, capitals: true });
   lap("read");
-  if (!texts.length) return page.close(), { page: null, bubbles: [], ms };
-  report(0.6);
-  const out = await mt.translate(texts.map((t) => t.said.replace(STUTTER, "").replace(/^([^\p{L}]*)(\p{Ll})/u, (_, a, c) => a + (t.said.startsWith("...") ? c : c.toUpperCase()))), false);
-  lap("translate");
-  report(0.93);
+  page.close();
+  return { texts, ms };
+}
+
+/** Translated, erased and lettered: the finished page. */
+async function drawPage(bytes, texts, out) {
+  const page = await createImageBitmap(new Blob([bytes]));
   const c = canvas(page.width, page.height), g = c.getContext("2d", { willReadFrequently: true });
   g.drawImage(page, 0, 0);
   page.close();
@@ -576,28 +577,66 @@ async function translatePage(bytes) {
     t.out = t.capitals ? o.toLocaleUpperCase(to) : o;
   });
   const good = texts.filter((t) => t.out && !stuck(t.said, t.out) && bare(t.out) !== bare(t.said));
-  if (!good.length) return page.close(), { page: null, bubbles: [], ms };
+  if (!good.length) return { page: null, bubbles: [] };
   await lettering.redraw(g, good, texts, to);
   const blob = await c.convertToBlob({ type: "image/jpeg", quality: 0.92 });
-  lap("draw");
-  return { page: await blob.arrayBuffer(), bubbles: texts.filter((t) => good.includes(t) || bare(t.out) === bare(t.said)).map((t) => ({ said: t.said, out: t.out })), ms };
+  return { page: await blob.arrayBuffer(), bubbles: texts.filter((t) => good.includes(t) || bare(t.out) === bare(t.said)).map((t) => ({ said: t.said, out: t.out })) };
 }
 
-let queue = Promise.resolve();
-onmessage = ({ data }) => {
-  queue = queue.then(async () => {
-    try {
-      if (data.load) {
-        await load(data.load);
-        postMessage({ id: data.id, ok: true });
-      } else {
-        if (data.high !== undefined) mt.high = data.high;
-        report = (part) => postMessage({ id: data.id, progress: part });
-        const r = await translatePage(data.page);
-        postMessage({ id: data.id, ...r }, r.page ? [r.page] : []);
-      }
-    } catch (e) {
-      postMessage({ id: data.id, error: String(e?.message ?? e) });
+/** One thing at a time on this thread; while High quality writes outside of it, other pages go on. */
+let busy = Promise.resolve();
+function inTurn(work) {
+  const done = busy.then(work);
+  busy = done.catch(() => {});
+  return done;
+}
+
+/** Pages read, by key: the second translator doesn't read them again. Texts only, no pictures. */
+const read_ = new Map();
+const KEEP_READ = 24;
+function readOnce(key, bytes, report) {
+  let r = key && read_.get(key);
+  if (!r) {
+    r = inTurn(() => readPage(bytes, report));
+    if (key) {
+      read_.set(key, r);
+      r.catch(() => read_.delete(key));
+      while (read_.size > KEEP_READ) read_.delete(read_.keys().next().value);
     }
-  });
+  }
+  return r;
+}
+
+async function translatePage({ page: bytes, key, high = mt.high }, report) {
+  const got = await readOnce(key, bytes, report), ms = { ...got.ms };
+  if (!got.texts.length || high === null) return { page: null, bubbles: [], ms };
+  const texts = structuredClone(got.texts); // lettering writes into them
+  report(0.6);
+  let t = performance.now();
+  const lap = (k) => { ms[k] = Math.round(performance.now() - t); t = performance.now(); };
+  const said = texts.map((t) => t.said.replace(STUTTER, "").replace(/^([^\p{L}]*)(\p{Ll})/u, (_, a, c) => a + (t.said.startsWith("...") ? c : c.toUpperCase())));
+  const out = await (high && mt.outside ? mt.translate(said, false, true) : inTurn(() => mt.translate(said, false, false)));
+  lap("translate");
+  report(0.93);
+  const done = await inTurn(() => drawPage(bytes, texts, out));
+  lap("draw");
+  return { ...done, ms };
+}
+
+onmessage = async ({ data }) => {
+  const report = (part) => postMessage({ id: data.id, progress: part });
+  try {
+    if (data.load) {
+      await inTurn(() => {
+        read_.clear();
+        return load(data.load);
+      });
+      postMessage({ id: data.id, ok: true });
+    } else {
+      const r = await translatePage(data, report);
+      postMessage({ id: data.id, ...r }, r.page ? [r.page] : []);
+    }
+  } catch (e) {
+    postMessage({ id: data.id, error: String(e?.message ?? e) });
+  }
 };

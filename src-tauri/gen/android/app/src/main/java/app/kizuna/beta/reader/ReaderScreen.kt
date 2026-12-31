@@ -234,7 +234,7 @@ fun ReaderScreen(
       if (showBars) BottomBar(c, session, ch, seek, { sheet = Sheet.Chapters }, Modifier.align(Alignment.BottomCenter))
       else Text(
         // With the bars away: only while the page on screen is still in its own language.
-        "${c.current + 1} / ${ch.pages.size}${if (c.translatingPage == c.current && ch.pages[c.current].language.isEmpty()) " · ${c.translatingPercent}%" else ""}", color = Color.White, fontSize = 12.sp,
+        "${c.current + 1} / ${ch.pages.size}${c.percentOf(c.current)?.takeIf { ch.pages[c.current].language.isEmpty() }?.let { " · $it%" } ?: ""}", color = Color.White, fontSize = 12.sp,
         modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp)
           .background(Color(0x99000000), RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
       )

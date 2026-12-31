@@ -20,6 +20,7 @@ import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
@@ -29,18 +30,22 @@ import kotlin.concurrent.thread
  * Main thread only, apart from what WebView calls.
  */
 class PageTranslator(private val context: Context, private val title: String, private val log: (String) -> Unit) {
-  /** How far the page being translated is, in percent. */
-  var onProgress: (Int) -> Unit = {}
+  /** How far a page is, in percent: `high` = by High quality. */
+  var onProgress: (high: Boolean, percent: Int) -> Unit = { _, _ -> }
   private val main = Handler(Looper.getMainLooper())
-  private val turn = Mutex() // the models read one page at a time
+  /** One page at a time for each translator; High quality writes while Fast does other pages. */
+  private val turns = mapOf(false to Mutex(), true to Mutex())
+  private val starting = Mutex()
   private val folder = File(context.cacheDir, "translated-pages")
   private var web: WebView? = null
   private var pair = ""
   @Volatile private var target = ""
   private var opened = CompletableDeferred<Unit>()
   private var ready = CompletableDeferred<Unit>()
-  private var result: CompletableDeferred<ByteArray?>? = null
-  @Volatile private var page: File? = null
+  private class Job(val file: File, val high: Boolean, val result: CompletableDeferred<ByteArray?>)
+  /** Under way, by number; WebView's own thread reads the files. */
+  private val jobs = ConcurrentHashMap<Int, Job>()
+  private var number = 0
 
   /** The file to show for the page at [path], or null when it has nothing to translate. */
   /** `high`: this page by High quality; `both`: the small translator is wanted beside it. */
@@ -48,14 +53,18 @@ class PageTranslator(private val context: Context, private val title: String, pr
     val source = File(path)
     val kept = withContext(Dispatchers.IO) { File(folder, name(source, from, if (high) "$to+" else to)) }
     kept(kept)?.let { return it.ifEmpty { null } }
-    return turn.withLock {
+    return turns.getValue(high).withLock {
       kept(kept)?.let { return it.ifEmpty { null } } // the page ahead was this one
-      start(from, to, high || both, both)
-      val wait = CompletableDeferred<ByteArray?>()
-      result = wait
-      page = source
-      web?.evaluateJavascript("translate(1, $high)", null)
-      val bytes = wait.await()
+      starting.withLock { start(from, to, high || both, both) }
+      val job = Job(source, high, CompletableDeferred())
+      val id = ++number
+      jobs[id] = job
+      val bytes = try {
+        web?.evaluateJavascript("translate($id, ${JSONObject.quote(source.path)}, $high)", null) ?: throw ReaderException("closed")
+        job.result.await()
+      } finally {
+        jobs.remove(id)
+      }
       withContext(Dispatchers.IO) {
         folder.mkdirs()
         val part = File(folder, kept.name + ".part")
@@ -65,6 +74,16 @@ class PageTranslator(private val context: Context, private val title: String, pr
       }
       if (bytes == null) null else kept.path
     }
+  }
+
+  /** Has a page read while High quality writes another, so that its turn is shorter. */
+  fun readAhead(path: String) {
+    if (web == null || !ready.isCompleted) return
+    val id = ++number
+    val job = Job(File(path), false, CompletableDeferred())
+    jobs[id] = job
+    job.result.invokeOnCompletion { jobs.remove(id) }
+    web?.evaluateJavascript("translate($id, ${JSONObject.quote(path)}, null)", null)
   }
 
   private suspend fun kept(f: File): String? = withContext(Dispatchers.IO) {
@@ -120,7 +139,7 @@ class PageTranslator(private val context: Context, private val title: String, pr
   private fun serve(request: WebResourceRequest): WebResourceResponse {
     val path = request.url.path.orEmpty()
     val data = if (request.url.host != HOST.substringAfter("//")) null
-    else if (path.startsWith("/page/")) page?.let { runCatching { it.readBytes() }.getOrNull() }
+    else if (path.startsWith("/page/")) jobs[path.substringAfterLast('/').toIntOrNull()]?.let { runCatching { it.file.readBytes() }.getOrNull() }
     else ReaderNative.assetOrNull(path)
     val type = when (path.substringAfterLast('.', "")) {
       "html" -> "text/html"
@@ -137,7 +156,7 @@ class PageTranslator(private val context: Context, private val title: String, pr
     val e = ReaderException(why)
     opened.completeExceptionally(e)
     ready.completeExceptionally(e)
-    result?.completeExceptionally(e)
+    for (j in jobs.values) j.result.completeExceptionally(e)
   }
 
   /** Frees its memory; the next page starts it again. */
@@ -158,7 +177,7 @@ class PageTranslator(private val context: Context, private val title: String, pr
         while (writing.get()) {
           // Its part of the whole, as in manga-worker.js `report`.
           val part = runCatching { ReaderNative.translateWritten() }.getOrDefault(0)
-          main.post { if (writing.get()) onProgress(60 + part * 33 / 100) }
+          main.post { if (writing.get()) onProgress(true, 60 + part * 33 / 100) }
           Thread.sleep(600)
         }
       }
@@ -168,15 +187,15 @@ class PageTranslator(private val context: Context, private val title: String, pr
         main.post { web?.evaluateJavascript("answer($reply)", null) }
       }
     }
-    @JavascriptInterface fun progress(percent: Int) { main.post { onProgress(percent) } }
+    @JavascriptInterface fun progress(id: Int, percent: Int) { main.post { jobs[id]?.let { onProgress(it.high, percent) } } }
     @JavascriptInterface fun ready() { main.post { ready.complete(Unit) } }
     @JavascriptInterface fun broken(why: String) { main.post { fail(why); close() } }
-    @JavascriptInterface fun failed(id: Int, why: String) { main.post { result?.completeExceptionally(ReaderException(why)) } }
+    @JavascriptInterface fun failed(id: Int, why: String) { main.post { jobs[id]?.result?.completeExceptionally(ReaderException(why)) } }
     @JavascriptInterface fun done(id: Int, page: String, ms: String) {
       val bytes = if (page.isEmpty()) null else Base64.decode(page, Base64.DEFAULT)
       main.post {
         log("page translated: $ms")
-        result?.complete(bytes)
+        jobs[id]?.result?.complete(bytes)
       }
     }
   }

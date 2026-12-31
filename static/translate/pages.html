@@ -6,9 +6,11 @@
   // /model/... and /page/... itself. `host` is its JavaScript interface.
   const worker = new Worker("/translate/manga-worker.js");
   const waiting = new Map();
+  /** The app's number for the page, by the worker's. */
+  const pages = new Map();
   let next = 1;
   worker.onmessage = ({ data }) => {
-    if (data.progress !== undefined) return host.progress(Math.round(data.progress * 100));
+    if (data.progress !== undefined) return host.progress(pages.get(data.id) ?? 0, Math.round(data.progress * 100));
     waiting.get(data.id)?.(data); waiting.delete(data.id);
   };
   worker.onerror = (e) => host.broken(e.message || "The translator stopped");
@@ -52,10 +54,12 @@
   /** From the app: `{ texts }` or `{ error }`. */
   const answer = (r) => outside?.postMessage(r);
 
-  async function translate(id, high) {
+  /** `key` names the page: both translators work from one reading of it. `high` null: only reads it. */
+  async function translate(id, key, high) {
     try {
       const page = await file("/page/" + id);
-      const r = await ask({ page, high }, [page]);
+      pages.set(next, id);
+      const r = await ask({ page, key, high }, [page]);
       if (!r.page) return host.done(id, "", JSON.stringify(r.ms));
       const reader = new FileReader();
       reader.onload = () => host.done(id, reader.result.slice(reader.result.indexOf(",") + 1), JSON.stringify(r.ms));
