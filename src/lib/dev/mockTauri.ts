@@ -180,6 +180,7 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
   downloads_state: () => ({ active: [], queue: [], paused: false }),
   downloads_size: () => 0,
   downloads_location: () => ({ path: "/preview/downloads", isDefault: true }),
+  day_reading: () => ({ titles: [["Lord of the Mysteries", 6], ["Omniscient Reader's Viewpoint", 3], ["Pepper & Carrot", 2], ["Shadow Slave", 1], ["Super Gene", 1]].map(([title, chapters]) => ({ title, chapters })), seconds: 5000 }),
   library_stats: () => ({
     novels: library.filter((n) => n.kind === "novel").length,
     manga: library.filter((n) => n.kind === "manga").length,

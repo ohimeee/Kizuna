@@ -192,6 +192,19 @@ pub struct Category {
     pub sort: i64,
 }
 
+#[derive(Debug, Serialize)]
+pub struct DayTitle {
+    pub title: String,
+    pub chapters: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DayReading {
+    pub titles: Vec<DayTitle>,
+    /// Time spent reading; 0 also for days before screen time was counted.
+    pub seconds: i64,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Stats {
@@ -952,6 +965,23 @@ impl Db {
     }
 
     /// Screen time per day from `since_day` on, plus all-time totals and the first tracked day.
+    /// One day of the reading calendar: what was read between two moments, most chapters first, and that
+    /// day's screen time. History keeps a chapter's last read time only, as the calendar's counts do.
+    pub fn day_reading(&self, from_ms: i64, to_ms: i64, day: &str) -> Result<DayReading> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT COALESCE(NULLIF(n.custom_title, ''), n.title), COUNT(*) AS c
+             FROM history h JOIN chapters ch ON ch.id = h.chapter_id JOIN novels n ON n.id = ch.novel_id
+             WHERE h.last_read >= ?1 AND h.last_read < ?2 GROUP BY n.id ORDER BY c DESC, MAX(h.last_read) DESC",
+        )?;
+        let titles = stmt.query_map([from_ms, to_ms], |r| Ok(DayTitle { title: r.get(0)?, chapters: r.get(1)? }))?.collect::<rusqlite::Result<_>>()?;
+        let seconds = conn
+            .query_row("SELECT novel_s + manga_s FROM usage WHERE day = ?1", [day], |r| r.get(0))
+            .optional()?
+            .unwrap_or(0);
+        Ok(DayReading { titles, seconds })
+    }
+
     pub fn usage(&self, since_day: &str) -> Result<Usage> {
         let conn = self.conn();
         let mut stmt = conn.prepare_cached("SELECT day, novel_s, manga_s, other_s FROM usage WHERE day >= ?1 ORDER BY day")?;
@@ -1276,6 +1306,12 @@ mod tests {
         assert_eq!(s.top_genres[0].name, "Fantasy");
         assert_eq!(s.top_genres[0].titles, 2, "genres tally case-insensitively");
         assert!(db.stats(now_ms() + 60_000).unwrap().activity.is_empty());
+        // The calendar's card for a day: the same chapters, by title.
+        let day = db.day_reading(0, now_ms() + 60_000, "2026-01-01").unwrap();
+        assert_eq!(day.titles.iter().map(|t| t.chapters).sum::<i64>(), 4);
+        assert!(day.titles.is_sorted_by(|a, b| a.chapters >= b.chapters));
+        assert_eq!(day.seconds, 0, "no screen time that day");
+        assert!(db.day_reading(now_ms() + 60_000, now_ms() + 120_000, "2026-01-01").unwrap().titles.is_empty());
 
         db.add_usage("2026-11-27", 60, 0, 30).unwrap();
         db.add_usage("2026-11-28", 0, 120, 10).unwrap();

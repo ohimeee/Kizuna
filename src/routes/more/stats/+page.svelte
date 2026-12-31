@@ -5,8 +5,11 @@
   import Icon from "$lib/components/Icon.svelte";
   import { flushUsage } from "$lib/usage.svelte";
   import { loadStats, usageTotal, CAL_WEEKS_MAX, MIN_WEEKS, type StatsView } from "$lib/statsView";
-  import { calendar, duration, level, niceMinutes } from "$lib/stats";
-  import { isMobile } from "$lib/platform";
+  import { addDays, calendar, duration, level, niceMinutes } from "$lib/stats";
+  import { isAndroid, isMobile } from "$lib/platform";
+  import { api } from "$lib/api";
+  import * as haptics from "$lib/haptics";
+  import { longpress } from "$lib/longpress";
 
   const device = isMobile ? "this device" : "this PC";
 
@@ -46,8 +49,31 @@
   const cal = $derived(v ? calendar(v.counts, weeks, new Date()) : null);
   const calChapters = $derived(cal ? cal.weeks.flat().reduce((a, c) => a + c.count, 0) : 0);
   const periodLabel = $derived(weeks >= 52 ? "12 months" : `${Math.max(3, Math.round(weeks / 4.35))} months`);
+  // ---- a day's card (Android): hold or tap a square ----
+  type Day = NonNullable<typeof cal>["weeks"][number][number];
+  let picked = $state<{ c: Day; week: number; row: number; read: Awaited<ReturnType<typeof api.dayReading>> | null } | null>(null);
+  async function pickDay(c: Day, week: number, row: number, held = false) {
+    if (c.future) return;
+    if (!held && picked?.c.day === c.day) return void (picked = null);
+    if (held) haptics.selection();
+    picked = { c, week, row, read: null };
+    const read = await api.dayReading(c.date.getTime(), addDays(c.date, 1).getTime(), c.day).catch(() => ({ titles: [], seconds: 0 }));
+    if (picked?.c.day === c.day) picked = { c, week, row, read };
+  }
+  const CARD = 208;
+  /** Beside the square: to its right, or to its left when there's no room; never off the card. */
+  const place = $derived.by(() => {
+    if (!picked) return "";
+    const step = cell + GAP, x = 42 + picked.week * step, room = calWidth - 36;
+    const left = x + cell + 8 + CARD <= room ? x + cell + 8 : Math.max(0, x - 8 - CARD);
+    return picked.row < 4 ? `left:${left}px;top:${22 + picked.row * step}px` : `left:${left}px;bottom:${(6 - picked.row) * step}px`;
+  });
+
   const maxOf = (rows: { v: number }[]) => Math.max(1, ...rows.map((r) => r.v));
 </script>
+
+<!-- A tap anywhere else, or scrolling, puts the card away. -->
+<svelte:window onclick={(e) => { if (picked && !(e.target as HTMLElement).closest(".day")) picked = null; }} />
 
 <div class="screen">
   <header class="top-bar">
@@ -145,15 +171,33 @@
               <div class="heat">
                 {#each cal.weeks as week, w}
                   {#each week as c, d}
+                    {#if isAndroid}
+                    <button class="day l{c.future ? 'f' : level(c.count)}" class:picked={picked?.c.day === c.day} style:grid-column={w + 1} style:grid-row={d + 1} disabled={c.future}
+                      aria-label={c.future ? undefined : `${shortDay(c.day)}: ${c.count} chapter${c.count === 1 ? "" : "s"}`}
+                      use:longpress={() => pickDay(c, w, d, true)} onclick={() => pickDay(c, w, d)}></button>
+                    {:else}
                     <i class="l{c.future ? 'f' : level(c.count)}" style:grid-column={w + 1} style:grid-row={d + 1}
                       title={c.future ? "" : `${c.date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}: ${c.count} chapter${c.count === 1 ? "" : "s"}`}></i>
+                    {/if}
                   {/each}
                 {/each}
               </div>
+              {#if picked}
+                <div class="day-card" style="width:{CARD}px;{place}" role="status">
+                  <div class="body-medium when">{picked.c.date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" })}</div>
+                  <div class="body-small muted">{picked.c.count ? `${picked.c.count} chapter${picked.c.count === 1 ? "" : "s"}` : "Nothing read"}{picked.read?.seconds ? ` · ${duration(picked.read.seconds)}` : ""}</div>
+                  {#if picked.read?.titles.length}
+                    <ul>
+                      {#each picked.read.titles.slice(0, 4) as t}<li><span class="name">{t.title}</span><span class="muted">{t.chapters}</span></li>{/each}
+                    </ul>
+                    {#if picked.read.titles.length > 4}<div class="body-small muted">and {picked.read.titles.length - 4} more</div>{/if}
+                  {/if}
+                </div>
+              {/if}
             </div>
             {/if}
             <div class="under">
-              <span class="body-small muted">{isMobile ? "Each square is a day; darker means more chapters read." : "Each square is a day; hover one to see how many chapters you read."}</span>
+              <span class="body-small muted">{isAndroid ? "Each square is a day. Tap or hold one to see what you read." : isMobile ? "Each square is a day; darker means more chapters read." : "Each square is a day; hover one to see how many chapters you read."}</span>
               <span class="legend">Less <i class="l0"></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i> More</span>
             </div>
             <div class="facts">
@@ -247,10 +291,28 @@
   }
 
   /* activity calendar: one hue, light to dark */
-  .cal { display: grid; grid-template-columns: 34px auto; justify-content: start; gap: 6px 8px; }
+  .cal { position: relative; display: grid; grid-template-columns: 34px auto; justify-content: start; gap: 6px 8px; }
   .months { grid-column: 2; display: grid; grid-template-columns: repeat(var(--weeks), var(--cell)); gap: 4px; white-space: nowrap; font-size: 11px; color: var(--on-surface-variant); }
   .wd { display: grid; grid-template-rows: repeat(7, var(--cell)); gap: 4px; font-size: 11px; color: var(--on-surface-variant); align-items: center; }
   .heat { display: grid; grid-template-columns: repeat(var(--weeks), var(--cell)); grid-template-rows: repeat(7, var(--cell)); gap: 4px; }
+  .day { padding: 0; border: none; border-radius: 4px; background: var(--surface-container-highest); }
+  .day.picked { outline: 2px solid var(--on-surface); outline-offset: 1px; }
+  .day-card {
+    position: absolute;
+    z-index: 5;
+    padding: 12px 14px;
+    border-radius: var(--radius-m);
+    background: var(--surface-container-highest);
+    color: var(--on-surface);
+    box-shadow: 0 4px 16px rgb(0 0 0 / 0.35);
+    animation: day-in 120ms var(--ease);
+    pointer-events: none; /* the squares under it can be picked next */
+  }
+  @keyframes day-in { from { opacity: 0; transform: scale(0.96); } }
+  .when { font-weight: 500; }
+  .day-card ul { margin: 8px 0 0; padding: 0; list-style: none; }
+  .day-card li { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; line-height: 1.6; }
+  .day-card .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .heat i, .legend i { border-radius: 4px; background: var(--surface-container-highest); }
   .l1 { background: color-mix(in srgb, var(--primary) 30%, var(--surface-container-highest)) !important; }
   .l2 { background: color-mix(in srgb, var(--primary) 55%, var(--surface-container-highest)) !important; }

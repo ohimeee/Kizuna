@@ -277,6 +277,7 @@ export const api = {
   historyRemove: (novelId: number) => invoke<void>("history_remove", { novelId }),
   historyClear: () => invoke<void>("history_clear"),
   libraryStats: (sinceMs: number) => invoke<LibraryStats>("library_stats", { sinceMs }),
+  dayReading: (fromMs: number, toMs: number, day: string) => invoke<{ titles: { title: string; chapters: number }[]; seconds: number }>("day_reading", { fromMs, toMs, day }),
   usageAdd: (day: string, novel: number, manga: number, other: number) => invoke<void>("usage_add", { day, novel, manga, other }),
   usageGet: (sinceDay: string) => invoke<Usage>("usage_get", { sinceDay }),
   updatesList: () => invoke<UpdateItem[]>("updates_list"),

@@ -525,6 +525,11 @@ pub async fn usage_get(state: Shared<'_>, since_day: String) -> CmdResult<crate:
 }
 
 #[tauri::command]
+pub async fn day_reading(state: Shared<'_>, from_ms: i64, to_ms: i64, day: String) -> CmdResult<crate::db::DayReading> {
+    blocking(&state, move |s| s.db.day_reading(from_ms, to_ms, &day)).await
+}
+
+#[tauri::command]
 pub async fn library_stats(state: Shared<'_>, since_ms: i64) -> CmdResult<crate::db::Stats> {
     blocking(&state, move |s| s.db.stats(since_ms)).await
 }

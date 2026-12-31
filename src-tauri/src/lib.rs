@@ -232,6 +232,7 @@ pub fn run() {
             commands::history_list,
             commands::history_remove,
             commands::history_clear,
+            commands::day_reading,
             commands::library_stats,
             commands::usage_add,
             commands::usage_get,
