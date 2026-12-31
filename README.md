@@ -183,13 +183,13 @@ Everything goes through GitHub (a free account is all you need), or the in-app r
 <details>
 <summary>Requirements and commands</summary>
 
-You need Node.js 20 or later, Rust (stable) with the `aarch64-linux-android` and `x86_64-linux-android`
-targets, the Android SDK and NDK, and JDK 17 or later.
+You need Node.js 20 or later, Rust (stable) with the `aarch64-linux-android`,
+`armv7-linux-androideabi` and `x86_64-linux-android` targets, the Android SDK and NDK, and JDK 17 or later.
 
 ```sh
 npm install
 bash scripts/android-build.sh release x86_64 --install   # debug build on an emulator
-bash scripts/android-build.sh ship aarch64               # release APK for a phone
+bash scripts/android-build.sh ship aarch64               # release APK for a phone (armv7 for 32-bit ones)
 npm test                                                 # frontend tests (in src-tauri/: cargo test --lib)
 ```
 

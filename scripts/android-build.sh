@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the Android APK on this Windows PC (Git Bash).
-#   scripts/android-build.sh [debug|release|ship] [x86_64|aarch64] [--install]
+#   scripts/android-build.sh [debug|release|ship] [x86_64|aarch64|armv7] [--install]
 # debug = unoptimised Rust (fast to build, slow to run); release = optimised Rust core. Both make
 # Gradle's debug variant: debuggable (adb run-as works) and signed with the debug key.
 # ship = what gets published: optimised Rust, Gradle's release variant (not debuggable, R8),
@@ -27,6 +27,7 @@ export BINDGEN_EXTRA_CLANG_ARGS="--sysroot=$TOOLCHAIN/sysroot -isystem $(ls -d "
 case "$ARCH" in
   x86_64) RUST_TARGET=x86_64-linux-android; ABI=x86_64; FLAVOR=X86_64 ;;
   aarch64) RUST_TARGET=aarch64-linux-android; ABI=arm64-v8a; FLAVOR=Arm64 ;;
+  armv7) RUST_TARGET=armv7-linux-androideabi; ABI=armeabi-v7a; FLAVOR=Arm ;;
   *) echo "unknown arch $ARCH"; exit 1 ;;
 esac
 
@@ -48,7 +49,7 @@ rm -f "app/src/main/jniLibs/$ABI/libkizuna_desktop_lib.so"
 cp "$ROOT/$LIB" "app/src/main/jniLibs/$ABI/"
 ./gradlew.bat "assemble${FLAVOR}${VARIANT}" -x "rustBuild${FLAVOR}${VARIANT}"
 V=$(echo "$VARIANT" | tr 'A-Z' 'a-z')
-APK="app/build/outputs/apk/$(echo "$ARCH" | sed 's/aarch64/arm64/')/$V/app-$(echo "$ARCH" | sed 's/aarch64/arm64/')-$V.apk"
+APK="app/build/outputs/apk/$(echo "$ARCH" | sed 's/aarch64/arm64/;s/armv7/arm/')/$V/app-$(echo "$ARCH" | sed 's/aarch64/arm64/;s/armv7/arm/')-$V.apk"
 echo "APK: $ROOT/src-tauri/gen/android/$APK"
 if [ "$VARIANT" = Release ]; then
   # The name the old Kotlin app's updater looks for ("-arm64-v8a") and the new one picks per CPU.

@@ -31,7 +31,8 @@ interface GithubRelease {
 /** The release APK for this CPU: arm64 phones, x86_64 emulators, else a universal one. */
 export function pickApk(assets: { name: string; browser_download_url: string }[], arch: string): string | null {
   const apks = assets.filter((a) => a.name.toLowerCase().endsWith(".apk"));
-  const want = arch === "aarch64" ? "arm64" : arch;
+  // "arm" (32-bit) by its full name: on its own it also matches the arm64 APK, which can't install there.
+  const want = arch === "aarch64" ? "arm64" : arch === "arm" ? "armeabi" : arch;
   const hit = apks.find((a) => a.name.toLowerCase().includes(want)) ?? apks.find((a) => a.name.toLowerCase().includes("universal"));
   return hit?.browser_download_url ?? null;
 }

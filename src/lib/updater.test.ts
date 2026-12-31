@@ -17,6 +17,13 @@ describe("pickApk", () => {
     expect(pickApk(assets, "x86_64")).toContain("Kizuna-x86_64-release.apk");
   });
 
+  it("gives 32-bit phones the 32-bit APK, never the arm64 one", () => {
+    const old = [asset("Kizuna-arm64-v8a-release.apk"), asset("Kizuna-x86_64-release.apk")];
+    expect(pickApk([...old, asset("Kizuna-armeabi-v7a-release.apk")], "arm")).toContain("Kizuna-armeabi-v7a-release.apk");
+    expect(pickApk([...old, asset("Kizuna-armeabi-v7a-release.apk")], "aarch64")).toContain("Kizuna-arm64-v8a-release.apk");
+    expect(pickApk(old, "arm")).toBeNull();
+  });
+
   it("falls back to a universal APK, else nothing", () => {
     expect(pickApk([asset("kizuna-beta-0.5.0-universal.apk")], "aarch64")).toContain("universal.apk");
     expect(pickApk([asset("kizuna-beta-0.5.0-x86_64.apk")], "aarch64")).toBeNull();
