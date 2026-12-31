@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -76,6 +77,7 @@ internal fun TranslateSheet(c: ReaderController, session: ReaderSession, onClose
   var percent by remember { mutableIntStateOf(0) }
   var high by remember { mutableStateOf(session.translateHigh) }
   var highOffered by remember { mutableStateOf(false) }
+  var info by remember { mutableStateOf(false) }
 
   LaunchedEffect(high) {
     try {
@@ -128,7 +130,15 @@ internal fun TranslateSheet(c: ReaderController, session: ReaderSession, onClose
       return@Panel
     }
     Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 24.dp)) {
-      Text("Translate", color = Ink, fontSize = 22.sp)
+      Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Text(if (info) "About translation" else "Translate", color = Ink, fontSize = 22.sp)
+        IconButton({ info = !info }) { Icon(if (info) ReaderIcons.Close else ReaderIcons.Info, if (info) "Back" else "About translation", tint = Faint) }
+      }
+      if (info) {
+        BackHandler { info = false }
+        About(highOffered)
+        return@Column
+      }
       Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         val box = Modifier.weight(1f).height(68.dp).clip(RoundedCornerShape(12.dp))
         Side("From", nameOf(from), false, box.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)))
@@ -162,18 +172,25 @@ internal fun TranslateSheet(c: ReaderController, session: ReaderSession, onClose
             c.showIn(to, high)
             onClose()
           } else downloading = true
-        }, wide, enabled = picked != null && !downloading) { Text(if (downloading) "Downloading… $percent%" else "Translate this title") }
+        }, wide, enabled = picked != null && !downloading) { Text(if (downloading) "Downloading… $percent%" else if (picked != null && !picked.here) "Download and translate · ${sizeOf(picked.size)}" else "Translate this title") }
       }
-      val note = Modifier.fillMaxWidth().padding(top = 12.dp)
-      val said = error
-      if (said != null) Text(said, note, color = MaterialTheme.colorScheme.error, fontSize = 13.sp, textAlign = TextAlign.Center)
-      else if (picked != null && !picked.here) {
-        Text("Downloads once, ${sizeOf(picked.size)}, then works offline.", note, color = Faint, fontSize = 13.sp, textAlign = TextAlign.Center)
-      }
-      Text(
-        (if (high) "More accurate, but slower, and it uses more battery. " else "Read and translated on your phone. ") + "Names and jokes can come out wrong, and text drawn over the art stays as it is.",
-        note, color = Faint, fontSize = 13.sp, textAlign = TextAlign.Center,
-      )
+      error?.let { Text(it, Modifier.fillMaxWidth().padding(top = 12.dp), color = MaterialTheme.colorScheme.error, fontSize = 13.sp, textAlign = TextAlign.Center) }
+    }
+  }
+}
+
+@Composable
+private fun About(high: Boolean) {
+  val lines = listOfNotNull(
+    "Fast" to "A page in seconds. Mozilla's translator, about 25 MB per language, plus about 24 MB once to read pages.",
+    if (high) "High quality" to "More accurate, but slower, and it uses more battery. Tencent's Hy-MT3, 1.3 GB once for every language." else null,
+    "What stays as it is" to "Sound effects and lettering that's part of the art, the title's logo and credits.",
+    "Private and offline" to "Everything is read and translated on your phone. Names and jokes can come out wrong.",
+  )
+  Column(Modifier.padding(top = 8.dp), Arrangement.spacedBy(14.dp)) {
+    for ((title, text) in lines) Column {
+      Text(title, color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+      Text(text, color = Faint, fontSize = 14.sp)
     }
   }
 }

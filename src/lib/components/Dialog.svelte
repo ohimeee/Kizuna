@@ -8,6 +8,7 @@
     title,
     children,
     header,
+    corner,
     actions,
     width = 400,
   }: {
@@ -16,6 +17,8 @@
     children: Snippet;
     /** Stays in place between the title and the scrolling content; hairlines then mark where that begins and ends. */
     header?: Snippet;
+    /** A button at the end of the title's row. */
+    corner?: Snippet;
     actions?: Snippet;
     width?: number;
   } = $props();
@@ -37,7 +40,8 @@
   <div class="scrim" onclick={() => (open = false)}>
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="dialog" bind:this={el} style:width="{width}px" use:sheetDrag={() => (open = false)} onclick={(e) => e.stopPropagation()} role="dialog" tabindex="-1" aria-modal="true" aria-label={title}>
-      <h2 class="title-large">{title}</h2>
+      {#if corner}<div class="title-row"><h2 class="title-large">{title}</h2>{@render corner()}</div>
+      {:else}<h2 class="title-large">{title}</h2>{/if}
       {#if header}{@render header()}{/if}
       <div class="content body-medium" class:framed={!!header}>{@render children()}</div>
       {#if actions}<div class="actions">{@render actions()}</div>{/if}
@@ -71,6 +75,8 @@
   h2 {
     margin: 0 0 16px;
   }
+  .title-row { display: flex; align-items: center; justify-content: space-between; margin: -8px -12px 8px 0; }
+  .title-row h2 { margin: 0; }
   .content {
     min-height: 0; /* lets the content shrink and scroll inside the dialog's max-height */
     overflow-y: auto;

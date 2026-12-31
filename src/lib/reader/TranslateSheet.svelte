@@ -71,6 +71,8 @@
 
   // The language list replaces the sheet's content while picking; the ones on the phone come first.
   let picking = $state(false);
+  let info = $state(false);
+  const gigabytes = $derived(`${((languages.high?.size ?? 0) / 1e9).toFixed(1)} GB`);
   let find = $state("");
   const found = $derived(options.filter(([, n]) => n.toLowerCase().includes(find.trim().toLowerCase())));
   const groups = $derived([
@@ -86,7 +88,11 @@
   </div>
 {/snippet}
 
-<Dialog bind:open title={picking ? "Translate to" : "Translate"} header={picking ? search : undefined}>
+{#snippet about()}
+  <button class="icon-btn" title={info ? "Back" : "About translation"} aria-pressed={info} onclick={() => (info = !info)}><Icon name={info ? "close" : "info"} /></button>
+{/snippet}
+
+<Dialog bind:open title={picking ? "Translate to" : info ? "About translation" : "Translate"} header={picking ? search : undefined} corner={picking ? undefined : about}>
   {#if picking}
     <div class="langs">
       {#each groups as g (g.title)}
@@ -103,6 +109,20 @@
         <p class="nothing">No language called "{find.trim()}"</p>
       {/each}
     </div>
+  {:else if info}
+    <dl>
+      <dt>Fast</dt>
+      <dd>A chapter in seconds. Mozilla's translator, {to ? `${megabytes(to)} MB` : "about 25 MB"} per language.</dd>
+      {#if languages.highFor(to)}
+        <dt>High quality</dt>
+        <dd>More accurate, but a chapter can take several minutes and it uses more battery. Tencent's Hy-MT3, {gigabytes} once for every language.</dd>
+        <dt>Show Fast first</dt>
+        <dd>Read the fast translation right away; the better one takes its place where you're not looking. Off: you see the original until High quality is ready.</dd>
+      {/if}
+      <dt>Private and offline</dt>
+      <dd>Everything is translated on your phone. Names and jokes can come out wrong.</dd>
+    </dl>
+    {#if languages.high?.here && !(on && high)}<button class="btn text remove" onclick={() => remove("high")}><Icon name="delete" size={18} />Delete High quality ({gigabytes})</button>{/if}
   {:else}
     <div class="pair">
       <div class="side"><span class="label-medium">From</span><span class="title-medium">{languageName(source)}</span></div>
@@ -122,7 +142,7 @@
     {/if}
     {#if high}
       <label class="first-fast">
-        <span><span class="body-large">Show Fast first</span><span class="body-small">{settings.values.translateFastFirst ? "Read right away; the better text takes its place as you go" : "Wait for High quality and see the original until then"}</span></span>
+        <span class="body-large">Show Fast first</span>
         <input type="checkbox" role="switch" checked={settings.values.translateFastFirst} onchange={(e) => settings.set("translateFastFirst", e.currentTarget.checked)} />
         <span class="switch"></span>
       </label>
@@ -131,16 +151,10 @@
       <button class="btn tonal main" onclick={() => { onturn(false); open = false; }}>Show original</button>
     {:else}
       <button class="btn main" disabled={!to || !!languages.downloading} onclick={start}>
-        {#if languages.downloading}<div class="spinner small"></div>Downloading… {Math.round(languages.progress * 100)}%{:else}Translate this novel{/if}
+        {#if languages.downloading}<div class="spinner small"></div>Downloading… {Math.round(languages.progress * 100)}%{:else if !here}<Icon name="download" size={18} />Download and translate · {high ? gigabytes : `${megabytes(to)} MB`}{:else}Translate this novel{/if}
       </button>
     {/if}
-    {#if error}<p class="note err" role="alert">{error}</p>
-    {:else if high}
-      <p class="note">{here ? "" : `Downloads once, ${((languages.high?.size ?? 0) / 1e9).toFixed(1)} GB, for every language. `}More accurate but slow: a chapter can take several minutes, and it uses more battery.</p>
-      {#if here && !on}<button class="btn text remove" onclick={() => remove("high")}>Delete High quality ({((languages.high?.size ?? 0) / 1e9).toFixed(1)} GB)</button>{/if}
-    {:else if to && !here}<p class="note">{languageName(to)} downloads once, {megabytes(to)} MB, then works offline.</p>
-    {/if}
-    <p class="note">Translated on your phone, by {high ? "Tencent's Hy-MT3" : "Mozilla's translator"}. Names and jokes can come out wrong.</p>
+    {#if error}<p class="note err" role="alert">{error}</p>{/if}
   {/if}
 </Dialog>
 
@@ -173,9 +187,7 @@
   .quality { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 16px; border: 1px solid var(--outline-variant); border-radius: 22px; overflow: hidden; }
   .quality button { height: 44px; border: none; background: none; color: var(--on-surface-variant); font-weight: 500; }
   .quality button.on { background: var(--secondary-container); color: var(--on-secondary-container); }
-  .first-fast { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px; margin: -4px 0 16px; color: var(--on-surface); }
-  .first-fast > span:first-child { display: flex; flex-direction: column; gap: 2px; }
-  .first-fast .body-small { color: var(--on-surface-variant); }
+  .first-fast { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 48px; margin: -4px 4px 16px; color: var(--on-surface); }
   .first-fast input {
     position: absolute;
     opacity: 0;
@@ -204,10 +216,12 @@
   }
   input:checked + .switch { background: var(--primary); border-color: var(--primary); }
   input:checked + .switch::after { left: 22px; top: 2px; width: 24px; height: 24px; background: var(--on-primary); }
-  .remove { display: block; margin: 4px auto 0; }
+  .remove { display: flex; margin: 16px auto 0; }
+  dl { margin: 0; }
+  dt { color: var(--on-surface); font-weight: 500; }
+  dd { margin: 2px 0 14px; line-height: 1.45; }
   .main { width: 100%; height: 48px; justify-content: center; border-radius: 24px; }
   .note { margin: 12px 0 0; font-size: 13px; line-height: 1.45; text-align: center; }
-  .note + .note { margin-top: 4px; }
   .err { color: var(--error); }
 
   .find { display: flex; align-items: center; gap: 4px; margin: -4px 0 12px -12px; }
