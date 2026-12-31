@@ -12,7 +12,7 @@ const BATCH = 6;
  *  `TOGETHER`); each shows as soon as it's written. */
 const HIGH_CHARACTERS = 1200;
 /** Chapters whose work so far is remembered (the open one, the next, and a couple left halfway). */
-const MAX_JOBS = 4;
+const MAX_JOBS = 8; // each chapter can have two: Fast and High quality
 
 export const RTL = new Set(["ar", "fa", "he", "ug", "ur"]);
 
@@ -195,12 +195,14 @@ class Languages {
   }
 
   /** A language's small translator, or with "high" the big one. */
-  async download(to: string) {
+  async download(to: string, also = "") {
     this.downloading = to;
     this.progress = 0;
     const stop = await listen<[number, number]>("translate-progress", (e) => (this.progress = e.payload[0] / Math.max(1, e.payload[1])));
     try {
       if (to === "high") await api.translateHighDownload();
+      // The small one too (some 25 MB): it shows the chapter while the big one works.
+      if (to === "high") await api.translateDownload(this.from, also);
       else await api.translateDownload(this.from, to);
       await this.refresh(this.from);
     } finally {

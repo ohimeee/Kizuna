@@ -308,6 +308,7 @@ function mend(word) {
       const w = word.slice(0, i) + b + word.slice(i + a.length), s = likely(w) - (/\d/.test(a) ? 0 : 1);
       if (s > score) { best = w; score = s; }
     }
+    if (word.startsWith("ll") && likely("i" + word) - 1 > score) { best = "i" + word; score = likely(best) - 1; } // "ILLUSORY" without its first stroke
     // Only for a word that is surely better: a name is unlikely too.
     if (/\d/.test(word) ? score > is + 2 : score > is + 10 || (score > is + 4 && score > -13)) { word = best; is = score; }
   }
@@ -404,7 +405,7 @@ function stuck(said, out) {
   return (again.test(out) && !again.test(said)) || out.length > 60 + said.length * 6;
 }
 
-const SITE = /\b[\w-]+\.\s?(com|net|org|io|gg|me|to|cc|xyz)\b|https?:|www\.|@\w|\bdiscord(\.(gg|com)| server)|\b(join|our) discord|\b(patreon|ko-?fi|mangadex|(asura|flame|reaper|luminous)\s?(scans|comics))\b/i;
+const SITE = /\b[\w-]{3,}\.\s?(com|net|org)\b|^\W*[\w-]{3,}\.(io|gg|me|to|cc|xyz)(\/\S*)?\W*$|https?:|www\.|@\w|\bdiscord(\.(gg|com)| server)|\b(join|our) discord|\b(patreon|ko-?fi|mangadex|(asura|flame|reaper|luminous)\s?(scans|comics))\b/i;
 // Words that hardly ever stand in a story by themselves, and words that are credits only in the short form of credits.
 const CREDIT = /\b(translat(or|ors|ion|ions|ed by)|typeset(ter|ting)?|proof-?read(er|ing)?|redraw(er|s|ing)?|clean(er|ing) ?:|raws?( provider)? ?:|scans?|scanlat\w+|illustrat(ion|or|ed by)|adaptation|created by|published by|publisher|publishing|all rights reserved|serialized|quality check(er)?|webtoon|line webtoon|kakao\w*|naver|redice)\b/i;
 const CREDIT_SHORT = /\b(original|art|story|author|artist|writer|written by|studio|editor|cleaner|comics?|manga|media|entertainment|by)\b/gi;
@@ -489,7 +490,7 @@ async function translatePage(bytes) {
     // The line finder stops short of dots that lead in or trail off: as far as the text's own box goes, up to a letter's height.
     if (!upright && f.kind === TEXT_IN_BUBBLE) {
       const a = boxes[0], z = boxes.at(-1);
-      if (!a.tilt) a[0] -= Math.max(0, Math.min(height(a), a[0] - f.box[0]));
+      if (!a.tilt) a[0] -= Math.max(0, Math.min(height(a) * 0.5, a[0] - f.box[0]));
       if (!z.tilt) z[2] += Math.max(0, Math.min(height(z), f.box[2] - z[2]));
     }
     const got = [];
@@ -497,7 +498,7 @@ async function translatePage(bytes) {
     for (let k = 0; k < boxes.length; k++) {
       const b = boxes[k];
       let r = await readLine(page, b);
-      const long = Math.max(b[2] - b[0], b[3] - b[1]) / height(b), doubt = known && !sane(r.text), each = long / Math.max(1, r.text.length), tight = (doubt && each < 0.38) || (known && r.sure < 0.93 && each < 0.33);
+      const long = Math.max(b[2] - b[0], b[3] - b[1]) / height(b), doubt = known && !sane(r.text), each = long / Math.max(1, r.text.length), tight = (doubt && r.sure < 0.96 && each < 0.38) || (known && r.sure < 0.93 && each < 0.33);
       if ((tight || (r.sure < (doubt ? 0.85 : 0.75) && (!r.text || /\p{L}/u.test(r.text)))) && (f.kind === TEXT_IN_BUBBLE || inside)) {
         // Unsure: once more made wider, for tall narrow lettering, or with some space around it, in case the box cut into the letters.
         const narrow = tight || long < 5, again = await readLine(page, b, narrow ? 0 : 0.12, narrow ? 2.2 : 1);
@@ -511,6 +512,15 @@ async function translatePage(bytes) {
         if (rows.length < 2) break;
         inRows(rows);
         boxes.splice(0, 1, ...rows);
+        k = -1;
+      }
+      if (k === boxes.length - 1 && !near && boxes.length > 2 && !got.some((r) => r.sure > 0.7)) got.length = 0;
+      if (k === boxes.length - 1 && !got.length && !near && known && f.kind === TEXT_IN_BUBBLE) {
+        // Nothing but scraps: letters too large to be seen whole, so once more from further off.
+        near = true;
+        const rows = await findLines(page, f.box, 0.5);
+        inRows(rows);
+        boxes.splice(0, boxes.length, ...rows);
         k = -1;
       }
     }

@@ -35,7 +35,7 @@
     error = null;
     const target = to;
     try {
-      if (!here) await languages.download(high ? "high" : target);
+      if (!here) await (high ? languages.download("high", target) : languages.download(target));
       await settings.set("translateTo", target);
       onturn(true);
       open = false;

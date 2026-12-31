@@ -21,7 +21,7 @@
   import { progressPercent, splitNovelParagraphs, withChapterTitle } from "$lib/reader/paragraphs";
   import { chapterText, prefetchChapterText } from "$lib/reader/chapterText";
   import TranslateSheet from "$lib/reader/TranslateSheet.svelte";
-  import { baseLanguage, keptAs, languageName, RTL, translateRest, translationSoFar } from "$lib/reader/translate.svelte";
+  import { baseLanguage, keptAs, languageName, languages, RTL, translateRest, translationSoFar } from "$lib/reader/translate.svelte";
   import { stopTranslator } from "$lib/reader/translateEngine";
   import { toast } from "$lib/components/Toasts.svelte";
   import { paragraphHtml, paragraphText, type TextHighlight } from "$lib/reader/richtext";
@@ -101,6 +101,8 @@
   let translating = $state(false);
   const translateOn = $derived(isAndroid && !!chapter && !!s.translateTo && s.translateTo !== sourceLang && s.translateNovels.includes(chapter.novelId));
   let translateGen = 0;
+  /** The open chapter's translation isn't finished: the next one waits for it. */
+  let working = false;
   const high = $derived(s.translateQuality === "high");
   const kept = $derived(keptAs(s.translateTo, high));
 
@@ -108,14 +110,60 @@
     if (!chapter) return;
     const gen = ++translateGen;
     const wanted = () => gen === translateGen && translateOn && !loading;
-    const id = chapter.id, to = s.translateTo, text = original;
-    translating = true;
+    const job = { chapterId: chapter.id, source: sourceLang, to: s.translateTo, paragraphs: original, from: () => firstVisible, wanted };
+    const best = high;
+    translating = working = true;
     try {
-      await translateRest({ chapterId: id, source: sourceLang, to, high, paragraphs: text, from: () => firstVisible, wanted, onDone: (i, t) => (paragraphs[i] = t) });
+      if (best) {
+        // The small translator has the whole chapter in seconds: read that until the better one is there.
+        const done = await translationSoFar(job.chapterId, keptAs(job.to, true), job.paragraphs);
+        if (done.some((t) => t === undefined) && (await smallIsHere(job.to))) {
+          await translateRest({ ...job, high: false, onDone: (i, t) => { if (done[i] === undefined) paragraphs[i] = t; } });
+          stopTranslator(); // its memory is worth more to the big one
+          if (wanted()) translating = false;
+        }
+      }
+      await translateRest({ ...job, high: best, onDone: best ? improve : (i, t) => (paragraphs[i] = t) });
     } catch (e) {
-      if (gen === translateGen && isAndroid) toast(`Couldn't translate to ${languageName(to)}: ${errorText(e)}`);
+      if (gen === translateGen && isAndroid) toast(`Couldn't translate to ${languageName(job.to)}: ${errorText(e)}`);
     } finally {
-      if (gen === translateGen) translating = false;
+      if (gen === translateGen) translating = working = false;
+    }
+  }
+
+  /** What there is of a chapter: the better text, else the small translator's. */
+  async function bestSoFar(id: number) {
+    const best = await translationSoFar(id, kept, original);
+    if (!high || best.every((t) => t !== undefined)) return best;
+    const small = await translationSoFar(id, keptAs(s.translateTo, false), original);
+    return best.map((t, i) => t ?? small[i]);
+  }
+
+  async function smallIsHere(to: string) {
+    if (languages.from !== sourceLang || !languages.all) await languages.refresh(sourceLang).catch(() => {});
+    return !!languages.get(to)?.here;
+  }
+
+  /** Better text for paragraphs on the screen, which mustn't change while they're being read: it goes
+   *  in once they're out of sight. */
+  const better = new Map<number, string>();
+  function onScreen(i: number) {
+    const el = scroller?.querySelector<HTMLElement>(`[data-i="${i}"]`);
+    if (!el || !scroller) return false;
+    return el.offsetTop + el.offsetHeight > scroller.scrollTop && el.offsetTop < scroller.scrollTop + scroller.clientHeight;
+  }
+  function improve(i: number, text: string) {
+    // Still in its own language: anything is better than nothing.
+    if (paragraphs[i] !== original[i] && onScreen(i)) better.set(i, text);
+    else {
+      better.delete(i);
+      paragraphs[i] = text;
+    }
+  }
+  function improveUnseen() {
+    for (const [i, text] of better) if (!onScreen(i)) {
+      better.delete(i);
+      paragraphs[i] = text;
     }
   }
 
@@ -132,8 +180,9 @@
     if (!chapter || loading || error) return;
     const at = firstVisible;
     const gen = ++translateGen;
-    translating = false;
-    const done = translateOn ? await translationSoFar(chapter.id, kept, original) : [];
+    translating = working = false;
+    better.clear();
+    const done = translateOn ? await bestSoFar(chapter.id) : [];
     if (gen !== translateGen) return;
     paragraphs = original.map((p, i) => done[i] ?? p);
     await tick();
@@ -159,12 +208,16 @@
   /** The next chapter, translated while this one is still being read. */
   async function translateAhead(c: Chapter) {
     const from = chapter?.id;
-    const wanted = () => translateOn && !translating && !loading && chapter?.id === from;
+    const wanted = () => translateOn && !working && !loading && chapter?.id === from;
     try {
       const text = withChapterTitle(c.name, splitNovelParagraphs(await chapterText(c.id)));
-      await translationSoFar(c.id, kept, text);
-      while (translating && chapter?.id === from) await new Promise((r) => setTimeout(r, 500));
-      await translateRest({ chapterId: c.id, source: sourceLang, to: s.translateTo, high, paragraphs: text, from: () => 0, wanted });
+      while (working && chapter?.id === from) await new Promise((r) => setTimeout(r, 500));
+      const job = { chapterId: c.id, source: sourceLang, to: s.translateTo, paragraphs: text, from: () => 0, wanted };
+      for (const best of high ? [false, true] : [false]) {
+        if (!best && high && !(await smallIsHere(job.to))) continue;
+        await translationSoFar(c.id, keptAs(job.to, best), text);
+        await translateRest({ ...job, high: best });
+      }
     } catch { /* it's translated when it opens */ }
   }
 
@@ -199,7 +252,8 @@
     const cameBack = goingBack;
     goingBack = false;
     translateGen++;
-    translating = false;
+    translating = working = false;
+    better.clear();
     loading = true;
     error = null;
     showChapterList = false;
@@ -227,7 +281,7 @@
       await font;
       if (gen !== loadGen) return;
       original = withChapterTitle(ch.name, splitNovelParagraphs(text));
-      const done = translateOn ? await translationSoFar(ch.id, kept, original) : [];
+      const done = translateOn ? await bestSoFar(ch.id) : [];
       if (gen !== loadGen) return;
       paragraphs = original.map((p, i) => done[i] ?? p);
       loading = false;
@@ -268,6 +322,7 @@
     }
     firstVisible = Math.max(0, found);
     prefetchNextAtHalf();
+    if (better.size) improveUnseen();
     scheduleSave();
   }
 
