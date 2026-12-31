@@ -1,10 +1,10 @@
 // Translates a comic page: finds the speech bubbles, reads their lines, translates them and letters
 // the page again. Models: ogkalu's comic bubble detector and PaddleOCR (both Apache 2.0), downloaded
 // by the app (src-tauri/src/translate.rs); translation by mt.js.
-// In:  { id, load: { detect, lines, read, letters, from, to, steps } }
+// In:  { id, load: { detect, lines, read, letters, from, to, steps, title? } } (title: the series, so that its logo is left alone)
 //      { id, page: ArrayBuffer }
 // Out: { id, ok } | { id, page: ArrayBuffer | null, bubbles, ms } (null: nothing to translate) | { id, error }
-importScripts("/translate/ort/ort.wasm.min.js", "/translate/mt.js");
+importScripts("/translate/ort/ort.wasm.min.js", "/translate/mt.js", "/translate/lettering.js");
 ort.env.wasm.numThreads = 1; // more would need cross-origin isolation, which a WebView can't have
 ort.env.wasm.wasmPaths = "/translate/ort/";
 ort.env.logLevel = "fatal";
@@ -17,10 +17,10 @@ const PIECE = 2;
 const OVERLAP = 0.6;
 
 const mt = new MozillaTranslator();
-let detect, lines, read, letters, from, to, font, known;
+let detect, lines, read, letters, from, to, title = "", known;
 
 async function load(o) {
-  const session = (model) => ort.InferenceSession.create(new Uint8Array(model), { executionProviders: ["wasm"], graphOptimizationLevel: "all", logSeverityLevel: 3 });
+  const session = (model) => ort.InferenceSession.create(new Uint8Array(model), { executionProviders: ["wasm"], graphOptimizationLevel: "all", logSeverityLevel: 3, enableCpuMemArena: false, enableMemPattern: false });
   if (o.detect) detect = await session(o.detect);
   if (o.lines) lines = await session(o.lines);
   if (o.read) {
@@ -28,37 +28,48 @@ async function load(o) {
     letters = o.letters;
   }
   ({ from, to } = o);
+  title = o.title ?? "";
   if (o.steps) {
     known = JOINED.test(from) || from === "ko" ? null : pieces(o.steps[0].vocabs[0]);
     await mt.load(o.steps);
   }
-  font ??= new FontFace("Lettering", "url(/fonts/ComicNeue-Bold.ttf)").load().then((f) => self.fonts.add(f)).catch(() => {});
-  await font;
 }
 
 const canvas = (w, h) => new OffscreenCanvas(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)));
 
+let desk;
+/** An empty corner of one canvas kept for all the small pictures: a new one for each line fills the memory. */
+function scratch(w, h) {
+  if (!desk || desk.canvas.width < w || desk.canvas.height < h) {
+    desk = canvas(Math.max(w, desk?.canvas.width ?? 640), Math.max(h, desk?.canvas.height ?? 640)).getContext("2d", { willReadFrequently: true });
+    desk.imageSmoothingQuality = "high";
+  }
+  desk.setTransform(1, 0, 0, 1, 0, 0);
+  desk.clearRect(0, 0, w, h);
+  return desk;
+}
+
 /** Part of the page, scaled to w x h, as RGBA. */
 function pixels(page, x, y, sw, sh, w, h, turn = false) {
-  const c = canvas(w, h), g = c.getContext("2d", { willReadFrequently: true });
-  g.imageSmoothingQuality = "high";
+  const g = scratch(w, h);
   if (turn) {
     // A column of text, laid on its side (anticlockwise), as the reader was taught.
     g.translate(0, h);
     g.rotate(-Math.PI / 2);
     g.drawImage(page, x, y, sw, sh, 0, 0, h, w);
+    g.setTransform(1, 0, 0, 1, 0, 0);
   } else g.drawImage(page, x, y, sw, sh, 0, 0, w, h);
   return g.getImageData(0, 0, w, h).data;
 }
 
 /** A slanted line set level. */
 function level(page, t, w, h) {
-  const c = canvas(w, h), g = c.getContext("2d", { willReadFrequently: true });
-  g.imageSmoothingQuality = "high";
+  const g = scratch(w, h);
   g.scale(w / t.w, h / t.h);
   g.translate(t.w / 2, t.h / 2);
   g.rotate(-t.a);
   g.drawImage(page, -t.x, -t.y);
+  g.setTransform(1, 0, 0, 1, 0, 0);
   return g.getImageData(0, 0, w, h).data;
 }
 
@@ -106,10 +117,9 @@ function cut(page) {
 async function findBubbles(page) {
   const W = page.width, H = page.height, found = [], cuts = cut(page), side = cuts.length > 1 ? 2 : 1;
   for (let n = 0; n < cuts.length; n += side) {
-    const pair = cuts.slice(n, n + side), w = DETECT / pair.length, c = canvas(DETECT, DETECT), g = c.getContext("2d", { willReadFrequently: true });
+    const pair = cuts.slice(n, n + side), w = DETECT / pair.length, g = scratch(DETECT, DETECT);
     g.fillStyle = "#fff";
     g.fillRect(0, 0, DETECT, DETECT);
-    g.imageSmoothingQuality = "high";
     // Pieces keep their shape; a whole page is stretched to the square, as the detector was taught.
     const tall = pair.map(([a, b]) => (side === 1 ? DETECT : Math.min(DETECT, ((b - a) * w) / W)));
     pair.forEach(([a, b], i) => g.drawImage(page, 0, a, W, b - a, i * w, 0, w, tall[i]));
@@ -135,18 +145,18 @@ async function findBubbles(page) {
 }
 
 /** The lines of text in a region, as boxes on the page. */
-async function findLines(page, box) {
+async function findLines(page, box, zoom = 1) {
   const pad = 10 + page.width * 0.004, x = Math.max(0, box[0] - pad), y = Math.max(0, box[1] - pad);
   const w = Math.min(page.width, box[2] + pad) - x, h = Math.min(page.height, box[3] + pad) - y;
   // Large letters are found as well in a smaller picture, in much less time; small bubbles have small letters.
-  const scale = Math.min(1.5, 640 / Math.max(w, h), Math.max(1200 / page.width, 240 / Math.min(w, h)));
+  const scale = Math.min(1.5 * zoom, 640 / Math.max(w, h), zoom * Math.max(1200 / page.width, 240 / Math.min(w, h)));
   const tw = Math.max(32, Math.round((w * scale) / 32) * 32), th = Math.max(32, Math.round((h * scale) / 32) * 32);
   const input = tensor(pixels(page, x, y, w, h, tw, th), tw, th, [0.485, 0.456, 0.406], [0.229, 0.224, 0.225], true);
   const map = Object.values(await lines.run({ [lines.inputNames[0]]: input }))[0].data;
   // Connected areas of the map; each is a shrunken line.
-  const seen = new Uint8Array(tw * th), out = [], stack = [];
+  const least = zoom > 1 ? 0.6 : 0.3, seen = new Uint8Array(tw * th), out = [], stack = [];
   for (let s = 0; s < map.length; s++) {
-    if (seen[s] || map[s] < 0.3) continue;
+    if (seen[s] || map[s] < least) continue;
     let x0 = tw, y0 = th, x1 = 0, y1 = 0, n = 0, sum = 0, mx = 0, my = 0, xx = 0, yy = 0, xy = 0;
     stack.push(s);
     seen[s] = 1;
@@ -160,7 +170,7 @@ async function findLines(page, box) {
       if (py < y0) y0 = py;
       if (py > y1) y1 = py;
       for (const q of [px > 0 ? p - 1 : -1, px < tw - 1 ? p + 1 : -1, p - tw, p + tw]) {
-        if (q >= 0 && q < map.length && !seen[q] && map[q] >= 0.3) {
+        if (q >= 0 && q < map.length && !seen[q] && map[q] >= least) {
           seen[q] = 1;
           stack.push(q);
         }
@@ -207,11 +217,11 @@ async function readLine(page, line, more = 0, wider = 1) {
   const tw = Math.max(16, Math.min(1600, Math.round((48 * long * wider) / short)));
   const input = tensor(tilt ? level(page, tilt, tw, 48) : pixels(page, x0, y0, w, h, tw, 48, turn), tw, 48, [0.5, 0.5, 0.5], [0.5, 0.5, 0.5], true);
   const r = Object.values(await read.run({ [read.inputNames[0]]: input }))[0];
-  const [, steps, classes] = r.dims;
+  const [, steps, classes] = r.dims, data = r.data; // (its getter is slow)
   let text = "", last = 0, sum = 0, n = 0;
   for (let t = 0; t < steps; t++) {
     let best = 0, p = -1;
-    for (let c = 0, o = t * classes; c < classes; c++) if (r.data[o + c] > p) { p = r.data[o + c]; best = c; }
+    for (let c = 0, o = t * classes; c < classes; c++) if (data[o + c] > p) { p = data[o + c]; best = c; }
     if (best && best !== last) {
       text += best > letters.length ? " " : letters[best - 1];
       sum += p;
@@ -265,8 +275,18 @@ function likely(word) {
 /** What comic lettering gets misread as: "GU4", "BEALITIFUL", "INSUILTED". */
 const MISREAD = [["4", "y"], ["li", "u"], ["ui", "u"], ["iu", "u"], ["il", "u"], ["ll", "u"], ["l", "u"], ["u", "ll"], ["1", "i"], ["1", "l"], ["0", "o"], ["5", "s"], ["8", "b"], ["6", "g"], ["l", "i"], ["i", "l"], ["v", "y"], ["y", "v"], ["rn", "m"], ["mm", "my"], ["c", "g"], ["o", "d"], ["d", "o"], ["q", "g"]];
 
+/** Whether a line reads as words the translator knows. */
+const sane = (t) => (t.toLowerCase().match(/[\p{L}\d'’]+/gu) ?? []).every((w) => w.split(/['’]/).every((p, i) => (i ? p.length < 3 : !p || likely(p) > -17)));
+
+/** "Fan-tas-tic!": said slowly, and one word all the same. */
+const spelled = (t) => t.replace(/(?<![\p{L}-])\p{L}+(?:-\p{L}+)+(?![\p{L}-])/gu, (w) => {
+  const one = w.replaceAll("-", "");
+  return one.length > 5 && Math.max(likely(one), likely(one.toLowerCase())) > Math.max(-14, likely(w.toLowerCase()) + 6) ? one : w;
+});
+
 /** Words read as one, as slanted and brush letters stand close: "isn'tit", "artthat's". */
 function apartWords(t) {
+  if (from === "en") t = t.replace(/(?<![\p{L}'’])(isn|don|won|didn|doesn|wasn|couldn|wouldn|shouldn|aren|haven|hasn|weren)t(\p{L}*)(?![\p{L}'’])/gu, (m, a, b) => (likely(m) < -16 && (!b || likely(b) > -11) ? `${a}'t${b && " " + b}` : m));
   t = t.replace(/(n['’]t)(\p{L}{2,})/gu, (m, a, b) => (likely(b) > -11 ? a + " " + b : m));
   return t.replace(/(?<![\p{L}\d'’-])\p{L}{5,}/gu, (w) => {
     if (likely(w) > -18) return w;
@@ -304,10 +324,13 @@ function fromCapitals(text) {
   const up = (text.match(LARGE) ?? []).length, low = (text.match(SMALL) ?? []).length;
   // Capitals inside words ("ChaPter"): a font of small capitals, read as a mix.
   const mixed = (text.match(/\p{Ll}\p{Lu}/gu) ?? []).length;
-  if (up + low < 1 || (text.match(/\p{L}/gu) ?? []).length < 2 || (up < (up + low) * 0.7 && mixed < 2)) return { text, capitals: false };
+  if (up + low < 1 || (text.match(/\p{L}/gu) ?? []).length < 2 || (up < (up + low) * 0.7 && mixed < 2)) return { text: known ? spelled(text) : text, capitals: false };
   let t = text.toLowerCase();
-  if (from === "en") t = t.replace(/\bmm(?= \p{L})/gu, "my"); // a brushed Y
-  if (known) t = apartWords(t).replace(/[\p{L}\d]*\p{L}[\p{L}\d]*/gu, (w, i, all) => (/['’]/.test(all[i - 1] ?? "") ? w : mend(w)));
+  if (from === "en") t = t.replace(/\bmm(?= \p{L})/gu, "my") // a brushed Y
+    .replace(/(?<![\p{L}\d.,]|\d )1(?= (?:\p{L}{2,}ed|am|was|have|had|can|can't|will|won't|don't|didn't|think|know|want|need|just|never|see|feel|hope|guess|thought|knew|would|could|should|must)\b)/gu, "i");
+  if (known) t = apartWords(spelled(t)).replace(/[\p{L}\d]*\p{L}[\p{L}\d]*/gu, (w, i, all) => (/['’]/.test(all[i - 1] ?? "") ? w : mend(w)));
+  // "easilyz": the question mark, read as a letter.
+  if (known) t = t.replace(/(\p{L}{2,})z$/u, (w, a) => (likely(w) < -15 && likely(a) > -12 ? a + "?" : w));
   t = t.replace(/(^|[.!?…]["'”’)]*\s+)(["'“‘(]*)(\p{L})/gu, (_, a, q, c) => a + q + c.toUpperCase());
   return { text: from === "en" ? t.replace(/\bi\b(?=$|[\s'’.,!?…-])/g, "I") : t, capitals: true };
 }
@@ -334,9 +357,13 @@ function join(parts) {
 
 /** Marks as the translator knows them: one "!", no space before it, "?!" and "...". */
 function tidy(text) {
-  let t = text.replace(/([.…])[.…]*[oO0]{1,3}(?=\s|$)/g, "...").replace(/[.…]*…[.…]*|\.{2,}/g, "...").replace(/^\.+\s*(?=\p{L})/u, "...").replace(/\.\.\.(?=[\p{L}\d])(?!^)/gu, (m, i) => (i ? "... " : m));
+  // Two pieces of one row that overlap: "the d" / "dungeon", "wall" / "l was".
+  let t = text.replace(/(?<![\p{L}'’.-])(?:([b-hj-z]) )+(?=\1\p{L}{2})/giu, "").replace(/([b-hj-z]) \1(?= )/gi, "$1").replace(/\s+(?=[.…])/g, "").replace(/([.…]\s*|["”])[zZ](?=[\s!?]|$)/g, "$1?").replace(/([.…])[.…]*[oO0]{1,3}(?=\s|$)/g, "...").replace(/[.…]*…[.…]*|\.{2,}/g, "...").replace(/^\.+\s*(?=\p{L})/u, "...").replace(/\.\.\.(?=[\p{L}\d])(?!^)/gu, (m, i) => (i ? "... " : m));
   t = t.replace(/\s+([!?.,;:])/g, "$1").replace(/[!?]{2,}/g, (m) => (m.includes("?") ? (m.includes("!") ? "?!" : "?") : "!")).replace(/\.([!?])/g, (m, a, i) => (t[i - 1] === "." ? m : a));
-  return t.replace(/([.!?])\s*[oO0]$/, "$1"); // a heart or a note after the last word
+  // A heart or a note after the last word, or the last dots read as a letter.
+  t = t.replace(/\.[:;,]$/, ".");
+  if (!t.includes("[")) t = t.replace(/\s*\]+$/, "");
+  return t.replace(/([.!?])\s*[\p{L}0]$/u, "$1").replace(/(\p{L}{2})\s+[b-hj-zB-HJ-Z]$/u, "$1...");
 }
 
 /** "N-no way", "Th-this": the translator leaves these as they are, so it gets the word without its stutter. */
@@ -377,329 +404,48 @@ function stuck(said, out) {
   return (again.test(out) && !again.test(said)) || out.length > 60 + said.length * 6;
 }
 
-/** The colour behind the lines, how even it is (0..1 of the pixels close to it), and how light the letters are. */
-function behind(page, boxes, bubble) {
-  const all = [], inner = new Map(), rim = new Map();
-  const add = (map, d, i) => {
-    const k = ((d[i] >> 4) << 8) | ((d[i + 1] >> 4) << 4) | (d[i + 2] >> 4), e = map.get(k) ?? [0, 0, 0, 0];
-    e[0]++; e[1] += d[i]; e[2] += d[i + 1]; e[3] += d[i + 2];
-    map.set(k, e);
-  };
-  const most = (map) => { const [n, r, g, b] = [...map.values()].sort((a, c) => c[0] - a[0])[0]; return [r / n, g / n, b / n].map(Math.round); };
-  for (const b of boxes) {
-    const bw = b[2] - b[0], bh = b[3] - b[1], w = Math.max(6, Math.min(160, Math.round(bw))), h = Math.max(6, Math.min(160, Math.round(bh)));
-    const d = pixels(page, b[0], b[1], bw, bh, w, h), edge = Math.max(1, Math.round(Math.min(w, h) * 0.1));
-    all.push(d);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) add(Math.min(x, y, w - 1 - x, h - 1 - y) < edge ? rim : inner, d, (y * w + x) * 4);
-  }
-  // The edge of the boxes has the fewest letters: heavy ones can cover more of the middle than they leave. But on art
-  // the edge may be the drawing, and only the middle has the light round the letters.
-  let colour = most(rim), close = 0, total = 0;
-  for (const e of rim.values()) {
-    total += e[0];
-    if (far([e[1] / e[0], e[2] / e[0], e[3] / e[0]], 0, colour) < 60) close += e[0];
-  }
-  if (!bubble && close < total * 0.75) colour = most(inner);
-  let near = 0, sum = 0, away = 0;
-  total = 0;
-  for (const d of all) for (let i = 0; i < d.length; i += 4) {
-    const f = far(d, i, colour);
-    total++;
-    if (f < 60) near++;
-    else { sum += (0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2]) * f; away += f; }
-  }
-  return { colour, even: near / total, inkLight: away ? sum / away : 0 };
+const SITE = /\b[\w-]+\.\s?(com|net|org|io|gg|me|to|cc|xyz)\b|https?:|www\.|@\w|\bdiscord(\.(gg|com)| server)|\b(join|our) discord|\b(patreon|ko-?fi|mangadex|(asura|flame|reaper|luminous)\s?(scans|comics))\b/i;
+// Words that hardly ever stand in a story by themselves, and words that are credits only in the short form of credits.
+const CREDIT = /\b(translat(or|ors|ion|ions|ed by)|typeset(ter|ting)?|proof-?read(er|ing)?|redraw(er|s|ing)?|clean(er|ing) ?:|raws?( provider)? ?:|scans?|scanlat\w+|illustrat(ion|or|ed by)|adaptation|created by|published by|publisher|publishing|all rights reserved|serialized|quality check(er)?|webtoon|line webtoon|kakao\w*|naver|redice)\b/i;
+const CREDIT_SHORT = /\b(original|art|story|author|artist|writer|written by|studio|editor|cleaner|comics?|manga|media|entertainment|by)\b/gi;
+const SENTENCE = /\b(i|you|he|she|it|we|they|is|was|are|were|am|my|your|his|her|their|our|this|that|be|been|have|has|had|will|would|can|not|don['’]t)\b/gi;
+const HEADING = /^\W*(chapter|episode|ep|ch|volume|vol|part|prologue|epilogue|season)\b/i;
+
+/** How much two texts have in common, by their pairs of letters (0..1): a logo is seldom read right. */
+function common(a, b) {
+  const pairs = (t) => Array.from({ length: Math.max(0, t.length - 1) }, (_, i) => t.slice(i, i + 2)), p = pairs(a), q = pairs(b), n = p.length + q.length;
+  let same = 0;
+  for (const x of p) { const i = q.indexOf(x); if (i >= 0) { q.splice(i, 1); same++; } }
+  return n ? (2 * same) / n : 0;
 }
 
-const light = (c) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
-const far = (d, i, c) => Math.abs(d[i] - c[0]) + Math.abs(d[i + 1] - c[1]) + Math.abs(d[i + 2] - c[2]);
+/** Several credits in what looks like a bubble: a logo on a plain ground is taken for one. */
+const credited = (t) => /^\W*((re)?translated|typeset|scanlated|illustrated|proofread) by\b/i.test(t) || (t.match(SENTENCE) ?? []).length < 3 && new Set((t.toLowerCase().match(new RegExp(CREDIT.source + "|" + CREDIT_SHORT.source, "gi")) ?? [])).size > 2;
 
-/** The highest (or lowest) value within r of each pixel, along rows then columns. */
-function spread(a, w, h, r, high) {
-  const pass = (src, n, m, step, next) => {
-    const out = new Uint8Array(src.length), q = new Int32Array(n);
-    for (let j = 0; j < m; j++) {
-      const o = j * next;
-      let head = 0, tail = 0;
-      for (let i = 0; i < n + r; i++) {
-        if (i < n) {
-          const v = src[o + i * step];
-          while (tail > head && (high ? src[o + q[tail - 1] * step] <= v : src[o + q[tail - 1] * step] >= v)) tail--;
-          q[tail++] = i;
-        }
-        if (i >= r) {
-          while (q[head] < i - 2 * r) head++;
-          out[o + (i - r) * step] = src[o + q[head] * step];
-        }
-      }
-    }
-    return out;
-  };
-  return pass(pass(a, w, h, 1, w), h, w, w, 1);
-}
-
-/** Fills the pixels marked in `hole` from what is around them: averages at half the size, again and again, then back. */
-function heal(d, w, h, hole) {
-  let level = { w, h, v: new Float32Array(w * h * 4) };
-  for (let i = 0; i < w * h; i++) if (!hole[i]) { level.v[i * 4] = d[i * 4]; level.v[i * 4 + 1] = d[i * 4 + 1]; level.v[i * 4 + 2] = d[i * 4 + 2]; level.v[i * 4 + 3] = 1; }
-  const levels = [level];
-  while (level.w > 1 || level.h > 1) {
-    const a = level, b = { w: (a.w + 1) >> 1, h: (a.h + 1) >> 1 };
-    b.v = new Float32Array(b.w * b.h * 4);
-    for (let y = 0; y < a.h; y++) for (let x = 0; x < a.w; x++) {
-      const i = (y * a.w + x) * 4, o = ((y >> 1) * b.w + (x >> 1)) * 4;
-      if (a.v[i + 3]) { b.v[o] += a.v[i]; b.v[o + 1] += a.v[i + 1]; b.v[o + 2] += a.v[i + 2]; b.v[o + 3]++; }
-    }
-    for (let o = 0; o < b.v.length; o += 4) if (b.v[o + 3]) { const n = b.v[o + 3]; b.v[o] /= n; b.v[o + 1] /= n; b.v[o + 2] /= n; b.v[o + 3] = 1; }
-    levels.push((level = b));
+/** Marks (`own`) what belongs to the book rather than the story, among the texts outside bubbles. `sizes`: the letters in bubbles. */
+function leaveOut(loose, sizes) {
+  const name = bare(title), names = title.toLowerCase().match(/[\p{L}\d]{3,}/gu) ?? [];
+  const usual = sizes.length ? sizes.sort((a, b) => a - b)[sizes.length >> 1] : 0;
+  for (const l of loose) {
+    const b = bare(l.said), words = l.said.match(/[\p{L}\d'’]+/gu) ?? [], plain = (l.said.match(SENTENCE) ?? []).length;
+    if (HEADING.test(l.said)) continue;
+    const logo = name.length > 3 && b.length < name.length * 2.5 && (common(b, name) > 0.5 || (names.length > 1 && names.filter((w) => b.includes(w)).length >= names.length * 0.6) || (names.length === 1 && b.length < name.length + 6 && b.includes(name)));
+    const short = new Set((l.said.toLowerCase().match(CREDIT_SHORT) ?? [])).size;
+    const credit = SITE.test(l.said) || (CREDIT.test(l.said) && words.length < 16 && plain < Math.max(2, words.length * 0.2)) || (short > 1 && !plain) || (short === 1 && !plain && words.length < 6 && /^\W*(original|art|story|author|artist|written|studio)\b/i.test(l.said));
+    // Much larger than the talk and hard to read: drawn letters.
+    const drawn = usual && l.high > usual * 2.4 && l.sure < 0.93;
+    if (logo || credit || drawn) l.own = l.seed = true;
+    if (drawn && !logo && !credit) l.seed = false;
   }
-  for (let k = levels.length - 2; k >= 0; k--) {
-    const a = levels[k], b = levels[k + 1];
-    for (let y = 0; y < a.h; y++) for (let x = 0; x < a.w; x++) {
-      const i = (y * a.w + x) * 4;
-      if (a.v[i + 3]) continue;
-      // Between the four nearest of the smaller picture, so no blocks show.
-      const fx = Math.max(0, Math.min(b.w - 1, x / 2 - 0.25)), fy = Math.max(0, Math.min(b.h - 1, y / 2 - 0.25));
-      const x0 = fx | 0, y0 = fy | 0, x1 = Math.min(b.w - 1, x0 + 1), y1 = Math.min(b.h - 1, y0 + 1), u = fx - x0, v = fy - y0;
-      for (let c = 0; c < 3; c++) {
-        a.v[i + c] = (b.v[(y0 * b.w + x0) * 4 + c] * (1 - u) + b.v[(y0 * b.w + x1) * 4 + c] * u) * (1 - v) + (b.v[(y1 * b.w + x0) * 4 + c] * (1 - u) + b.v[(y1 * b.w + x1) * 4 + c] * u) * v;
-      }
-      a.v[i + 3] = 1;
+  // What stands close to a logo or a credit goes with it: "original ... art ..." under the title.
+  for (let more = true; more; ) {
+    more = false;
+    for (const l of loose) if (!l.own && !HEADING.test(l.said)) for (const o of loose) {
+      if (!o.seed) continue;
+      const near = Math.max(l.high, o.high) * 1.2, dx = Math.max(l.box[0] - o.box[2], o.box[0] - l.box[2]), dy = Math.max(l.box[1] - o.box[3], o.box[1] - l.box[3]);
+      if (dx < near && dy < near && (l.said.match(SENTENCE) ?? []).length < 2) { l.own = l.seed = more = true; break; }
     }
   }
-  for (let i = 0; i < w * h; i++) if (hole[i]) { d[i * 4] = level0(levels, i, 0); d[i * 4 + 1] = level0(levels, i, 1); d[i * 4 + 2] = level0(levels, i, 2); }
-}
-const level0 = (levels, i, c) => levels[0].v[i * 4 + c];
-
-/**
- * Takes a text's letters off the page and leaves the rest: outlines, art, a second text. Letters are what stands
- * out from its surroundings and lies in the lines' boxes; an outline or a drawing goes on outside them.
- * Sets t.flat (one colour behind it) and t.ink (the letters' colour).
- */
-function erase(g, t) {
-  const W = g.canvas.width, H = g.canvas.height, e = Math.max(2, t.size * 0.14), m = Math.ceil(t.size * 0.8) + 2;
-  const X = Math.max(0, Math.floor(t.text[0] - m)), Y = Math.max(0, Math.floor(t.text[1] - m));
-  const w = Math.min(W, Math.ceil(t.text[2] + m)) - X, h = Math.min(H, Math.ceil(t.text[3] + m)) - Y;
-  const image = g.getImageData(X, Y, w, h), d = image.data, n = w * h;
-  const zone = new Uint8Array(n), core = new Uint8Array(n), lum = new Uint8Array(n);
-  const mark = (to, [a, b, c, f], tilt, by) => {
-    for (let y = Math.max(0, Math.round(b - Y)); y < Math.min(h, f - Y); y++) for (let x = Math.max(0, Math.round(a - X)); x < Math.min(w, c - X); x++) {
-      if (tilt) {
-        const u = x + X - tilt.x, v = y + Y - tilt.y, s = Math.sin(tilt.a), k = Math.cos(tilt.a);
-        if (Math.abs(u * k + v * s) > tilt.w / 2 + by || Math.abs(v * k - u * s) > tilt.h / 2 + by) continue;
-      }
-      to[y * w + x] = 1;
-    }
-  };
-  for (const b of t.lines) {
-    const s = height(b) * 0.16;
-    mark(zone, [b[0] - e, b[1] - e, b[2] + e, b[3] + e], b.tilt, e);
-    mark(core, [b[0] + s, b[1] + s, b[2] - s, b[3] - s], b.tilt, -s);
-  }
-  for (let i = 0; i < n; i++) lum[i] = 0.3 * d[i * 4] + 0.59 * d[i * 4 + 1] + 0.11 * d[i * 4 + 2];
-  const dark = light(t.colour) > t.inkLight, r = Math.max(2, Math.round(t.size * 0.24));
-  // The page without strokes thinner than 2r: what is behind the letters.
-  const back = spread(spread(lum, w, h, r, dark), w, h, r, !dark);
-  let same = 0, all = 0;
-  const flatLight = light(t.colour);
-  for (let i = 0; i < n; i++) if (zone[i]) { all++; if (Math.abs(back[i] - flatLight) < 16) same++; }
-  t.flat = same > all * 0.93;
-  const ink = new Uint8Array(n);
-  for (let i = 0; i < n; i++) ink[i] = (dark ? back[i] - lum[i] : lum[i] - back[i]) > 20 || (t.flat && far(d, i * 4, t.colour) > 40) ? 1 : 0;
-  if (t.flat) {
-    // As much around the text as in it: a printed grey (screentone) with a light rim round the letters, not a plain colour.
-    // In a bubble only its inside counts, not the outline.
-    const [a, b, c, f] = t.bubble ?? [], round = (x, y) => ((x - (a + c) / 2) / (c - a)) ** 2 + ((y - (b + f) / 2) / (f - b)) ** 2 < 0.16;
-    let marks = 0, around = 0;
-    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) if (!zone[i] && (!t.bubble || round(x + X, y + Y))) { around++; marks += ink[i]; }
-    if (marks > around * (t.bubble ? 0.2 : 0.12)) t.flat = false;
-  }
-  const paint = new Uint8Array(n), stack = new Int32Array(n);
-  for (let s = 0; s < n; s++) {
-    if (ink[s] !== 1) continue;
-    let size = 0, inside = 0, edge = false;
-    stack[size++] = s;
-    ink[s] = 2;
-    for (let k = 0; k < size; k++) {
-      const p = stack[k], x = p % w, y = (p / w) | 0;
-      inside += zone[p];
-      if (!x || !y || x === w - 1 || y === h - 1) edge = true;
-      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
-        const nx = x + b, ny = y + a, q = ny * w + nx;
-        if (nx >= 0 && ny >= 0 && nx < w && ny < h && ink[q] === 1) { ink[q] = 2; stack[size++] = q; }
-      }
-    }
-    const letters = inside >= size * (edge ? 0.93 : 0.7);
-    // Letters that touch the outline: only their middle goes, the outline stays.
-    if (letters || inside > size * 0.12) for (let k = 0; k < size; k++) if (letters || core[stack[k]]) paint[stack[k]] = 1;
-  }
-  // The letters' own colour, from their strongest pixels.
-  const gap = (i) => Math.abs(lum[i] - back[i]) + (t.flat ? far(d, i * 4, t.colour) / 3 : 0);
-  let most = 0, count = 0;
-  for (let i = 0; i < n; i++) if (paint[i]) most = Math.max(most, gap(i));
-  const sum = [0, 0, 0];
-  for (let i = 0; i < n; i++) if (paint[i] && gap(i) > most * 0.8) { count++; for (let c = 0; c < 3; c++) sum[c] += d[i * 4 + c]; }
-  t.ink = count ? sum.map((v) => Math.round(v / count)) : null;
-  // A little wider, for the soft edge of the letters, but not into an outline.
-  const wide = 1 + Math.max(1, Math.round(t.size * 0.07)), grown = spread(paint, w, h, wide, true);
-  for (let i = 0; i < n; i++) if (grown[i] && ink[i] && !paint[i]) grown[i] = 0;
-  if (t.flat) {
-    // A plain bubble: everything in the boxes that isn't an outline goes, with the grey specks JPEG leaves around letters.
-    let off = 0, rest = 0;
-    for (let i = 0; i < n; i++) if (zone[i] && !grown[i] && !ink[i]) { rest++; off += far(d, i * 4, t.colour); }
-    if (off < rest * 9) for (let i = 0; i < n; i++) if (zone[i] && !ink[i]) grown[i] = 1;
-    for (let i = 0; i < n; i++) if (grown[i]) { d[i * 4] = t.colour[0]; d[i * 4 + 1] = t.colour[1]; d[i * 4 + 2] = t.colour[2]; }
-  } else heal(d, w, h, grown);
-  g.putImageData(image, X, Y);
-}
-
-/** How far a text may go to each side of its middle, row by row, without touching an outline, art or another text. */
-function room(g, t, others) {
-  const W = g.canvas.width, H = g.canvas.height, [x0, y0, x1, y1] = t.text, tw = x1 - x0, th = y1 - y0;
-  const near = t.bubble ?? [x0 - tw * 0.16, y0 - th * 0.04, x1 + tw * 0.16, y1 + th * 0.04];
-  const X = Math.max(0, Math.floor(Math.min(near[0], x0))), Y = Math.max(0, Math.floor(Math.min(near[1], y0)));
-  const w = Math.min(W, Math.ceil(Math.max(near[2], x1))) - X, h = Math.min(H, Math.ceil(Math.max(near[3], y1))) - Y;
-  const left = new Float32Array(h), right = new Float32Array(h);
-  let cx = Math.max(0, Math.min(w - 1, (x0 + x1) / 2 - X));
-  const cy = (y0 + y1) / 2 - Y, block = others.map((b) => [b[0] - X, b[1] - Y, b[2] - X, b[3] - Y]).filter((b) => b[2] > 0 && b[3] > 0 && b[0] < w && b[1] < h);
-  if (t.flat) {
-    const d = g.getImageData(X, Y, w, h).data;
-    const measure = () => {
-      const c = Math.round(cx);
-      for (let y = 0; y < h; y++) {
-        let l = c, r = c;
-        while (l >= 0 && far(d, (y * w + l) * 4, t.colour) < 75) l--;
-        while (r < w && far(d, (y * w + r) * 4, t.colour) < 75) r++;
-        left[y] = c - l;
-        right[y] = r - c;
-      }
-    };
-    measure();
-    // The middle of the bubble rather than of the old text, if that is close by and the bubble's sides are both there.
-    const a = Math.max(0, Math.round(cy - th * 0.3)), b = Math.min(h - 1, Math.round(cy + th * 0.3));
-    let l = 1e9, r = 1e9;
-    for (let y = a; y <= b; y++) { l = Math.min(l, left[y]); r = Math.min(r, right[y]); }
-    for (const o of block) if (o[1] < b && o[3] > a) { if (o[0] > cx) r = Math.min(r, o[0] - cx); else if (o[2] < cx) l = Math.min(l, cx - o[2]); }
-    if (t.bubble && l > 3 && r > 3) {
-      const move = Math.max(-t.size, Math.min(t.size, (r - l) / 2));
-      if (Math.abs(move) > 2) { cx += move; measure(); }
-    }
-  } else {
-    // No one colour to feel along: the round of the bubble, or a little more than the old text.
-    const [a, b, c, f] = [near[0] - X, near[1] - Y, near[2] - X, near[3] - Y], mx = (a + c) / 2, my = (b + f) / 2;
-    for (let y = 0; y < h; y++) {
-      const v = (y - my) / ((f - b) / 2), half = Math.abs(v) >= 1 ? 0 : ((c - a) / 2) * (t.bubble ? Math.min(0.92, Math.sqrt(1 - v * v)) : 1);
-      const keep = y >= y0 - Y && y <= y1 - Y ? tw / 2 : 0; // never less than the old text had
-      left[y] = Math.max(keep, half + cx - mx);
-      right[y] = Math.max(keep, half + mx - cx);
-    }
-  }
-  for (const b of block) for (let y = Math.max(0, Math.floor(b[1])); y < Math.min(h, b[3]); y++) {
-    if ((b[0] + b[2]) / 2 > cx) right[y] = Math.min(right[y], Math.max(0, b[0] - cx));
-    else left[y] = Math.min(left[y], Math.max(0, cx - b[2]));
-  }
-  const half = Float32Array.from(left, (l, y) => Math.max(0, Math.min(l, right[y])));
-  let mid = cy;
-  if (t.bubble && t.flat) {
-    // Likewise up and down: columns of Japanese often start at the top of a bubble.
-    let a = Math.round(cy), b = a;
-    while (a > 0 && half[a - 1] > t.size) a--;
-    while (b < h - 1 && half[b + 1] > t.size) b++;
-    mid = Math.max(cy - t.size, Math.min(cy + t.size, (a + b) / 2));
-  }
-  return { cx: X + cx, cy: Y + mid, top: Y, half };
-}
-
-/** A word too long for its bubble in two, after a vowel where there is one. */
-function broken(word, fits) {
-  const w = [...word];
-  let k = w.length - 3;
-  while (k > 2 && !fits(w.slice(0, k).join("") + "-")) k--;
-  if (k <= 2 || w.length < 6) return null;
-  for (let j = k; j > Math.max(2, k - 3); j--) if (/[aeiouáéíóúàèùâêîôûäöüy]/i.test(w[j - 1]) && /\p{L}/u.test(w[j]) && !/[aeiouáéíóúàèùâêîôûäöüy]/i.test(w[j])) { k = j; break; }
-  return [w.slice(0, k).join("") + "-", w.slice(k).join("")];
-}
-
-/** Rows of `words` for exactly the widths given, or null when they don't fit. */
-function rowsIn(words, widths, wide, cuts) {
-  const out = [];
-  let line = "", left = [...words];
-  while (left.length) {
-    if (out.length >= widths.length) return null;
-    const next = line + left[0], fits = (s) => wide(s.trim()) <= widths[out.length];
-    if (fits(next)) { line = next; left.shift(); continue; }
-    if (line) { out.push(line.trim()); line = ""; left[0] = left[0].trimStart(); continue; }
-    const two = cuts && left[0].trim().length >= cuts && broken(left[0].trim(), fits);
-    if (!two) return null;
-    out.push(two[0]);
-    left.splice(0, 1, two[1]);
-  }
-  if (line.trim()) { if (out.length >= widths.length) return null; out.push(line.trim()); }
-  return out;
-}
-
-const FONT = 'Lettering, "Comic Neue", "Noto Sans", sans-serif';
-
-/** The largest letters, up to those the page had, with which a text fits its room. */
-function fit(g, t, space) {
-  const words = JOINED.test(to) ? [...new Intl.Segmenter(to, { granularity: "word" }).segment(t.out)].map((s) => s.segment) : t.out.split(/\s+/).map((w, i) => (i ? " " : "") + w);
-  g.font = `700 100px ${FONT}`;
-  const seen = new Map(), wide100 = (s) => { let v = seen.get(s); if (v === undefined) seen.set(s, (v = g.measureText(s).width)); return v; };
-  const most = Math.max(10, t.size * 1.2), least = Math.max(7, Math.min(most * 0.45, g.canvas.width / 90));
-  const widths = (n, size, gap) => Array.from({ length: n }, (_, i) => {
-    // Capitals fill about the middle 80% of a row.
-    const y = space.cy - space.top + (i - n / 2) * gap, a = Math.floor(y + gap * 0.1), b = Math.ceil(y + gap * 0.9);
-    let half = a < 0 || b >= space.half.length ? 0 : 1e9;
-    for (let k = Math.max(0, a); k <= b && half; k++) half = Math.min(half, space.half[k]);
-    return 2 * (half - Math.max(3, size * 0.5));
-  });
-  // Smaller letters first, then long words cut in two, then whatever it takes.
-  for (const [from, down, cuts] of [[most, most * 0.62, 0], [most * 0.85, most * 0.5, 8], [most * 0.62, least, 0], [most * 0.6, least, 5]]) for (let size = from; size >= down; size *= 0.95) {
-    const gap = size * 1.12, wide = (s) => (wide100(s) * size) / 100;
-    for (let n = 1; n * gap <= space.half.length + gap * 0.3 && n < 40; n++) {
-      const rows = rowsIn(words, widths(n, size, gap), wide, cuts);
-      if (rows && rows.length === n) return { rows, size, gap };
-    }
-  }
-  return null;
-}
-
-function letter(g, t, others) {
-  const space = room(g, t, others);
-  let best = fit(g, t, space);
-  if (!best) {
-    // Nothing fits (a sliver of a bubble): the old text's box, whatever is in it.
-    const [x0, y0, x1, y1] = t.text, cy = (y0 + y1) / 2;
-    space.half.fill((x1 - x0) / 2 + t.size * 0.4);
-    space.cx = (x0 + x1) / 2;
-    space.cy = cy;
-    best = fit(g, t, space);
-    if (!best) {
-      const size = Math.max(7, t.size * 0.5);
-      best = { rows: rowsIn(t.out.split(/\s+/).map((w, i) => (i ? " " : "") + w), Array(99).fill(Math.max(x1 - x0, size * 9)), (s) => { g.font = `700 ${size}px ${FONT}`; return g.measureText(s).width; }, 5) ?? [t.out], size, gap: size * 1.12 };
-    }
-  }
-  const { rows, size, gap } = best, on = light(t.colour);
-  // The old letters' colour, if it can be told from what is behind; nearly black and nearly white are just that.
-  let ink = t.ink;
-  if (!ink || Math.abs(light(ink) - on) < 80 || light(ink) < 60 || light(ink) > 205) ink = ink && Math.max(...ink) - Math.min(...ink) > 70 && Math.abs(light(ink) - on) >= 80 ? ink : on > 120 ? [0, 0, 0] : [255, 255, 255];
-  g.font = `700 ${size}px ${FONT}`;
-  g.textAlign = "center";
-  g.textBaseline = "middle";
-  g.lineJoin = "round";
-  const put = (how) => rows.forEach((r, i) => g[how](r, 0, (i - (rows.length - 1) / 2) * gap));
-  g.save();
-  g.translate(space.cx, space.cy);
-  if (t.tilt) g.rotate(t.tilt);
-  if (!t.flat) {
-    // On art or shades: a rim in the colour behind keeps it readable.
-    g.strokeStyle = `rgb(${t.colour})`;
-    g.lineWidth = size * 0.24;
-    put("strokeText");
-  }
-  g.fillStyle = `rgb(${ink})`;
-  put("fillText");
-  g.restore();
 }
 
 /** Text outside a bubble: a caption is translated, a sound effect or a scribble stays as drawn. */
@@ -724,7 +470,8 @@ async function translatePage(bytes) {
     regions.push({ kind: TEXT_IN_BUBBLE, guess: true, box: [x0 + dx, y0 + dy, x1 - dx, y1 - dy] });
   }
   for (const f of regions) f.lines = await findLines(page, f.box);
-  const texts = [];
+  const texts = [], loose = [];
+  let spoken = 0;
   for (const f of regions) {
     // Regions can overlap: a line belongs to the one that has most of it.
     const boxes = f.lines.filter((b) => {
@@ -739,52 +486,82 @@ async function translatePage(bytes) {
     // Columns go right to left; rows top to bottom.
     if (upright) boxes.sort((a, b) => b[0] - a[0]);
     else inRows(boxes);
+    // The line finder stops short of dots that lead in or trail off: as far as the text's own box goes, up to a letter's height.
+    if (!upright && f.kind === TEXT_IN_BUBBLE) {
+      const a = boxes[0], z = boxes.at(-1);
+      if (!a.tilt) a[0] -= Math.max(0, Math.min(height(a), a[0] - f.box[0]));
+      if (!z.tilt) z[2] += Math.max(0, Math.min(height(z), f.box[2] - z[2]));
+    }
     const got = [];
-    for (const b of boxes) {
+    let near = false;
+    for (let k = 0; k < boxes.length; k++) {
+      const b = boxes[k];
       let r = await readLine(page, b);
-      const long = Math.max(b[2] - b[0], b[3] - b[1]) / height(b), tight = !known ? false : long / Math.max(1, r.text.length) < 0.38;
-      if ((r.sure < 0.75 || tight) && (f.kind === TEXT_IN_BUBBLE || inside)) {
+      const long = Math.max(b[2] - b[0], b[3] - b[1]) / height(b), doubt = known && !sane(r.text), each = long / Math.max(1, r.text.length), tight = (doubt && each < 0.38) || (known && r.sure < 0.93 && each < 0.33);
+      if ((tight || (r.sure < (doubt ? 0.85 : 0.75) && (!r.text || /\p{L}/u.test(r.text)))) && (f.kind === TEXT_IN_BUBBLE || inside)) {
         // Unsure: once more made wider, for tall narrow lettering, or with some space around it, in case the box cut into the letters.
         const narrow = tight || long < 5, again = await readLine(page, b, narrow ? 0 : 0.12, narrow ? 2.2 : 1);
-        if (again.sure > r.sure || !r.text || (again.text.length > r.text.length && again.sure > r.sure - 0.08)) r = again;
+        if ((again.sure > r.sure && (r.sure < 0.9 || !known || sane(again.text))) || !r.text || (known && doubt && sane(again.text) && again.sure > 0.75) || (again.text.length > r.text.length && again.sure > r.sure - 0.08)) r = again;
       }
       if (r.text && r.sure > 0.55) got.push({ ...r, box: b });
+      else if (boxes.length === 1 && !near && known && f.kind === TEXT_IN_BUBBLE && b[3] - b[1] > (b[2] - b[0]) * 0.7) {
+        // Small rows close together, taken for one: looked at again from nearer.
+        near = true;
+        const rows = await findLines(page, f.box, 2.2);
+        if (rows.length < 2) break;
+        inRows(rows);
+        boxes.splice(0, 1, ...rows);
+        k = -1;
+      }
     }
+    // Half read is worse than not read: the rest would stand there in the other language.
+    const unread = boxes.reduce((s, b) => s + area(b), 0) - got.reduce((s, r) => s + area(r.box), 0);
     const said = join(got.map((r) => r.text));
-    if (!/\p{L}/u.test(said) || /\b[\w-]+\.(com|net|org|io|gg|me|to|cc|xyz)\b/i.test(said)) continue; // a site's name stays
+    if (known && !upright && unread > 0.55 * boxes.reduce((s, b) => s + area(b), 0)) continue;
+    // No words, or a laugh ("he he" would come out as "él").
+    if (!/\p{L}/u.test(said) || /^\W*(\p{L}{1,3})(?:\W+\1)+\W*$/iu.test(said)) continue;
     const sure = got.reduce((s, r) => s + r.sure * r.text.length, 0) / got.reduce((s, r) => s + r.text.length, 0);
     const all = got.map((r) => r.box);
     const text = [Math.min(...all.map((b) => b[0])), Math.min(...all.map((b) => b[1])), Math.max(...all.map((b) => b[2])), Math.max(...all.map((b) => b[3]))];
-    const back = behind(page, all, f.kind === TEXT_IN_BUBBLE || inside);
+    if (!inside) loose.push({ said, box: text, high: (all.reduce((s, b) => s + height(b), 0) / all.length), sure, own: false });
+    else spoken += bare(said).length;
+    const back = lettering.behind(page, all, f.kind === TEXT_IN_BUBBLE || inside);
     if (f.guess ? sure < 0.85 : f.kind !== TEXT_IN_BUBBLE && !inside && !caption(said, sure, back.even)) continue;
     const normal = fromCapitals(tidy(said));
     texts.push({
-      said: normal.text, raw: said, capitals: normal.capitals, colour: back.colour, inkLight: back.inkLight, bubble: inside?.box, lines: all, reads: got.map((r) => r.text), text, tilt: all.every((b) => b.tilt) ? all.reduce((s, b) => s + b.tilt.a, 0) / all.length : 0,
+      said: normal.text, raw: said, capitals: normal.capitals, colour: back.colour, inkLight: back.inkLight, bubble: inside?.box, loose: inside ? null : loose.at(-1), lines: all, reads: got.map((r) => r.text), text, tilt: all.every((b) => b.tilt) ? all.reduce((s, b) => s + b.tilt.a, 0) / all.length : 0,
       size: (all.reduce((s, b) => s + height(b), 0) / all.length) * 0.74,
     });
   }
+  // The series' logo and the credits round it, watermarks and addresses are left as they are.
+  leaveOut(loose, texts.filter((t) => t.bubble).map((t) => t.size / 0.74));
+  const kept = texts.filter((t) => (t.loose ? !t.loose.own : !SITE.test(t.raw) && !credited(t.raw)));
+  const credits = loose.filter((l) => l.own).reduce((n, l) => n + bare(l.said).length, 0), rest = loose.filter((l) => !l.own).reduce((n, l) => n + bare(l.said).length, 0);
+  // A page of credits, or the scanlators' own page.
+  const notes = texts.filter((t) => SITE.test(t.raw) || credited(t.raw)).length;
+  if ((!spoken && credits > rest * 4) || (notes > 2 && notes > texts.length * 0.25)) kept.length = 0;
+  texts.splice(0, texts.length, ...kept);
   // On a page lettered in capitals, a few letters read as small ones ("A Duel") are capitals too.
   const large = texts.filter((t) => t.capitals).length > texts.length * 0.6;
   for (const t of texts) if (large && !t.capitals && t.raw.length < 16) Object.assign(t, { said: fromCapitals(tidy(t.raw).toUpperCase()).text, capitals: true });
   lap("read");
-  if (!texts.length) return { page: null, bubbles: [], ms };
+  if (!texts.length) return page.close(), { page: null, bubbles: [], ms };
   const out = await mt.translate(texts.map((t) => t.said.replace(STUTTER, "").replace(/^([^\p{L}]*)(\p{Ll})/u, (_, a, c) => a + (t.said.startsWith("...") ? c : c.toUpperCase()))), false);
   lap("translate");
   const c = canvas(page.width, page.height), g = c.getContext("2d", { willReadFrequently: true });
   g.drawImage(page, 0, 0);
-  page.close();
   texts.forEach((t, i) => {
     let o = polish(t.said, out[i]);
     if (t.said.search(STUTTER) >= 0 && t.said.search(STUTTER) < 4) o = stutter(o);
     t.out = t.capitals ? o.toLocaleUpperCase(to) : o;
   });
   const good = texts.filter((t) => t.out && !stuck(t.said, t.out) && bare(t.out) !== bare(t.said));
-  if (!good.length) return { page: null, bubbles: [], ms };
-  for (const t of good) erase(g, t);
-  for (const t of good) letter(g, t, texts.filter((o) => o !== t).flatMap((o) => o.lines));
+  if (!good.length) return page.close(), { page: null, bubbles: [], ms };
+  await lettering.redraw(page, g, good, texts, to);
+  page.close();
   const blob = await c.convertToBlob({ type: "image/jpeg", quality: 0.92 });
   lap("draw");
-  return { page: await blob.arrayBuffer(), bubbles: good.map((t) => ({ said: t.said, out: t.out })), ms };
+  return { page: await blob.arrayBuffer(), bubbles: texts.filter((t) => good.includes(t) || bare(t.out) === bare(t.said)).map((t) => ({ said: t.said, out: t.out })), ms };
 }
 
 let queue = Promise.resolve();
