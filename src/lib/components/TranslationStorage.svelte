@@ -39,6 +39,7 @@
     await refresh();
   }
   let sure = $state(false);
+  let why = $state(false);
   function deleteAll() {
     sure = false;
     return act(async () => {
@@ -85,8 +86,15 @@
     {/if}
 
     {#each of("pages") as s (s.name)}
-      <h3 class="label-large">Manga</h3>
-      {@render row("Page reader", "Finds and reads speech bubbles", s.size, s.name)}
+      <h3 class="label-large">Manga pages</h3>
+      <div class="row">
+        <span class="what">
+          <span class="with-info"><span class="body-large">Page reader</span><button class="icon-btn small-info" class:on={why} title="What is the page reader?" aria-expanded={why} onclick={() => (why = !why)}><Icon name="info" size={18} /></button></span>
+          <span class="body-small">{text(s.size)}</span>
+        </span>
+        <button class="icon-btn" title="Delete Page reader" disabled={!!languages.downloading} onclick={() => act(() => api.translateStorageDelete(s.name))}><Icon name="delete" size={20} /></button>
+      </div>
+      {#if why}<p class="why body-medium">Finds the speech bubbles on a manga page and reads the words in them. Fast and High quality both need it for manga; novels don't. If you delete it, it's downloaded again the next time you translate manga.</p>{/if}
     {/each}
     {#each of("part") as s, i (s.name)}
       {#if !i}<h3 class="label-large">Unfinished</h3>{/if}
@@ -109,6 +117,10 @@
   .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 56px; color: var(--on-surface); text-align: left; }
   .row .body-small { color: var(--on-surface-variant); }
   .what { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .with-info { display: flex; align-items: center; gap: 2px; }
+  .small-info { width: 36px; height: 36px; margin: -6px 0; color: var(--on-surface-variant); }
+  .small-info.on { color: var(--primary); }
+  .why { margin: 4px 0 0; padding: 10px 14px; border-radius: var(--radius-m); background: var(--surface-container-highest); color: var(--on-surface); }
   .pick { min-height: 48px; padding: 0; border: none; background: none; }
   .add { justify-content: flex-start; color: var(--primary); }
   .add:disabled { opacity: 0.4; }

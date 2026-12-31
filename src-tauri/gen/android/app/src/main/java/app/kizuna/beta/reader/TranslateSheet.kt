@@ -230,6 +230,7 @@ private fun About(high: Boolean) {
 private fun Downloads(onDeleted: (ReaderNative.Stored) -> Unit) {
   var all by remember { mutableStateOf<List<ReaderNative.Stored>>(emptyList()) }
   var asked by remember { mutableIntStateOf(0) }
+  var why by remember { mutableStateOf(false) }
   val scope = rememberCoroutineScope()
   LaunchedEffect(asked) { all = withContext(Dispatchers.IO) { runCatching { ReaderNative.translateStored() }.getOrDefault(emptyList()) } }
   if (all.isEmpty()) return
@@ -247,7 +248,10 @@ private fun Downloads(onDeleted: (ReaderNative.Stored) -> Unit) {
       }
       Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-          Text(name, color = Ink, fontSize = 16.sp)
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(name, color = Ink, fontSize = 16.sp)
+            if (kind == "pages") IconButton({ why = !why }, Modifier.size(36.dp)) { Icon(ReaderIcons.Info, "What is the page reader?", Modifier.size(18.dp), tint = if (why) MaterialTheme.colorScheme.primary else Faint) }
+          }
           Text(sizeOf(it.size), color = Faint, fontSize = 13.sp)
         }
         IconButton({
@@ -258,6 +262,11 @@ private fun Downloads(onDeleted: (ReaderNative.Stored) -> Unit) {
           }
         }) { Icon(ReaderIcons.Delete, "Delete $name", tint = Faint) }
       }
+      if (kind == "pages" && why) Text(
+        "Finds the speech bubbles on a manga page and reads the words in them. Fast and High quality both need it for manga; novels don't. If you delete it, it's downloaded again the next time you translate manga.",
+        Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(14.dp, 10.dp),
+        color = Ink, fontSize = 14.sp,
+      )
     }
   }
   DeleteAll(all.sumOf { it.size }) {
