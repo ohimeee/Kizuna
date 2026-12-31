@@ -199,6 +199,8 @@ export const defaults = {
   translateNovels: [] as number[],
   /** The small translator of each language, or the big one (strong phones). */
   translateQuality: "fast" as "fast" | "high",
+  /** High quality: read the fast translation until the better one is there; off = wait for it. */
+  translateFastFirst: true,
 };
 
 export type Settings = typeof defaults;

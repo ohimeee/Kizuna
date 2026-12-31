@@ -35,7 +35,9 @@
     error = null;
     const target = to;
     try {
-      if (!here) await (high ? languages.download("high", target) : languages.download(target));
+      // High quality with Fast first needs the language's small translator as well.
+      const small = high && settings.values.translateFastFirst && !languages.get(target)?.here;
+      if (!here || small) await (high ? languages.download("high", target) : languages.download(target));
       await settings.set("translateTo", target);
       onturn(true);
       open = false;
@@ -118,6 +120,13 @@
         {/each}
       </div>
     {/if}
+    {#if high}
+      <label class="first-fast">
+        <span><span class="body-large">Show Fast first</span><span class="body-small">{settings.values.translateFastFirst ? "Read right away; the better text takes its place as you go" : "Wait for High quality and see the original until then"}</span></span>
+        <input type="checkbox" role="switch" checked={settings.values.translateFastFirst} onchange={(e) => settings.set("translateFastFirst", e.currentTarget.checked)} />
+        <span class="switch"></span>
+      </label>
+    {/if}
     {#if on && here}
       <button class="btn tonal main" onclick={() => { onturn(false); open = false; }}>Show original</button>
     {:else}
@@ -164,6 +173,37 @@
   .quality { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 16px; border: 1px solid var(--outline-variant); border-radius: 22px; overflow: hidden; }
   .quality button { height: 44px; border: none; background: none; color: var(--on-surface-variant); font-weight: 500; }
   .quality button.on { background: var(--secondary-container); color: var(--on-secondary-container); }
+  .first-fast { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px; margin: -4px 0 16px; color: var(--on-surface); }
+  .first-fast > span:first-child { display: flex; flex-direction: column; gap: 2px; }
+  .first-fast .body-small { color: var(--on-surface-variant); }
+  .first-fast input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .first-fast .switch {
+    position: relative;
+    flex: none;
+    width: 52px;
+    height: 32px;
+    border: 2px solid var(--outline);
+    border-radius: 16px;
+    background: var(--surface-container-highest);
+    transition: background 150ms;
+  }
+  .first-fast .switch::after {
+    content: "";
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--outline);
+    transition: all 150ms var(--ease);
+  }
+  input:checked + .switch { background: var(--primary); border-color: var(--primary); }
+  input:checked + .switch::after { left: 22px; top: 2px; width: 24px; height: 24px; background: var(--on-primary); }
   .remove { display: block; margin: 4px auto 0; }
   .main { width: 100%; height: 48px; justify-content: center; border-radius: 24px; }
   .note { margin: 12px 0 0; font-size: 13px; line-height: 1.45; text-align: center; }

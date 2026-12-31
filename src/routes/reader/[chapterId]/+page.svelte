@@ -114,7 +114,7 @@
     const best = high;
     translating = working = true;
     try {
-      if (best) {
+      if (best && s.translateFastFirst) {
         // The small translator has the whole chapter in seconds: read that until the better one is there.
         const done = await translationSoFar(job.chapterId, keptAs(job.to, true), job.paragraphs);
         if (done.some((t) => t === undefined) && (await smallIsHere(job.to))) {
@@ -134,7 +134,7 @@
   /** What there is of a chapter: the better text, else the small translator's. */
   async function bestSoFar(id: number) {
     const best = await translationSoFar(id, kept, original);
-    if (!high || best.every((t) => t !== undefined)) return best;
+    if (!high || !s.translateFastFirst || best.every((t) => t !== undefined)) return best;
     const small = await translationSoFar(id, keptAs(s.translateTo, false), original);
     return best.map((t, i) => t ?? small[i]);
   }
@@ -197,7 +197,7 @@
   // Another language picked in the sheet while it's on.
   let shownIn = "";
   $effect(() => {
-    const now = translateOn ? kept : "";
+    const now = translateOn ? `${kept}${high && !s.translateFastFirst ? " wait" : ""}` : "";
     untrack(() => {
       const changed = shownIn && now && now !== shownIn;
       shownIn = now;
@@ -214,7 +214,7 @@
       while (working && chapter?.id === from) await new Promise((r) => setTimeout(r, 500));
       const job = { chapterId: c.id, source: sourceLang, to: s.translateTo, paragraphs: text, from: () => 0, wanted };
       for (const best of high ? [false, true] : [false]) {
-        if (!best && high && !(await smallIsHere(job.to))) continue;
+        if (!best && high && (!s.translateFastFirst || !(await smallIsHere(job.to)))) continue;
         await translationSoFar(c.id, keptAs(job.to, best), text);
         await translateRest({ ...job, high: best });
       }
