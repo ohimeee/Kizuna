@@ -134,8 +134,9 @@ fn steps<'a>(list: &[Record], from: &'a str, to: &'a str) -> Vec<(&'a str, &'a s
 }
 
 /// Everything comic pages can be translated to, with what's still to download.
-/// `fast`: with High quality, the small translator too (shown first).
-fn page_languages(dir: &Path, from: &str, high: bool, fast: bool) -> Result<Vec<Language>> {
+/// High quality needs the small translator too: the page reader checks words against its word list, and
+/// it's shown first.
+fn page_languages(dir: &Path, from: &str, high: bool) -> Result<Vec<Language>> {
     let reader = page_reader(from).context("Pages in this language can't be read yet")?;
     let list = list(dir)?;
     let missing: u64 = [&DETECT, &LINES, &reader].iter().filter(|f| !dir.join("pages").join(f.name).is_file()).map(|f| f.size).sum();
@@ -147,7 +148,7 @@ fn page_languages(dir: &Path, from: &str, high: bool, fast: bool) -> Result<Vec<
         // One model for all of them.
         let size = missing + if llm::file(dir).is_file() { 0 } else { llm::SIZE };
         for to in codes.into_iter().filter(|c| llm::language(c).is_some()) {
-            let small = if fast { missing_steps(dir, &list, from, to)?.1 } else { 0 };
+            let small = missing_steps(dir, &list, from, to)?.1;
             out.push(Language { code: to.into(), size: size + small, here: size + small == 0 });
         }
         return Ok(out);
@@ -174,20 +175,18 @@ fn missing_steps<'a>(dir: &Path, list: &[Record], from: &'a str, to: &'a str) ->
     Ok(out)
 }
 
-fn download_pages(dir: &Path, from: &str, to: &str, high: bool, fast: bool, progress: impl Fn(u64, u64)) -> Result<()> {
+fn download_pages(dir: &Path, from: &str, to: &str, high: bool, progress: impl Fn(u64, u64)) -> Result<()> {
     let reader = page_reader(from).context("Pages in this language can't be read yet")?;
-    let total = page_languages(dir, from, high, fast)?.iter().find(|l| l.code == to).context("there's no translation for this language")?.size;
+    let total = page_languages(dir, from, high)?.iter().find(|l| l.code == to).context("there's no translation for this language")?.size;
     let mut before = 0;
     if high && !llm::file(dir).is_file() {
         llm::download(dir, |done, _| progress(done, total))?;
         before += llm::SIZE;
     }
-    if !high || fast {
-        let list = list(dir)?;
-        for (a, b) in missing_steps(dir, &list, from, to)?.0 {
-            download(dir, a, b, |done, _| progress(before + done, total))?;
-            before += files_for(&list, a, b).iter().map(|r| r.attachment.size).sum::<u64>();
-        }
+    let list = list(dir)?;
+    for (a, b) in missing_steps(dir, &list, from, to)?.0 {
+        download(dir, a, b, |done, _| progress(before + done, total))?;
+        before += files_for(&list, a, b).iter().map(|r| r.attachment.size).sum::<u64>();
     }
     let folder = dir.join("pages");
     std::fs::create_dir_all(&folder)?;
@@ -207,7 +206,7 @@ fn download_pages(dir: &Path, from: &str, to: &str, high: bool, fast: bool, prog
 }
 
 /// The manga reader's Translate, asked over JNI (native_reader.rs): `{do: "languages" | "download" |
-/// "progress" | "plan" | "high" | "stop", from, to, high, fast}`.
+/// "progress" | "plan" | "high" | "stop" | "stored" | "delete", from, to, high}`.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub fn pages(app: &tauri::AppHandle, ask: &serde_json::Value) -> Result<serde_json::Value> {
     use serde_json::json;
@@ -215,23 +214,25 @@ pub fn pages(app: &tauri::AppHandle, ask: &serde_json::Value) -> Result<serde_js
     static PROGRESS: AtomicU32 = AtomicU32::new(0);
     let dir = app.path().app_data_dir()?.join("translate");
     let (from, to) = (ask["from"].as_str().unwrap_or("en"), ask["to"].as_str().unwrap_or(""));
-    let on = |key: &str| ask[key].as_bool() == Some(true);
-    let (high, fast) = (on("high"), on("fast"));
+    let high = ask["high"].as_bool() == Some(true);
     Ok(match ask["do"].as_str().unwrap_or("") {
-        "languages" => json!({ "languages": page_languages(&dir, from, high, fast)?, "high": llm::offered() }),
+        "languages" => {
+            // What reads the pages, whoever translates.
+            let reader = page_reader(from).context("Pages in this language can't be read yet")?;
+            let missing: u64 = [&DETECT, &LINES, &reader].iter().filter(|f| !dir.join("pages").join(f.name).is_file()).map(|f| f.size).sum();
+            json!({ "languages": page_languages(&dir, from, high)?, "high": llm::offered(), "highHere": llm::file(&dir).is_file(), "reader": missing })
+        },
         "progress" => json!({ "percent": PROGRESS.load(Ordering::Relaxed) }),
         "download" => {
             PROGRESS.store(0, Ordering::Relaxed);
-            download_pages(&dir, from, to, high, fast, |done, total| PROGRESS.store((done * 100 / total.max(1)) as u32, Ordering::Relaxed))?;
+            download_pages(&dir, from, to, high, |done, total| PROGRESS.store((done * 100 / total.max(1)) as u32, Ordering::Relaxed))?;
             json!({})
         }
         // What the page's worker has to load.
         "plan" => {
             let reader = page_reader(from).context("Pages in this language can't be read yet")?;
             let list = list(&dir)?;
-            // With High quality the small one only when it's all here.
-            let small = !high || (fast && missing_steps(&dir, &list, from, to)?.0.is_empty());
-            let steps: Vec<_> = if small { steps(&list, from, to) } else { vec![] }
+            let steps: Vec<_> = if missing_steps(&dir, &list, from, to)?.0.is_empty() { steps(&list, from, to) } else { vec![] }
                 .into_iter()
                 .map(|(a, b)| {
                     let vocabs: Vec<&str> = ["vocab", "srcvocab", "trgvocab"].into_iter().filter(|v| dir.join(format!("{a}_{b}")).join(v).is_file()).collect();
@@ -245,6 +246,11 @@ pub fn pages(app: &tauri::AppHandle, ask: &serde_json::Value) -> Result<serde_js
             let texts: Vec<String> = serde_json::from_value(ask["texts"].clone())?;
             let out = llm::Job { dir: &dir, to, texts: &texts, terms: &[] }.run(&mut |_, _| {})?;
             json!({ "texts": out.into_iter().map(Option::unwrap_or_default).collect::<Vec<_>>() })
+        }
+        "stored" => json!({ "stored": stored(&dir) }),
+        "delete" => {
+            delete_stored(&dir, ask["name"].as_str().unwrap_or(""))?;
+            json!({})
         }
         "stop" => {
             llm::stop();
@@ -448,16 +454,17 @@ pub async fn translate_storage(app: tauri::AppHandle) -> CmdResult<Vec<Stored>> 
 
 #[tauri::command]
 pub async fn translate_storage_delete(app: tauri::AppHandle, name: String) -> CmdResult<()> {
-    off_thread(&app, move |d| {
-        // Only what the list shows, never a path.
-        let it = stored(d).into_iter().find(|s| s.name == name).context("it's already gone")?;
-        if it.kind == "high" {
-            llm::stop();
-        }
-        let path = d.join(&it.name);
-        Ok(if path.is_dir() { std::fs::remove_dir_all(path)? } else { std::fs::remove_file(path)? })
-    })
-    .await
+    off_thread(&app, move |d| delete_stored(d, &name)).await
+}
+
+fn delete_stored(dir: &Path, name: &str) -> Result<()> {
+    // Only what the list shows, never a path.
+    let it = stored(dir).into_iter().find(|s| s.name == name).context("it's already gone")?;
+    if it.kind == "high" {
+        llm::stop();
+    }
+    let path = dir.join(&it.name);
+    Ok(if path.is_dir() { std::fs::remove_dir_all(path)? } else { std::fs::remove_file(path)? })
 }
 
 /// The High quality translator (translate_llm.rs): whether to offer it here, whether it's downloaded.
@@ -625,9 +632,9 @@ mod tests {
     #[ignore]
     fn pages_live() {
         let dir = temp("pages-live");
-        let size = |d: &Path| page_languages(d, "en", false, false).unwrap().into_iter().find(|l| l.code == "es").unwrap();
+        let size = |d: &Path| page_languages(d, "en", false).unwrap().into_iter().find(|l| l.code == "es").unwrap();
         println!("English to Spanish: {:.0} MB", size(&dir).size as f64 / 1e6);
-        download_pages(&dir, "en", "es", false, false, |_, _| {}).unwrap();
+        download_pages(&dir, "en", "es", false, |_, _| {}).unwrap();
         assert!(size(&dir).here);
         std::fs::remove_dir_all(&dir).unwrap();
     }

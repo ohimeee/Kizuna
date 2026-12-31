@@ -38,6 +38,13 @@
     }
     await refresh();
   }
+  let sure = $state(false);
+  function deleteAll() {
+    sure = false;
+    return act(async () => {
+      for (const s of stored ?? []) await api.translateStorageDelete(s.name);
+    });
+  }
   const percent = $derived(`${Math.round(languages.progress * 100)}%`);
 </script>
 
@@ -85,7 +92,13 @@
       {#if !i}<h3 class="label-large">Unfinished</h3>{/if}
       {@render row("Stopped download", "Carries on when you download again", s.size, s.name)}
     {/each}
-    <p class="total body-small">{total ? `${text(total)} in all` : "Nothing downloaded yet"}</p>
+    {#if !total}<p class="total body-small">Nothing downloaded yet</p>
+    {:else if sure}
+      <div class="sure" role="alert">
+        <span class="body-medium">Delete Fast, High quality and everything else here? You can download it again.</span>
+        <div><button class="btn text" onclick={() => (sure = false)}>Cancel</button><button class="btn danger" onclick={deleteAll}>Delete all</button></div>
+      </div>
+    {:else}<button class="btn text all" disabled={!!languages.downloading} onclick={() => (sure = true)}><Icon name="delete" size={18} />Delete all · {text(total)}</button>{/if}
   {:else if !error}<div class="spinner small"></div>{/if}
   {#if error}<p class="err body-small" role="alert">{error}</p>{/if}
 </Dialog>
@@ -100,5 +113,9 @@
   .add { justify-content: flex-start; color: var(--primary); }
   .add:disabled { opacity: 0.4; }
   .total { margin: 16px 0 0; }
+  .all { display: flex; margin: 16px auto 0; color: var(--error); }
+  .sure { margin-top: 16px; padding: 12px 16px; border-radius: var(--radius-m); background: var(--surface-container-highest); color: var(--on-surface); }
+  .sure > div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+  .danger { background: var(--error); color: var(--on-error); }
   .err { color: var(--error); }
 </style>

@@ -12,11 +12,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,6 +55,13 @@ import java.util.Locale
 
 private fun nameOf(code: String): String = Locale.forLanguageTag(if (code == "tl") "fil" else code).getDisplayName(Locale.ENGLISH).ifEmpty { code }
 
+/** What the button downloads, by name. */
+private fun missing(size: Long, reader: Long, high: Boolean, highHere: Boolean, language: String) = when {
+  high && !highHere -> "High quality"
+  size > reader -> "Fast $language"
+  else -> "page reader"
+}
+
 private fun sizeOf(bytes: Long) = if (bytes >= 1_000_000_000) "%.1f GB".format(bytes / 1e9) else "${(bytes + 500_000) / 1_000_000} MB"
 
 /** The phone's language, as the models name it (language.ts baseLanguage). */
@@ -80,14 +93,20 @@ internal fun TranslateSheet(c: ReaderController, session: ReaderSession, onClose
   var high by remember { mutableStateOf(session.translateHigh) }
   var fastFirst by remember { mutableStateOf(session.translateFastFirst) }
   var highOffered by remember { mutableStateOf(false) }
+  var highHere by remember { mutableStateOf(false) }
+  var reader by remember { mutableStateOf(0L) }
+  /** Raised to ask again what's on the phone. */
+  var asked by remember { mutableIntStateOf(0) }
   var info by remember { mutableStateOf(false) }
 
-  LaunchedEffect(fastFirst) {
+  LaunchedEffect(asked) {
     try {
       val reply = withContext(Dispatchers.IO) { ReaderNative.translateLanguages(from, false) }
       highOffered = reply.highOffered
+      highHere = reply.highHere
+      reader = reply.reader
       if (!reply.highOffered) high = false
-      if (reply.highOffered) allHigh = withContext(Dispatchers.IO) { ReaderNative.translateLanguages(from, true, fastFirst) }.all
+      if (reply.highOffered) allHigh = withContext(Dispatchers.IO) { ReaderNative.translateLanguages(from, true) }.all
       allFast = reply.all
       if (reply.all.none { it.code == to }) to = phoneLanguage().takeIf { p -> reply.all.any { it.code == p } } ?: ""
     } catch (e: ReaderException) {
@@ -104,7 +123,7 @@ internal fun TranslateSheet(c: ReaderController, session: ReaderSession, onClose
       }
     }
     try {
-      withContext(Dispatchers.IO) { ReaderNative.translateDownload(from, to, high, fastFirst) }
+      withContext(Dispatchers.IO) { ReaderNative.translateDownload(from, to, high) }
       c.showIn(to, high)
       onClose()
     } catch (e: CancellationException) {
@@ -137,7 +156,14 @@ internal fun TranslateSheet(c: ReaderController, session: ReaderSession, onClose
       }
       if (info) {
         BackHandler { info = false }
-        About(highOffered)
+        Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
+          About(highOffered)
+          Downloads { gone ->
+            // What's on the screen may just have lost its translator.
+            if (on && (gone.kind == "pages" || gone.kind == "high" && session.translateHigh || gone.kind == "fast" && gone.name.endsWith("_$to"))) c.showIn("")
+            asked++
+          }
+        }
         return@Column
       }
       Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
@@ -149,21 +175,15 @@ internal fun TranslateSheet(c: ReaderController, session: ReaderSession, onClose
           box.background(MaterialTheme.colorScheme.surfaceContainerHighest).clickable(enabled = all != null && !downloading) { picking = true },
         )
       }
-      if (highOffered) Row(
-        Modifier.fillMaxWidth().padding(bottom = 16.dp).clip(RoundedCornerShape(28.dp)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(28.dp)),
-      ) {
-        for ((value, label) in listOf(false to "Fast", true to "High quality")) {
-          val here = value == high
-          val ink = if (here) MaterialTheme.colorScheme.onSecondaryContainer else Faint
+      if (highOffered) Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), Arrangement.spacedBy(8.dp)) {
+        for (value in listOf(false, true)) {
+          // The translator alone; what reads the pages is named on the button.
           val its = (if (value) allHigh else allFast)?.find { it.code == to }
-          Column(
-            Modifier.weight(1f).background(if (here) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-              .clickable(enabled = !downloading) { high = value; error = null }.padding(vertical = 9.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-          ) {
-            Text(label, color = ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            if (its != null) Text(if (its.here) "✓ On phone" else sizeOf(its.size), color = ink.copy(alpha = 0.8f), fontSize = 12.sp)
-          }
+          val left = if (value && highHere) 0 else (its?.size ?: 0) - reader
+          Quality(
+            if (value) "High quality" else "Fast", if (value) "More accurate" else "A page in seconds", value == high,
+            if (its == null) null else maxOf(0, left), Modifier.weight(1f), !downloading,
+          ) { high = value; error = null }
         }
       }
       if (high && highOffered) Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -181,7 +201,7 @@ internal fun TranslateSheet(c: ReaderController, session: ReaderSession, onClose
             c.showIn(to, high)
             onClose()
           } else downloading = true
-        }, wide, enabled = picked != null && !downloading) { Text(if (downloading) "Downloading… $percent%" else if (picked != null && !picked.here) "Download ${if (high) "High quality" else "Fast ${nameOf(to)}"} · ${sizeOf(picked.size)}" else if (high) "Translate with High quality" else "Translate with Fast") }
+        }, wide, enabled = picked != null && !downloading) { Text(if (downloading) "Downloading… $percent%" else if (picked != null && !picked.here) "Download ${missing(picked.size, reader, high, highHere, nameOf(to))} · ${sizeOf(picked.size)}" else if (high) "Translate with High quality" else "Translate with Fast") }
       }
       error?.let { Text(it, Modifier.fillMaxWidth().padding(top = 12.dp), color = MaterialTheme.colorScheme.error, fontSize = 13.sp, textAlign = TextAlign.Center) }
     }
@@ -195,13 +215,99 @@ private fun About(high: Boolean) {
     if (high) "High quality" to "More accurate, but slower, and it uses more battery. Tencent's Hy-MT3, 1.3 GB once for every language." else null,
     if (high) "Show Fast first" to "Pages appear in the fast translation, then in the better one before you reach them. Off: you see the original page until High quality is ready." else null,
     "What stays as it is" to "Sound effects and lettering that's part of the art, the title's logo and credits.",
-    "Downloads" to "See and delete them in More, Data and storage, Translation downloads.",
     "Private and offline" to "Everything is read and translated on your phone. Names and jokes can come out wrong.",
   )
   Column(Modifier.padding(top = 8.dp), Arrangement.spacedBy(14.dp)) {
     for ((title, text) in lines) Column {
       Text(title, color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
       Text(text, color = Faint, fontSize = 14.sp)
+    }
+  }
+}
+
+/** What's on the phone, by translator, each with its delete button. */
+@Composable
+private fun Downloads(onDeleted: (ReaderNative.Stored) -> Unit) {
+  var all by remember { mutableStateOf<List<ReaderNative.Stored>>(emptyList()) }
+  var asked by remember { mutableIntStateOf(0) }
+  val scope = rememberCoroutineScope()
+  LaunchedEffect(asked) { all = withContext(Dispatchers.IO) { runCatching { ReaderNative.translateStored() }.getOrDefault(emptyList()) } }
+  if (all.isEmpty()) return
+  Text("Downloads", Modifier.padding(top = 24.dp), color = Ink, fontSize = 18.sp)
+  for ((kind, title) in listOf("high" to "High quality", "fast" to "Fast", "pages" to "Manga pages", "part" to "Unfinished")) {
+    val some = all.filter { it.kind == kind }
+    if (some.isEmpty()) continue
+    Text(title, Modifier.padding(top = 14.dp), color = MaterialTheme.colorScheme.primary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    for (it in some) {
+      val name = when (kind) {
+        "high" -> "Every language"
+        "fast" -> nameOf(it.name.substringAfter('_')) + it.name.substringBefore('_').let { from -> if (from == "en") "" else " from ${nameOf(from)}" }
+        "pages" -> "Page reader"
+        else -> "Stopped download"
+      }
+      Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+          Text(name, color = Ink, fontSize = 16.sp)
+          Text(sizeOf(it.size), color = Faint, fontSize = 13.sp)
+        }
+        IconButton({
+          scope.launch {
+            withContext(Dispatchers.IO) { runCatching { ReaderNative.translateDelete(it.name) } }
+            asked++
+            onDeleted(it)
+          }
+        }) { Icon(ReaderIcons.Delete, "Delete $name", tint = Faint) }
+      }
+    }
+  }
+  DeleteAll(all.sumOf { it.size }) {
+    val gone = all
+    scope.launch {
+      withContext(Dispatchers.IO) { for (it in gone) runCatching { ReaderNative.translateDelete(it.name) } }
+      asked++
+      gone.forEach(onDeleted)
+    }
+  }
+}
+
+/** One of the two translators to choose from. `left`: bytes to download, 0 = on the phone. */
+@Composable
+private fun Quality(name: String, note: String, on: Boolean, left: Long?, modifier: Modifier, enabled: Boolean, onPick: () -> Unit) {
+  val scheme = MaterialTheme.colorScheme
+  val shape = RoundedCornerShape(12.dp)
+  val ink = if (on) scheme.onSecondaryContainer else Ink
+  Column(
+    modifier.clip(shape).background(if (on) scheme.secondaryContainer else scheme.surfaceContainerHighest)
+      .then(if (on) Modifier.border(2.dp, scheme.primary, shape) else Modifier)
+      .clickable(enabled = enabled, onClick = onPick).heightIn(min = 68.dp).padding(start = 16.dp, end = 12.dp, top = 11.dp, bottom = 11.dp),
+    Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+  ) {
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+      Text(name, color = ink, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+      if (left == 0L) Icon(ReaderIcons.Done, "On this phone", Modifier.size(18.dp), tint = scheme.primary)
+      else if (left != null) Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(sizeOf(left), color = ink.copy(alpha = 0.75f), fontSize = 12.sp)
+        Icon(ReaderIcons.Download, null, Modifier.padding(start = 3.dp).size(16.dp), tint = ink.copy(alpha = 0.75f))
+      }
+    }
+    Text(note, color = ink.copy(alpha = 0.75f), fontSize = 12.sp)
+  }
+}
+
+/** "Delete all", which asks before it does. */
+@Composable
+private fun DeleteAll(size: Long, onDelete: () -> Unit) {
+  var sure by remember { mutableStateOf(false) }
+  val error = MaterialTheme.colorScheme.error
+  if (!sure) {
+    TextButton({ sure = true }, Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("Delete all · ${sizeOf(size)}", color = error) }
+    return
+  }
+  Column(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(16.dp, 12.dp)) {
+    Text("Delete Fast, High quality and everything else here? You can download it again.", color = Ink, fontSize = 14.sp)
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(8.dp, Alignment.End)) {
+      TextButton({ sure = false }) { Text("Cancel") }
+      Button({ sure = false; onDelete() }, colors = ButtonDefaults.buttonColors(containerColor = error, contentColor = MaterialTheme.colorScheme.onError)) { Text("Delete all") }
     }
   }
 }

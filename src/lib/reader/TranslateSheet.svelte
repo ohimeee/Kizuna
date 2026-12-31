@@ -30,6 +30,8 @@
   });
   const high = $derived(settings.values.translateQuality === "high" && languages.highFor(to));
   const here = $derived(high ? !!languages.high?.here : !!languages.get(to)?.here);
+  /** High quality is here but not the small translator that's shown first. */
+  const smallMissing = $derived(high && here && settings.values.translateFastFirst && !languages.get(to)?.here);
   const megabytes = (l: string) => Math.round((languages.get(l)?.size ?? 0) / 1e6);
 
   async function start() {
@@ -137,10 +139,13 @@
 
     {#if languages.highFor(to)}
       <div class="quality" role="radiogroup" aria-label="Quality">
-        {#each [["fast", "Fast"], ["high", "High quality"]] as const as [q, label] (q)}
+        {#each [["fast", "Fast", "Ready in seconds"], ["high", "High quality", "More accurate"]] as const as [q, label, note] (q)}
+          {@const here = q === "high" ? languages.high?.here : languages.get(to)?.here}
           <button role="radio" aria-checked={(q === "high") === high} class:on={(q === "high") === high} disabled={!!languages.downloading} onclick={() => pickQuality(q)}>
-            <span>{label}</span>
-            <span class="state">{#if q === "high" ? languages.high?.here : languages.get(to)?.here}<Icon name="check" size={14} />On phone{:else}{q === "high" ? gigabytes : `${megabytes(to)} MB`}{/if}</span>
+            <span class="q-name">{label}</span>
+            {#if here}<span class="q-state here" title="On this phone"><Icon name="check_circle" size={18} fill /></span>
+            {:else}<span class="q-state">{q === "high" ? gigabytes : `${megabytes(to)} MB`}<Icon name="download" size={16} /></span>{/if}
+            <span class="note-line">{note}</span>
           </button>
         {/each}
       </div>
@@ -156,7 +161,7 @@
       <button class="btn tonal main" onclick={() => { onturn(false); open = false; }}>Show original</button>
     {:else}
       <button class="btn main" disabled={!to || !!languages.downloading} onclick={start}>
-        {#if languages.downloading}<div class="spinner small"></div>Downloading… {Math.round(languages.progress * 100)}%{:else if !here}<Icon name="download" size={18} />Download {high ? `High quality · ${gigabytes}` : `Fast ${languageName(to)} · ${megabytes(to)} MB`}{:else}Translate with {high ? "High quality" : "Fast"}{/if}
+        {#if languages.downloading}<div class="spinner small"></div>Downloading… {Math.round(languages.progress * 100)}%{:else if !here}<Icon name="download" size={18} />Download {high ? `High quality · ${gigabytes}` : `Fast ${languageName(to)} · ${megabytes(to)} MB`}{:else if smallMissing}<Icon name="download" size={18} />Download Fast {languageName(to)} · {megabytes(to)} MB{:else}Translate with {high ? "High quality" : "Fast"}{/if}
       </button>
     {/if}
     {#if error}<p class="note err" role="alert">{error}</p>{/if}
@@ -191,10 +196,26 @@
   /* The side that can be changed is the filled one. */
   .to { border-color: transparent; background: var(--surface-container-highest); }
   .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .quality { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 16px; border: 1px solid var(--outline-variant); border-radius: 28px; overflow: hidden; }
-  .quality button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; height: 56px; border: none; background: none; color: var(--on-surface-variant); font-weight: 500; }
-  .state { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 400; opacity: 0.8; }
-  .quality button.on { background: var(--secondary-container); color: var(--on-secondary-container); }
+  .quality { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 16px; }
+  .quality button {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 2px 6px;
+    min-height: 68px;
+    padding: 10px 12px 10px 16px;
+    border: none;
+    border-radius: var(--radius-m);
+    background: var(--surface-container-highest);
+    color: var(--on-surface);
+    text-align: left;
+    transition: background 150ms, box-shadow 150ms;
+  }
+  .quality button.on { background: var(--secondary-container); color: var(--on-secondary-container); box-shadow: inset 0 0 0 2px var(--primary); }
+  .q-name { font-size: 15px; font-weight: 500; white-space: nowrap; }
+  .note-line { grid-column: 1 / -1; font-size: 12px; opacity: 0.75; }
+  .q-state { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; opacity: 0.75; white-space: nowrap; }
+  .q-state.here { color: var(--primary); opacity: 1; }
   .first-fast { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 48px; margin: -4px 4px 16px; color: var(--on-surface); }
   .first-fast input {
     position: absolute;

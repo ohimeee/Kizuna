@@ -38,29 +38,40 @@ object ReaderNative {
   class Language(val code: String, val size: Long, val here: Boolean)
 
   /** `highOffered`: this phone is strong enough for High quality. */
-  class Languages(val all: List<Language>, val highOffered: Boolean)
+  /** `reader`: bytes missing of what reads the pages, whoever translates (in every size as well). */
+  class Languages(val all: List<Language>, val highOffered: Boolean, val highHere: Boolean, val reader: Long)
 
-  private fun ask(what: String, from: String = "", to: String = "", high: Boolean = false, fast: Boolean = false) =
-    JSONObject().put("do", what).put("from", from).put("to", to).put("high", high).put("fast", fast)
+  private fun ask(what: String, from: String = "", to: String = "", high: Boolean = false) =
+    JSONObject().put("do", what).put("from", from).put("to", to).put("high", high)
 
-  fun translateLanguages(from: String, high: Boolean, fast: Boolean = false): Languages {
-    val reply = answer(translate(ask("languages", from, high = high, fast = fast).toString()))
+  fun translateLanguages(from: String, high: Boolean): Languages {
+    val reply = answer(translate(ask("languages", from, high = high).toString()))
     val all = reply.getJSONArray("languages")
     val list = List(all.length()) { i -> all.getJSONObject(i).let { Language(it.getString("code"), it.getLong("size"), it.getBoolean("here")) } }
-    return Languages(list, reply.getBoolean("high"))
+    return Languages(list, reply.getBoolean("high"), reply.getBoolean("highHere"), reply.getLong("reader"))
   }
 
   /** Answers when everything is on the phone; [translateProgress] says how far it is. */
-  fun translateDownload(from: String, to: String, high: Boolean, fast: Boolean) {
-    answer(translate(ask("download", from, to, high, fast).toString()))
+  fun translateDownload(from: String, to: String, high: Boolean) {
+    answer(translate(ask("download", from, to, high).toString()))
   }
 
   fun translateProgress(): Int = answer(translate("{\"do\":\"progress\"}")).getInt("percent")
 
-  fun translatePlan(from: String, to: String, high: Boolean, fast: Boolean): String = answer(translate(ask("plan", from, to, high, fast).toString())).toString()
+  fun translatePlan(from: String, to: String, high: Boolean): String = answer(translate(ask("plan", from, to, high).toString())).toString()
 
   /** High quality: a page's texts (a JSON list); answers `{texts}` or `{error}`. */
   fun translateHigh(texts: String, to: String): String = translate(ask("high", to = to).put("texts", JSONArray(texts)).toString())
+
+  /** Something of the translators on the phone; `kind`: "fast", "high", "pages" or "part". */
+  class Stored(val name: String, val kind: String, val size: Long)
+
+  fun translateStored(): List<Stored> {
+    val all = answer(translate(ask("stored").toString())).getJSONArray("stored")
+    return List(all.length()) { i -> all.getJSONObject(i).let { Stored(it.getString("name"), it.getString("kind"), it.getLong("size")) } }
+  }
+
+  fun translateDelete(name: String) { answer(translate(ask("delete").put("name", name).toString())) }
 
   fun translateStop() { translate(ask("stop").toString()) }
 

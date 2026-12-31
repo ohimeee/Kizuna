@@ -30,7 +30,7 @@ async function load(o) {
   ({ from, to } = o);
   title = o.title ?? "";
   if (o.steps) {
-    known = JOINED.test(from) || from === "ko" ? null : pieces(o.steps[0].vocabs[0]);
+    known = JOINED.test(from) || from === "ko" ? null : pieces(o.steps[0]?.vocabs?.[0]);
     await mt.load(o.steps);
   }
 }
@@ -236,6 +236,7 @@ const JOINED = /^(ja|zh|th)/; // written without spaces
 
 /** The translator's word list (a SentencePiece model): each piece with how common it is (log probability). */
 function pieces(buffer) {
+  if (!buffer) return null; // no word list: nothing is checked
   const u = new Uint8Array(buffer), v = new DataView(buffer), text = new TextDecoder(), out = new Map();
   let i = 0;
   const number = () => { let x = 0, s = 1, b; do { b = u[i++]; x += (b & 127) * s; s *= 128; } while (b & 128); return x; };

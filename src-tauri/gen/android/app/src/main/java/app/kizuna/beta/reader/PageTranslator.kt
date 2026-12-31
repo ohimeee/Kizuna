@@ -82,7 +82,7 @@ class PageTranslator(private val context: Context, private val title: String, pr
     val wanted = "$from>$to $both $high"
     if (web != null && pair == wanted && !ready.isCancelled) return ready.await()
     // The series' name: its logo on a page is left as it is.
-    val plan = withContext(Dispatchers.IO) { JSONObject(ReaderNative.translatePlan(from, to, high, both)).put("title", title) }
+    val plan = withContext(Dispatchers.IO) { JSONObject(ReaderNative.translatePlan(from, to, high)).put("title", title) }
     if (web == null) open()
     pair = wanted
     target = to
