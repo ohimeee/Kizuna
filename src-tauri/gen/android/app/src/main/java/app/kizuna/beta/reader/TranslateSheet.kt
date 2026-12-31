@@ -92,6 +92,7 @@ internal fun TranslateSheet(c: ReaderController, session: ReaderSession, onClose
   var percent by remember { mutableIntStateOf(0) }
   var high by remember { mutableStateOf(session.translateHigh) }
   var fastFirst by remember { mutableStateOf(session.translateFastFirst) }
+  var several by remember { mutableStateOf(session.translateSeveral) }
   var highOffered by remember { mutableStateOf(false) }
   var highHere by remember { mutableStateOf(false) }
   var reader by remember { mutableStateOf(0L) }
@@ -186,9 +187,18 @@ internal fun TranslateSheet(c: ReaderController, session: ReaderSession, onClose
           ) { high = value; error = null }
         }
       }
-      if (high && highOffered) Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        Text("Show Fast first", color = Ink, fontSize = 16.sp)
-        Switch(fastFirst, { fastFirst = it; c.set("translateFastFirst", it) }, enabled = !downloading)
+      if (high && highOffered) Column(Modifier.padding(bottom = 16.dp), Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+          Text("Show Fast first", color = Ink, fontSize = 16.sp)
+          Switch(fastFirst, { fastFirst = it; c.set("translateFastFirst", it) }, enabled = !downloading)
+        }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+          Column(Modifier.weight(1f)) {
+            Text("Several at once", color = Ink, fontSize = 16.sp)
+            Text("Faster, but can slow down or heat up weaker phones", color = Faint, fontSize = 13.sp)
+          }
+          Switch(several, { several = it; c.set("translateSeveral", it) }, enabled = !downloading)
+        }
       }
       val wide = Modifier.fillMaxWidth().height(48.dp)
       if (on && to == session.translateTo && high == session.translateHigh && picked?.here != false) {
@@ -214,6 +224,7 @@ private fun About(high: Boolean) {
     "Fast" to "A page in seconds. Mozilla's translator, about 25 MB per language, plus about 24 MB once to read pages.",
     if (high) "High quality" to "More accurate, but slower, and it uses more battery. Tencent's Hy-MT3, 1.3 GB once for every language." else null,
     if (high) "Show Fast first" to "Pages appear in the fast translation, then in the better one before you reach them. Off: you see the original page until High quality is ready." else null,
+    if (high) "Several at once" to "High quality works on four pages together, up to twice as fast in all. It takes more memory and battery: turn it off if your phone gets hot or slow." else null,
     "What stays as it is" to "Sound effects and lettering that's part of the art, the title's logo and credits.",
     "Private and offline" to "Everything is read and translated on your phone. Names and jokes can come out wrong.",
   )

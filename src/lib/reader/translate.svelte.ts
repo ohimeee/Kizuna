@@ -11,6 +11,8 @@ const BATCH = 6;
 /** High quality keeps quotes and sense best with several paragraphs at once (translate_llm.rs
  *  `TOGETHER`); each shows as soon as it's written. */
 const HIGH_CHARACTERS = 1200;
+/** Requests at once with "Several at once" (translate_llm.rs `SEVERAL`). */
+const SEVERAL = 4;
 /** Chapters whose work so far is remembered (the open one, the next, and a couple left halfway). */
 const MAX_JOBS = 8; // each chapter can have two: Fast and High quality
 
@@ -69,13 +71,13 @@ function jobFor(chapterId: number, to: string, paragraphs: string[]): Job {
   return job;
 }
 
-/** The next paragraphs that go to High quality in one request: neighbours, so that they make sense together. */
-export function together(left: number[], paragraphs: string[]): number[] {
+/** The next paragraphs that go to High quality together: neighbours, so that they make sense. */
+export function together(left: number[], paragraphs: string[], requests = 1): number[] {
   const out: number[] = [];
   let size = 0;
   for (const i of left) {
     size += paragraphs[i].length;
-    if (out.length && (size > HIGH_CHARACTERS || i !== out[out.length - 1] + 1)) break;
+    if (out.length && (size > HIGH_CHARACTERS * requests || i !== out[out.length - 1] + 1)) break;
     out.push(i);
   }
   return out;
@@ -107,11 +109,11 @@ export function findTerms(paragraphs: string[]): string[] {
 
 let highJob = 0;
 /** High quality; what it can't do goes to the small translator when that's here, else stays as it is. */
-async function highTexts(source: string, to: string, texts: string[], terms: string[], onLine?: (n: number, text: string) => void): Promise<string[]> {
+async function highTexts(source: string, to: string, texts: string[], terms: string[], several: boolean, onLine?: (n: number, text: string) => void): Promise<string[]> {
   const job = ++highJob;
   const stop = onLine && (await listen<[number, number, string]>("translate-high-line", ({ payload: [j, n, text] }) => { if (j === job) onLine(n, text); }));
   try {
-    const out = await api.translateHigh(job, to, texts, terms);
+    const out = await api.translateHigh(job, to, texts, terms, several);
     const missing = out.flatMap((t, i) => (t === null ? [i] : []));
     if (missing.length) {
       const other = await translateTexts(source, to, missing.map((i) => texts[i])).catch(() => missing.map((i) => texts[i]));
@@ -142,10 +144,11 @@ export async function translationSoFar(chapterId: number, to: string, paragraphs
 
 /**
  * Translates what's left of a chapter. `from` = the paragraph being read, asked again before every
- * batch, so scrolling on moves the work along. `wanted` false stops it (what's done is kept).
+ * batch, so scrolling on moves the work along. `several`: High quality writes several parts at once;
+ * with `waited` the first goes alone, as it's there sooner that way. `wanted` false stops it (what's done is kept).
  */
 export async function translateRest(
-  o: { chapterId: number; source: string; to: string; high: boolean; paragraphs: string[]; from: () => number; wanted: () => boolean; onDone?: (i: number, text: string) => void; onProgress?: (percent: number) => void },
+  o: { chapterId: number; source: string; to: string; high: boolean; several?: boolean; waited?: boolean; paragraphs: string[]; from: () => number; wanted: () => boolean; onDone?: (i: number, text: string) => void; onProgress?: (percent: number) => void },
 ): Promise<void> {
   const kind = keptAs(o.to, o.high);
   const terms = o.high ? findTerms(o.paragraphs.map(paragraphText)) : [];
@@ -154,19 +157,21 @@ export async function translateRest(
   const progress = (more = 0) => o.onProgress?.(Math.min(99, Math.floor(((job.out.filter((t) => t !== undefined).length + more) / Math.max(1, job.out.length)) * 100)));
   while (o.wanted()) {
     progress();
+    const several = !!o.several && (worked || !o.waited);
     const left = workOrder(o.paragraphs.length, o.from(), (i) => job.out[i] !== undefined);
-    const batch = o.high ? together(left, o.paragraphs) : left.slice(0, BATCH);
+    const batch = o.high ? together(left, o.paragraphs, several ? SEVERAL : 1) : left.slice(0, BATCH);
     if (!batch.length) {
       if (worked) await api.translationPut(o.chapterId, kind, JSON.stringify({ print: job.print, out: job.out })).catch(() => {});
       return;
     }
     const texts = batch.map((i) => o.paragraphs[i]);
+    const shown = new Set<number>(); // several parts: not in order
     const show = (n: number, text: string) => {
       if (!o.wanted()) return;
       o.onDone?.(batch[n], text);
-      progress(n + 1);
+      progress(shown.add(n).size);
     };
-    const done = await translateBatch(texts, (t) => (o.high ? highTexts(o.source, o.to, t, terms, texts.length === t.length ? show : undefined) : translateTexts(o.source, o.to, t)));
+    const done = await translateBatch(texts, (t) => (o.high ? highTexts(o.source, o.to, t, terms, several, texts.length === t.length ? show : undefined) : translateTexts(o.source, o.to, t)));
     worked = true;
     batch.forEach((i, n) => {
       job.out[i] = done[n];

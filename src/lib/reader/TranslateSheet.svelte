@@ -122,6 +122,8 @@
         <dd>More accurate, but a chapter can take several minutes and it uses more battery. Tencent's Hy-MT3, {gigabytes} once for every language.</dd>
         <dt>Show Fast first</dt>
         <dd>Read the fast translation right away; the better one takes its place where you're not looking. Off: you see the original until High quality is ready.</dd>
+        <dt>Several at once</dt>
+        <dd>High quality works on four parts together, up to twice as fast in all. It takes more memory and battery: turn it off if your phone gets hot or slow.</dd>
       {/if}
       <dt>Private and offline</dt>
       <dd>Everything is translated on your phone. Names and jokes can come out wrong.</dd>
@@ -154,6 +156,11 @@
       <label class="first-fast">
         <span class="body-large">Show Fast first</span>
         <input type="checkbox" role="switch" checked={settings.values.translateFastFirst} onchange={(e) => settings.set("translateFastFirst", e.currentTarget.checked)} />
+        <span class="switch"></span>
+      </label>
+      <label class="first-fast">
+        <span class="two"><span class="body-large">Several at once</span><span class="body-small">Faster, but can slow down or heat up weaker phones</span></span>
+        <input type="checkbox" role="switch" checked={settings.values.translateSeveral} onchange={(e) => settings.set("translateSeveral", e.currentTarget.checked)} />
         <span class="switch"></span>
       </label>
     {/if}
@@ -217,6 +224,8 @@
   .q-state { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; opacity: 0.75; white-space: nowrap; }
   .q-state.here { color: var(--primary); opacity: 1; }
   .first-fast { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 48px; margin: -4px 4px 16px; color: var(--on-surface); }
+  .two { display: flex; flex-direction: column; gap: 2px; }
+  .two .body-small { color: var(--on-surface-variant); }
   .first-fast input {
     position: absolute;
     opacity: 0;

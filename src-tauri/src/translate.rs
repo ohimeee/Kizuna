@@ -7,7 +7,9 @@ use crate::translate_llm as llm;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{Emitter, Manager};
 
@@ -205,6 +207,10 @@ fn download_pages(dir: &Path, from: &str, to: &str, high: bool, progress: impl F
     Ok(())
 }
 
+fn together(several: bool) -> usize {
+    if several { llm::SEVERAL } else { 1 }
+}
+
 /// The manga reader's Translate, asked over JNI (native_reader.rs): `{do: "languages" | "download" |
 /// "progress" | "plan" | "high" | "stop" | "stored" | "delete", from, to, high}`.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
@@ -212,7 +218,9 @@ pub fn pages(app: &tauri::AppHandle, ask: &serde_json::Value) -> Result<serde_js
     use serde_json::json;
     use std::sync::atomic::{AtomicU32, Ordering};
     static PROGRESS: AtomicU32 = AtomicU32::new(0);
-    static WRITTEN: AtomicU32 = AtomicU32::new(0);
+    /// By page: several can be written at once.
+    static WRITTEN: Mutex<BTreeMap<u64, u32>> = Mutex::new(BTreeMap::new());
+    let written = || WRITTEN.lock().unwrap_or_else(|e| e.into_inner());
     let dir = app.path().app_data_dir()?.join("translate");
     let (from, to) = (ask["from"].as_str().unwrap_or("en"), ask["to"].as_str().unwrap_or(""));
     let high = ask["high"].as_bool() == Some(true);
@@ -223,7 +231,7 @@ pub fn pages(app: &tauri::AppHandle, ask: &serde_json::Value) -> Result<serde_js
             let missing: u64 = [&DETECT, &LINES, &reader].iter().filter(|f| !dir.join("pages").join(f.name).is_file()).map(|f| f.size).sum();
             json!({ "languages": page_languages(&dir, from, high)?, "high": llm::offered(), "highHere": llm::file(&dir).is_file(), "reader": missing })
         },
-        "progress" => json!({ "percent": PROGRESS.load(Ordering::Relaxed), "written": WRITTEN.load(Ordering::Relaxed) }),
+        "progress" => json!({ "percent": PROGRESS.load(Ordering::Relaxed), "written": written().get(&ask["page"].as_u64().unwrap_or(0)) }),
         "download" => {
             PROGRESS.store(0, Ordering::Relaxed);
             download_pages(&dir, from, to, high, |done, total| PROGRESS.store((done * 100 / total.max(1)) as u32, Ordering::Relaxed))?;
@@ -244,9 +252,12 @@ pub fn pages(app: &tauri::AppHandle, ask: &serde_json::Value) -> Result<serde_js
         }
         // A page's texts, in reading order. What it can't do comes back empty: that bubble stays as it is.
         "high" => {
-            WRITTEN.store(0, Ordering::Relaxed);
+            let page = ask["page"].as_u64().unwrap_or(0);
             let texts: Vec<String> = serde_json::from_value(ask["texts"].clone())?;
-            let out = llm::Job { dir: &dir, to, texts: &texts, terms: &[] }.run(&mut |i, _| WRITTEN.store(((i + 1) * 100 / texts.len()) as u32, Ordering::Relaxed))?;
+            let out = llm::Job { dir: &dir, to, texts: &texts, terms: &[], together: together(ask["several"].as_bool() == Some(true)) }
+                .run(&mut |i, _| drop(written().insert(page, ((i + 1) * 100 / texts.len()) as u32)));
+            written().remove(&page);
+            let out = out?;
             json!({ "texts": out.into_iter().map(Option::unwrap_or_default).collect::<Vec<_>>() })
         }
         "stored" => json!({ "stored": stored(&dir) }),
@@ -512,10 +523,10 @@ pub async fn translate_high_delete(app: tauri::AppHandle) -> CmdResult<()> {
 
 /// Null where it couldn't. Emits `translate-high-line` ([job, index, text]) as each is written.
 #[tauri::command]
-pub async fn translate_high(app: tauri::AppHandle, job: u32, to: String, texts: Vec<String>, terms: Vec<String>) -> CmdResult<Vec<Option<String>>> {
+pub async fn translate_high(app: tauri::AppHandle, job: u32, to: String, texts: Vec<String>, terms: Vec<String>, several: bool) -> CmdResult<Vec<Option<String>>> {
     let out = app.clone();
     off_thread(&app, move |dir| {
-        crate::translate_llm::Job { dir, to: &to, texts: &texts, terms: &terms }.run(&mut |i, text| {
+        crate::translate_llm::Job { dir, to: &to, texts: &texts, terms: &terms, together: together(several) }.run(&mut |i, text| {
             let _ = out.emit("translate-high-line", (job, i, text));
         })
     })

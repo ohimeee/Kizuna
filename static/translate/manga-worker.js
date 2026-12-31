@@ -607,7 +607,7 @@ function readOnce(key, bytes, report) {
   return r;
 }
 
-async function translatePage({ page: bytes, key, high = mt.high }, report) {
+async function translatePage({ page: bytes, key, high = mt.high, id }, report) {
   const got = await readOnce(key, bytes, report), ms = { ...got.ms };
   if (!got.texts.length || high === null) return { page: null, bubbles: [], ms };
   const texts = structuredClone(got.texts); // lettering writes into them
@@ -615,7 +615,7 @@ async function translatePage({ page: bytes, key, high = mt.high }, report) {
   let t = performance.now();
   const lap = (k) => { ms[k] = Math.round(performance.now() - t); t = performance.now(); };
   const said = texts.map((t) => t.said.replace(STUTTER, "").replace(/^([^\p{L}]*)(\p{Ll})/u, (_, a, c) => a + (t.said.startsWith("...") ? c : c.toUpperCase())));
-  const out = await (high && mt.outside ? mt.translate(said, false, true) : inTurn(() => mt.translate(said, false, false)));
+  const out = await (high && mt.outside ? mt.translate(said, false, true, id) : inTurn(() => mt.translate(said, false, false)));
   lap("translate");
   report(0.93);
   const done = await inTurn(() => drawPage(bytes, texts, out));

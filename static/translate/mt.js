@@ -13,6 +13,7 @@ class MozillaTranslator {
   #service;
   /** The app's High quality: texts go out through this port and come back. */
   #port;
+  #asked = new Map();
   /** Which of the two does the next texts, when both are there. */
   high = false;
 
@@ -38,6 +39,12 @@ class MozillaTranslator {
   async load(steps) {
     this.#port = steps.find((s) => s.port)?.port;
     this.high = !!this.#port;
+    if (this.#port) this.#port.onmessage = ({ data }) => {
+      const a = this.#asked.get(data.id);
+      this.#asked.delete(data.id);
+      if (data.error) a?.reject(new Error(data.error));
+      else a?.resolve(data.texts);
+    };
     steps = steps.filter((s) => !s.port);
     if (!steps.length) return;
     const m = await this.#start();
@@ -59,12 +66,13 @@ class MozillaTranslator {
   /** Whether the app's High quality is there. */
   get outside() { return !!this.#port; }
 
-  async translate(texts, html, high = this.high) {
+  /** `id`: the page the texts are of; several can be out at once. */
+  async translate(texts, html, high = this.high, id = 0) {
     if (!texts.length) return [];
     if (this.#port && (high || !this.#models.length)) {
       return new Promise((resolve, reject) => {
-        this.#port.onmessage = ({ data }) => (data.error ? reject(new Error(data.error)) : resolve(data.texts));
-        this.#port.postMessage(texts);
+        this.#asked.set(id, { resolve, reject });
+        this.#port.postMessage({ id, texts });
       });
     }
     const m = await this.#start();

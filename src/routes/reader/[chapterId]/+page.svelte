@@ -128,7 +128,7 @@
         }
       }
       if (wanted()) translatingBy = best ? "High quality" : "Fast";
-      await translateRest({ ...job, high: best, onProgress, onDone: best ? improve : (i, t) => (paragraphs[i] = t) });
+      await translateRest({ ...job, high: best, several: s.translateSeveral, waited: !s.translateFastFirst, onProgress, onDone: best ? improve : (i, t) => (paragraphs[i] = t) });
     } catch (e) {
       if (gen === translateGen && isAndroid) toast(`Couldn't translate to ${languageName(job.to)}: ${errorText(e)}`);
     } finally {
@@ -221,7 +221,7 @@
       for (const best of high ? [false, true] : [false]) {
         if (!best && high && (!s.translateFastFirst || !(await smallIsHere(job.to)))) continue;
         await translationSoFar(c.id, keptAs(job.to, best), text);
-        await translateRest({ ...job, high: best });
+        await translateRest({ ...job, high: best, several: s.translateSeveral });
       }
     } catch { /* it's translated when it opens */ }
   }

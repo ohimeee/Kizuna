@@ -14,7 +14,9 @@ import android.webkit.WebViewClient
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -31,10 +33,12 @@ import kotlin.concurrent.thread
  */
 class PageTranslator(private val context: Context, private val title: String, private val log: (String) -> Unit) {
   /** How far a page is, in percent: `high` = by High quality. */
-  var onProgress: (high: Boolean, percent: Int) -> Unit = { _, _ -> }
+  var onProgress: (path: String, high: Boolean, percent: Int) -> Unit = { _, _, _ -> }
+  /** High quality writes several pages at once. */
+  var several = false
   private val main = Handler(Looper.getMainLooper())
-  /** One page at a time for each translator; High quality writes while Fast does other pages. */
-  private val turns = mapOf(false to Mutex(), true to Mutex())
+  /** One page at a time for Fast; High quality has as many as it's given (translate_llm.rs `SEVERAL` at once). */
+  private val turns = mapOf(false to Semaphore(1), true to Semaphore(SEVERAL))
   private val starting = Mutex()
   private val folder = File(context.cacheDir, "translated-pages")
   private var web: WebView? = null
@@ -53,7 +57,7 @@ class PageTranslator(private val context: Context, private val title: String, pr
     val source = File(path)
     val kept = withContext(Dispatchers.IO) { File(folder, name(source, from, if (high) "$to+" else to)) }
     kept(kept)?.let { return it.ifEmpty { null } }
-    return turns.getValue(high).withLock {
+    return turns.getValue(high).withPermit {
       kept(kept)?.let { return it.ifEmpty { null } } // the page ahead was this one
       starting.withLock { start(from, to, high || both, both) }
       val job = Job(source, high, CompletableDeferred())
@@ -171,23 +175,23 @@ class PageTranslator(private val context: Context, private val title: String, pr
   private inner class Host {
     @JavascriptInterface fun loaded() { main.post { opened.complete(Unit) } }
     /** High quality takes seconds: on its own thread, or the page's script would stand still. */
-    @JavascriptInterface fun high(texts: String) {
+    @JavascriptInterface fun high(asked: Int, page: Int, texts: String) {
       val writing = AtomicBoolean(true)
       thread {
         while (writing.get()) {
           // Its part of the whole, as in manga-worker.js `report`.
-          val part = runCatching { ReaderNative.translateWritten() }.getOrDefault(0)
-          main.post { if (writing.get()) onProgress(true, 60 + part * 33 / 100) }
+          val part = runCatching { ReaderNative.translateWritten(page) }.getOrDefault(0)
+          main.post { if (writing.get()) jobs[page]?.let { onProgress(it.file.path, true, 60 + part * 33 / 100) } }
           Thread.sleep(600)
         }
       }
       thread {
-        val reply = ReaderNative.translateHigh(texts, target)
+        val reply = ReaderNative.translateHigh(page, texts, target, several)
         writing.set(false)
-        main.post { web?.evaluateJavascript("answer($reply)", null) }
+        main.post { web?.evaluateJavascript("answer($asked, $reply)", null) }
       }
     }
-    @JavascriptInterface fun progress(id: Int, percent: Int) { main.post { jobs[id]?.let { onProgress(it.high, percent) } } }
+    @JavascriptInterface fun progress(id: Int, percent: Int) { main.post { jobs[id]?.let { onProgress(it.file.path, it.high, percent) } } }
     @JavascriptInterface fun ready() { main.post { ready.complete(Unit) } }
     @JavascriptInterface fun broken(why: String) { main.post { fail(why); close() } }
     @JavascriptInterface fun failed(id: Int, why: String) { main.post { jobs[id]?.result?.completeExceptionally(ReaderException(why)) } }
@@ -200,10 +204,12 @@ class PageTranslator(private val context: Context, private val title: String, pr
     }
   }
 
-  private companion object {
-    const val HOST = "https://pages.kizuna.invalid"
+  companion object {
+    /** Pages High quality writes at once when `several` (translate_llm.rs `SEVERAL`). */
+    const val SEVERAL = 4
+    private const val HOST = "https://pages.kizuna.invalid"
     /** Pages kept; raise [VERSION] when the translator changes what it draws. */
-    const val KEEP = 300
-    const val VERSION = 1
+    private const val KEEP = 300
+    private const val VERSION = 1
   }
 }

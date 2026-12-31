@@ -201,6 +201,8 @@ export const defaults = {
   translateQuality: "fast" as "fast" | "high",
   /** High quality: read the fast translation until the better one is there; off = wait for it. */
   translateFastFirst: true,
+  /** High quality: four parts of a chapter, or four pages, at once. About twice as fast in all, but heavy on the phone. */
+  translateSeveral: false,
 };
 
 export type Settings = typeof defaults;

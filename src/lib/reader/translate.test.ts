@@ -63,6 +63,7 @@ describe("translate", () => {
     const p = ["a".repeat(700), "b".repeat(400), "c".repeat(400), "d"];
     expect(together([0, 1, 2, 3], p)).toEqual([0, 1]);
     expect(together([1, 3], p)).toEqual([1]);
+    expect(together([0, 1, 2, 3], p, 4)).toEqual([0, 1, 2, 3]);
     expect(together([0], ["x".repeat(5000)])).toEqual([0]);
   });
 

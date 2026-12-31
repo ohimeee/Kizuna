@@ -58,13 +58,14 @@ object ReaderNative {
 
   fun translateProgress(): Int = answer(translate("{\"do\":\"progress\"}")).getInt("percent")
 
-  /** How much of the page's text High quality has written, in percent. */
-  fun translateWritten(): Int = answer(translate("{\"do\":\"progress\"}")).getInt("written")
+  /** How much of a page's text High quality has written, in percent. */
+  fun translateWritten(page: Int): Int = answer(translate(ask("progress").put("page", page).toString())).optInt("written")
 
   fun translatePlan(from: String, to: String, high: Boolean): String = answer(translate(ask("plan", from, to, high).toString())).toString()
 
-  /** High quality: a page's texts (a JSON list); answers `{texts}` or `{error}`. */
-  fun translateHigh(texts: String, to: String): String = translate(ask("high", to = to).put("texts", JSONArray(texts)).toString())
+  /** High quality: a page's texts (a JSON list); answers `{texts}` or `{error}`. `several`: other pages are written beside it. */
+  fun translateHigh(page: Int, texts: String, to: String, several: Boolean): String =
+    translate(ask("high", to = to).put("page", page).put("texts", JSONArray(texts)).put("several", several).toString())
 
   /** Something of the translators on the phone; `kind`: "fast", "high", "pages" or "part". */
   class Stored(val name: String, val kind: String, val size: Long)

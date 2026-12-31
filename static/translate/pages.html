@@ -32,7 +32,7 @@
       if (plan.high) {
         // The app's High quality translator: a page's texts go out through the app.
         const { port1, port2 } = new MessageChannel();
-        port1.onmessage = ({ data }) => { outside = port1; host.high(JSON.stringify(data)); };
+        port1.onmessage = ({ data }) => { outside = port1; host.high(data.id, pages.get(data.id) ?? 0, JSON.stringify(data.texts)); };
         outer.push({ port: port2 });
         move.push(port2);
       }
@@ -51,8 +51,8 @@
   }
 
   let outside;
-  /** From the app: `{ texts }` or `{ error }`. */
-  const answer = (r) => outside?.postMessage(r);
+  /** From the app, for the worker's page `id`: `{ texts }` or `{ error }`. */
+  const answer = (id, r) => outside?.postMessage({ id, ...r });
 
   /** `key` names the page: both translators work from one reading of it. `high` null: only reads it. */
   async function translate(id, key, high) {
