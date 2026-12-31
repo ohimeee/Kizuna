@@ -20,8 +20,9 @@ source's website or API, under the source's own terms. Websites opened in the ap
 
 ## Translation
 
-Translating a novel happens on your phone: the chapter's text isn't sent anywhere. The languages you
-pick are downloaded from Mozilla, which sees that download like any other visit.
+Novels and manga pages are read and translated on your phone: no text or picture is sent anywhere. What
+the translators need is downloaded once, when you pick it: languages for Fast from Mozilla, High quality
+and the manga page reader from Hugging Face. They see that download like any other visit.
 
 ## Updates
 
