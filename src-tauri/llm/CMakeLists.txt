@@ -1,0 +1,13 @@
+# libkizuna_llm: llama.cpp (MIT) behind the three functions in llm.cpp. Built by scripts/build-llm.sh.
+cmake_minimum_required(VERSION 3.22)
+project(kizuna_llm C CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+foreach(off GGML_OPENMP GGML_LLAMAFILE GGML_NATIVE GGML_BACKEND_DL LLAMA_BUILD_COMMON LLAMA_BUILD_TESTS LLAMA_BUILD_TOOLS LLAMA_BUILD_EXAMPLES LLAMA_BUILD_SERVER LLAMA_BUILD_APP LLAMA_BUILD_UI LLAMA_CURL)
+  set(${off} OFF CACHE BOOL "" FORCE)
+endforeach()
+add_subdirectory(${LLAMA_DIR} llama EXCLUDE_FROM_ALL)
+add_library(kizuna_llm SHARED llm.cpp)
+target_link_libraries(kizuna_llm PRIVATE llama)
+target_link_options(kizuna_llm PRIVATE -Wl,--exclude-libs,ALL -Wl,--gc-sections -Wl,-z,max-page-size=16384 -s)
