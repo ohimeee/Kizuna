@@ -409,9 +409,16 @@ pub async fn translate_high_delete(app: tauri::AppHandle) -> CmdResult<()> {
     off_thread(&app, |d| Ok(std::fs::remove_file(crate::translate_llm::file(d))?)).await
 }
 
+/// Null where it couldn't. Emits `translate-high-line` ([job, index, text]) as each is written.
 #[tauri::command]
-pub async fn translate_high(app: tauri::AppHandle, to: String, texts: Vec<String>) -> CmdResult<Vec<String>> {
-    off_thread(&app, move |d| crate::translate_llm::translate(d, &to, &texts)).await
+pub async fn translate_high(app: tauri::AppHandle, job: u32, to: String, texts: Vec<String>, terms: Vec<String>) -> CmdResult<Vec<Option<String>>> {
+    let out = app.clone();
+    off_thread(&app, move |dir| {
+        crate::translate_llm::Job { dir, to: &to, texts: &texts, terms: &terms }.run(&mut |i, text| {
+            let _ = out.emit("translate-high-line", (job, i, text));
+        })
+    })
+    .await
 }
 
 #[tauri::command]

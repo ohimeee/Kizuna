@@ -10,7 +10,7 @@ vi.mock("$lib/api", () => ({
 }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 vi.mock("./translateEngine", () => ({ translateTexts: (f: string, t: string, l: string[]) => texts(f, t, l) }));
-const { baseLanguage, fingerprint, translateBatch, translateRest, translationSoFar, workOrder } = await import("./translate.svelte");
+const { baseLanguage, findTerms, fingerprint, together, translateBatch, translateRest, translationSoFar, workOrder } = await import("./translate.svelte");
 
 beforeEach(() => {
   saved.clear();
@@ -52,6 +52,18 @@ describe("translate", () => {
     saved.set("7-es", JSON.stringify({ print: fingerprint(["a"]), out: ["es:a"] }));
     expect(await translationSoFar(7, "es", ["a"])).toEqual(["es:a"]);
     expect(await translationSoFar(7, "es", ["b"])).toEqual([undefined]);
+  });
+
+  it("finds a chapter's names and terms, not the words that only start sentences", () => {
+    const text = ["Han Sen looked up. The Heavenly Devourer System was silent.", "“Han Sen, run!” But Han Sen’s legs wouldn’t move.", "Then he saw it: the Heavenly Devourer System had woken up. Nobody spoke.", "Nobody moved. Run, he thought."];
+    expect(findTerms(text)).toEqual(["Han Sen", "Heavenly Devourer System"]);
+  });
+
+  it("sends neighbours together, up to a length", () => {
+    const p = ["a".repeat(700), "b".repeat(400), "c".repeat(400), "d"];
+    expect(together([0, 1, 2, 3], p)).toEqual([0, 1]);
+    expect(together([1, 3], p)).toEqual([1]);
+    expect(together([0], ["x".repeat(5000)])).toEqual([0]);
   });
 
   it("reads a source's language", () => {

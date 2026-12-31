@@ -112,14 +112,26 @@ fn open(model: &Path) -> Result<Engine> {
     }
 }
 
-struct Writing {
+struct Writing<'a> {
     text: Vec<u8>,
     ticket: u64,
+    /// Lines passed on so far, and where the next one starts.
+    lines: usize,
+    from: usize,
+    on_line: &'a mut dyn FnMut(usize, &str),
 }
 
 unsafe extern "C" fn on_text(user: *mut c_void, piece: *const c_char, len: c_int) -> bool {
-    let w = unsafe { &mut *user.cast::<Writing>() };
+    let w = unsafe { &mut *user.cast::<Writing<'_>>() };
     w.text.extend_from_slice(unsafe { std::slice::from_raw_parts(piece.cast::<u8>(), len as usize) });
+    while let Some(end) = w.text[w.from..].iter().position(|b| *b == b'\n') {
+        let line = String::from_utf8_lossy(&w.text[w.from..w.from + end]).trim().to_string();
+        w.from += end + 1;
+        if !line.is_empty() {
+            (w.on_line)(w.lines, &line);
+            w.lines += 1;
+        }
+    }
     STOP.load(Ordering::Relaxed) == w.ticket && !looping(&w.text)
 }
 
@@ -192,21 +204,172 @@ pub fn language(code: &str) -> Option<&'static str> {
     })
 }
 
-/// Translates texts one by one.
-pub fn translate(dir: &Path, to: &str, texts: &[String]) -> Result<Vec<String>> {
-    let name = language(to).context("High quality doesn't know this language")?;
-    texts
-        .iter()
-        .map(|t| {
-            let request = format!("Translate the following text into {name}. Note that you should **only output the translated result without any additional explanation**:\n\n{t}");
-            // Longer than any real translation of it: past that, something went wrong.
-            ask(dir, &request, 64 + t.chars().count())
-        })
-        .collect()
+/// Characters per request. Several paragraphs together keep their quotes and their sense far better
+/// than one by one; more would make the first one wait longer.
+const TOGETHER: usize = 1200;
+
+/// One job: its texts go out several at a time, a line each, and come back a line each.
+pub struct Job<'a> {
+    pub dir: &'a Path,
+    pub to: &'a str,
+    pub texts: &'a [String],
+    /// Names and invented words to keep as they are; each request gets those in it.
+    pub terms: &'a [String],
 }
 
-/// Answers one request in the model's own chat form. `max` = the most tokens to write.
-pub fn ask(dir: &Path, request: &str, max: usize) -> Result<String> {
+impl Job<'_> {
+    /// None where the model couldn't: the page falls back on the small translator. `on_line` gets each
+    /// text as soon as it's written (it can still be corrected by the result).
+    pub fn run(&self, on_line: &mut dyn FnMut(usize, &str)) -> Result<Vec<Option<String>>> {
+        let name = language(self.to).context("High quality doesn't know this language")?;
+        let mut out = vec![None; self.texts.len()];
+        let mut group: Vec<usize> = vec![];
+        let mut size = 0;
+        for (i, t) in self.texts.iter().enumerate() {
+            if !t.chars().any(char::is_alphabetic) {
+                out[i] = Some(t.clone()); // "...", "!!!": the model would drop or merge them
+                continue;
+            }
+            // Chinese, Japanese and Korean say more in fewer characters.
+            let long = t.chars().map(|c| if is_cjk(c) { 3 } else { 1 }).sum::<usize>();
+            if !group.is_empty() && size + long > TOGETHER {
+                self.group(name, &std::mem::take(&mut group), &mut out, on_line)?;
+                size = 0;
+            }
+            group.push(i);
+            size += long;
+        }
+        if !group.is_empty() {
+            self.group(name, &group, &mut out, on_line)?;
+        }
+        Ok(out)
+    }
+
+    fn group(&self, name: &str, which: &[usize], out: &mut [Option<String>], on_line: &mut dyn FnMut(usize, &str)) -> Result<()> {
+        let lines: Vec<String> = which.iter().map(|&i| shorten_shouts(&self.texts[i].replace(['\r', '\n'], " "))).collect();
+        let text = lines.join("\n");
+        let terms: Vec<&String> = self.terms.iter().filter(|t| text.contains(t.as_str())).take(20).collect();
+        let mut request = String::new();
+        if !terms.is_empty() {
+            request.push_str("Reference the following translations:\n");
+            for t in &terms {
+                request.push_str(&format!("{t} translates to {t}\n"));
+            }
+            request.push('\n');
+        }
+        let only = if terms.is_empty() { "should **only output" } else { "must **ONLY output" };
+        request.push_str(&format!("Translate the following text into {name}. Note that you {only} the translated result without any additional explanation**:\n\n{text}"));
+        // No real translation is longer than about three times its source.
+        let tokens: usize = text.chars().map(|c| if is_cjk(c) { 3 } else { 1 }).sum::<usize>() / 3;
+        let answer = ask(self.dir, &request, tokens * 3 + 40, &mut |n, line| {
+            if n < which.len() {
+                on_line(which[n], line)
+            }
+        })?;
+        let got: Vec<&str> = answer.as_deref().unwrap_or("").lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+        if got.len() != which.len() {
+            // Lines merged, dropped or cut off: never guess which is which, ask again in halves.
+            if which.len() > 1 {
+                let (a, b) = which.split_at(which.len() / 2);
+                self.group(name, a, out, on_line)?;
+                return self.group(name, b, out, on_line);
+            }
+            if got.is_empty() {
+                return Ok(());
+            }
+            out[which[0]] = checked(&self.texts[which[0]], &got.join(" "), self.to);
+            return Ok(());
+        }
+        for (&i, line) in which.iter().zip(&got) {
+            out[i] = checked(&self.texts[i], line, self.to);
+            if out[i].is_none() && which.len() > 1 {
+                self.group(name, &[i], out, on_line)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn is_cjk(c: char) -> bool {
+    matches!(c, '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '\u{ac00}'..='\u{d7af}' | '\u{f900}'..='\u{faff}')
+}
+
+/// "Nooooooo" and "ha ha ha ha ha ha" send the model into a loop: at most three of anything.
+fn shorten_shouts(text: &str) -> String {
+    let c: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    'next: while i < c.len() {
+        for n in 1..=8 {
+            let unit = &c[i..(i + n).min(c.len())];
+            if unit.len() < n || !unit.iter().any(|c| c.is_alphabetic()) {
+                continue;
+            }
+            let mut times = 1;
+            while c.get(i + times * n..i + (times + 1) * n) == Some(unit) {
+                times += 1;
+            }
+            if times >= 4 {
+                (0..3).for_each(|_| out.extend(unit));
+                i += times * n;
+                continue 'next;
+            }
+        }
+        out.push(c[i]);
+        i += 1;
+    }
+    out
+}
+
+fn tags(text: &str) -> Vec<&str> {
+    text.split('<').skip(1).filter_map(|t| t.split_once('>')).map(|(t, _)| t).collect()
+}
+
+/// A line of the answer, put right where that's safe, or None when it can't be a translation of `source`.
+fn checked(source: &str, line: &str, to: &str) -> Option<String> {
+    let mut line = line.to_string();
+    if !source.contains("**") {
+        line = line.replace("**", "");
+    }
+    if ["Background Information", "Source Text", " translates to ", "additional explanation"].iter().any(|l| line.contains(l) && !source.contains(l)) {
+        return None;
+    }
+    let cjk_target = matches!(to, "ja" | "ko" | "zh-Hans" | "zh-Hant");
+    if !cjk_target && line.chars().any(|c| is_cjk(c) && !source.contains(c)) {
+        return None;
+    }
+    let (a, b) = (source.chars().count(), line.chars().count());
+    if a >= 20 && !cjk_target && !source.chars().any(is_cjk) && (b * 10 < a * 4 || b * 10 > a * 30) {
+        return None;
+    }
+    if tags(source) != tags(&line) {
+        // Bold or italic lost its end: better plain than spilling over the rest.
+        let mut plain = String::new();
+        let mut inside = false;
+        for c in line.chars() {
+            match c {
+                '<' => inside = true,
+                '>' if inside => inside = false,
+                c if !inside => plain.push(c),
+                _ => {}
+            }
+        }
+        line = plain;
+    }
+    // Quotes and system brackets around the whole line.
+    let quote = |c: char| "\"“”«»„‟".contains(c);
+    let wrapped = |t: &str, open: &dyn Fn(char) -> bool, close: &dyn Fn(char) -> bool| t.starts_with(open) && t.ends_with(close);
+    if wrapped(source, &|c| c == '[', &|c| c == ']') && !line.contains(['[', ']']) {
+        line = format!("[{line}]");
+    } else if wrapped(source, &quote, &quote) && !line.contains(quote) && !line.starts_with(['—', '-', '–', '「', '‘']) {
+        line = format!("“{line}”");
+    }
+    (!line.trim().is_empty()).then(|| line.trim().to_string())
+}
+
+/// Answers one request in the model's own chat form; None when the answer is no good (stuck, cut off).
+/// `max` = the most tokens to write; `on_line` gets each finished line with its number.
+fn ask(dir: &Path, request: &str, max: usize, on_line: &mut dyn FnMut(usize, &str)) -> Result<Option<String>> {
     let ticket = STOP.load(Ordering::Relaxed);
     let mut engine = ENGINE.lock().unwrap_or_else(|e| e.into_inner());
     ensure!(STOP.load(Ordering::Relaxed) == ticket, "stopped"); // asked before the reader closed
@@ -218,15 +381,16 @@ pub fn ask(dir: &Path, request: &str, max: usize) -> Result<String> {
     // The request is data: it mustn't end the user's turn itself.
     let safe = request.replace("<｜", "< ｜");
     let prompt = CString::new(format!("<｜hy_begin▁of▁sentence｜><｜hy_User｜>{safe}<｜hy_Assistant｜>").replace('\0', ""))?;
-    let mut w = Writing { text: vec![], ticket };
+    let mut w = Writing { text: vec![], ticket, lines: 0, from: 0, on_line };
     let written = unsafe { (e.answer)(e.handle, prompt.as_ptr(), max as c_int, on_text, (&raw mut w).cast()) };
     e.used = Instant::now();
     ensure!(STOP.load(Ordering::Relaxed) == ticket, "stopped");
-    ensure!(written != -1, "this text is too long to translate at once");
-    ensure!(written >= 0, "the High quality translator failed");
-    ensure!(!looping(&w.text), "the translator got stuck repeating itself");
-    ensure!((written as usize) < max, "the translation was cut off");
-    Ok(String::from_utf8_lossy(&w.text).trim().to_string())
+    ensure!(written >= -1, "the High quality translator failed");
+    // -1: too long for the model at once; the caller halves it.
+    if written == -1 || looping(&w.text) || written as usize >= max {
+        return Ok(None);
+    }
+    Ok(Some(String::from_utf8_lossy(&w.text).trim().to_string()))
 }
 
 fn let_go_when_idle() {
@@ -317,5 +481,23 @@ mod tests {
         assert!(looping(format!("Bueno, {}", "no lo sé. ".repeat(6)).as_bytes()));
         assert!(!looping("No, no, no. No lo haré, ni hoy ni nunca, y tú tampoco lo harás.".as_bytes()));
         assert!(!looping(b""));
+    }
+
+    #[test]
+    fn shouts_get_shorter_and_words_stay() {
+        assert_eq!(shorten_shouts("Noooooooo!"), "Nooo!");
+        assert!(shorten_shouts(&"ha ".repeat(12)).len() <= 12);
+        assert_eq!(shorten_shouts("The committee will discuss Mississippi."), "The committee will discuss Mississippi.");
+        assert_eq!(shorten_shouts("Wait........ 1000000 gold"), "Wait........ 1000000 gold");
+    }
+
+    #[test]
+    fn puts_lines_right_or_turns_them_down() {
+        assert_eq!(checked("[Ding! Level up.]", "¡Ding! Subes de nivel.", "es").unwrap(), "[¡Ding! Subes de nivel.]");
+        assert_eq!(checked("“Come here.”", "Ven aquí.", "es").unwrap(), "“Ven aquí.”");
+        assert_eq!(checked("“Come here.”", "—Ven aquí.", "es").unwrap(), "—Ven aquí.");
+        assert_eq!(checked("He was <i>very</i> tired.", "Estaba <i>muy cansado.", "es").unwrap(), "Estaba muy cansado.");
+        assert!(checked("He opened the door and walked in slowly.", "他打开了门", "es").is_none());
+        assert!(checked("He opened the door and walked in slowly.", "Abrió.", "es").is_none());
     }
 }

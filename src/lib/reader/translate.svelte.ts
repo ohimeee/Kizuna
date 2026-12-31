@@ -8,8 +8,9 @@ import { translateTexts } from "./translateEngine";
 
 /** Paragraphs per call: small enough to show up quickly, and to stop when the reader moves on. */
 const BATCH = 6;
-/** High quality takes seconds per paragraph: show each as it's done. */
-const HIGH_BATCH = 1;
+/** High quality keeps quotes and sense best with several paragraphs at once (translate_llm.rs
+ *  `TOGETHER`); each shows as soon as it's written. */
+const HIGH_CHARACTERS = 1200;
 /** Chapters whose work so far is remembered (the open one, the next, and a couple left halfway). */
 const MAX_JOBS = 4;
 
@@ -68,6 +69,60 @@ function jobFor(chapterId: number, to: string, paragraphs: string[]): Job {
   return job;
 }
 
+/** The next paragraphs that go to High quality in one request: neighbours, so that they make sense together. */
+export function together(left: number[], paragraphs: string[]): number[] {
+  const out: number[] = [];
+  let size = 0;
+  for (const i of left) {
+    size += paragraphs[i].length;
+    if (out.length && (size > HIGH_CHARACTERS || i !== out[out.length - 1] + 1)) break;
+    out.push(i);
+  }
+  return out;
+}
+
+const SMALL = new Set("a an the i i'm i've i'll i'd he she it we you they his her my your our their its this that these those and but or so if when then there here what who why how where no yes not as at by for from in into of on to with mr mrs ms after before while even just now oh ah well all one some".split(" "));
+
+/** Names and invented terms of a chapter ("Han Sen", "Heavenly Devourer System"): capitalised at least
+ *  twice, and at least once in the middle of a sentence. High quality keeps them as they are. */
+export function findTerms(paragraphs: string[]): string[] {
+  const seen = new Map<string, { times: number; inside: number }>();
+  for (const p of paragraphs) {
+    for (const m of p.matchAll(/\p{Lu}[\p{L}'’-]*(?:\s+(?:(?:of|the)\s+){0,2}\p{Lu}[\p{L}'’-]*)*/gu)) {
+      let words = m[0].replace(/['’]s$/u, "").split(/\s+/), at = m.index;
+      while (words.length && SMALL.has(words[0].toLowerCase().replace("’", "'"))) {
+        at += words[0].length + 1;
+        words = words.slice(1);
+      }
+      const term = words.join(" ");
+      if (term.length < 3 || term === term.toUpperCase()) continue;
+      const e = seen.get(term) ?? { times: 0, inside: 0 };
+      e.times++;
+      if (/[\p{L},;:]\s*$/u.test(p.slice(0, at))) e.inside++;
+      seen.set(term, e);
+    }
+  }
+  return [...seen].filter(([, e]) => e.times >= 2 && e.inside).sort((a, b) => b[1].times - a[1].times).map(([t]) => t).slice(0, 60);
+}
+
+let highJob = 0;
+/** High quality; what it can't do goes to the small translator when that's here, else stays as it is. */
+async function highTexts(source: string, to: string, texts: string[], terms: string[], onLine?: (n: number, text: string) => void): Promise<string[]> {
+  const job = ++highJob;
+  const stop = onLine && (await listen<[number, number, string]>("translate-high-line", ({ payload: [j, n, text] }) => { if (j === job) onLine(n, text); }));
+  try {
+    const out = await api.translateHigh(job, to, texts, terms);
+    const missing = out.flatMap((t, i) => (t === null ? [i] : []));
+    if (missing.length) {
+      const other = await translateTexts(source, to, missing.map((i) => texts[i])).catch(() => missing.map((i) => texts[i]));
+      missing.forEach((i, n) => (out[i] = other[n]));
+    }
+    return out as string[];
+  } finally {
+    stop?.();
+  }
+}
+
 /** The name a language's translations are kept under: the two translators don't share. */
 export const keptAs = (to: string, high: boolean) => (high ? `${to}-hq` : to);
 
@@ -92,16 +147,20 @@ export async function translationSoFar(chapterId: number, to: string, paragraphs
 export async function translateRest(
   o: { chapterId: number; source: string; to: string; high: boolean; paragraphs: string[]; from: () => number; wanted: () => boolean; onDone?: (i: number, text: string) => void },
 ): Promise<void> {
-  const kind = keptAs(o.to, o.high), run = (texts: string[]) => (o.high ? api.translateHigh(o.to, texts) : translateTexts(o.source, o.to, texts));
+  const kind = keptAs(o.to, o.high);
+  const terms = o.high ? findTerms(o.paragraphs.map(paragraphText)) : [];
   const job = jobFor(o.chapterId, kind, o.paragraphs);
   let worked = false;
   while (o.wanted()) {
-    const batch = workOrder(o.paragraphs.length, o.from(), (i) => job.out[i] !== undefined).slice(0, o.high ? HIGH_BATCH : BATCH);
+    const left = workOrder(o.paragraphs.length, o.from(), (i) => job.out[i] !== undefined);
+    const batch = o.high ? together(left, o.paragraphs) : left.slice(0, BATCH);
     if (!batch.length) {
       if (worked) await api.translationPut(o.chapterId, kind, JSON.stringify({ print: job.print, out: job.out })).catch(() => {});
       return;
     }
-    const done = await translateBatch(batch.map((i) => o.paragraphs[i]), run);
+    const texts = batch.map((i) => o.paragraphs[i]);
+    const show = (n: number, text: string) => { if (o.wanted()) o.onDone?.(batch[n], text); };
+    const done = await translateBatch(texts, (t) => (o.high ? highTexts(o.source, o.to, t, terms, texts.length === t.length ? show : undefined) : translateTexts(o.source, o.to, t)));
     worked = true;
     batch.forEach((i, n) => {
       job.out[i] = done[n];
