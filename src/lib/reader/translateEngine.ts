@@ -31,7 +31,7 @@ async function load(from: string, to: string) {
   const file = (kind: string) => api.translateFile(from, to, kind);
   const [model, lex, ...some] = await Promise.all(["model", "lex", "vocab", "srcvocab", "trgvocab"].map(file));
   const vocabs = some.filter((v) => v.byteLength);
-  await ask({ load: { from, to, model, lex, vocabs } }, [model, lex, ...vocabs]);
+  await ask({ load: [{ from, to, model, lex, vocabs }] }, [model, lex, ...vocabs]);
 }
 
 /** Translates pieces of HTML (bold, italic, line breaks), in order. */
