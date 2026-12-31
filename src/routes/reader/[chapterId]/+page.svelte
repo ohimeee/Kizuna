@@ -99,6 +99,8 @@
   let sourceLang = $state("en");
   let showTranslate = $state(false);
   let translating = $state(false);
+  let translatingBy = $state("Fast");
+  let translatingPercent = $state(0);
   const translateOn = $derived(isAndroid && !!chapter && !!s.translateTo && s.translateTo !== sourceLang && s.translateNovels.includes(chapter.novelId));
   let translateGen = 0;
   /** The open chapter's translation isn't finished: the next one waits for it. */
@@ -112,18 +114,21 @@
     const wanted = () => gen === translateGen && translateOn && !loading;
     const job = { chapterId: chapter.id, source: sourceLang, to: s.translateTo, paragraphs: original, from: () => firstVisible, wanted };
     const best = high;
+    const onProgress = (p: number) => (translatingPercent = p);
+    translatingBy = best && !s.translateFastFirst ? "High quality" : "Fast";
+    translatingPercent = 0;
     translating = working = true;
     try {
       if (best && s.translateFastFirst) {
         // The small translator has the whole chapter in seconds: read that until the better one is there.
         const done = await translationSoFar(job.chapterId, keptAs(job.to, true), job.paragraphs);
         if (done.some((t) => t === undefined) && (await smallIsHere(job.to))) {
-          await translateRest({ ...job, high: false, onDone: (i, t) => { if (done[i] === undefined) paragraphs[i] = t; } });
+          await translateRest({ ...job, high: false, onProgress, onDone: (i, t) => { if (done[i] === undefined) paragraphs[i] = t; } });
           stopTranslator(); // its memory is worth more to the big one
-          if (wanted()) translating = false;
         }
       }
-      await translateRest({ ...job, high: best, onDone: best ? improve : (i, t) => (paragraphs[i] = t) });
+      if (wanted()) translatingBy = best ? "High quality" : "Fast";
+      await translateRest({ ...job, high: best, onProgress, onDone: best ? improve : (i, t) => (paragraphs[i] = t) });
     } catch (e) {
       if (gen === translateGen && isAndroid) toast(`Couldn't translate to ${languageName(job.to)}: ${errorText(e)}`);
     } finally {
@@ -939,7 +944,7 @@
   {/if}
 
   {#if translating && !showControls && !searchOpen}
-    <div class="translating label-small" role="status">Translating…</div>
+    <div class="translating label-small" role="status">Translating · {translatingBy} {translatingPercent}%</div>
   {/if}
   {#if showTranslate && chapter}
     <TranslateSheet bind:open={showTranslate} source={sourceLang} on={translateOn} onturn={turnTranslation} />

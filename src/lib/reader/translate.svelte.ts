@@ -145,13 +145,15 @@ export async function translationSoFar(chapterId: number, to: string, paragraphs
  * batch, so scrolling on moves the work along. `wanted` false stops it (what's done is kept).
  */
 export async function translateRest(
-  o: { chapterId: number; source: string; to: string; high: boolean; paragraphs: string[]; from: () => number; wanted: () => boolean; onDone?: (i: number, text: string) => void },
+  o: { chapterId: number; source: string; to: string; high: boolean; paragraphs: string[]; from: () => number; wanted: () => boolean; onDone?: (i: number, text: string) => void; onProgress?: (percent: number) => void },
 ): Promise<void> {
   const kind = keptAs(o.to, o.high);
   const terms = o.high ? findTerms(o.paragraphs.map(paragraphText)) : [];
   const job = jobFor(o.chapterId, kind, o.paragraphs);
   let worked = false;
+  const progress = (more = 0) => o.onProgress?.(Math.min(99, Math.floor(((job.out.filter((t) => t !== undefined).length + more) / Math.max(1, job.out.length)) * 100)));
   while (o.wanted()) {
+    progress();
     const left = workOrder(o.paragraphs.length, o.from(), (i) => job.out[i] !== undefined);
     const batch = o.high ? together(left, o.paragraphs) : left.slice(0, BATCH);
     if (!batch.length) {
@@ -159,7 +161,11 @@ export async function translateRest(
       return;
     }
     const texts = batch.map((i) => o.paragraphs[i]);
-    const show = (n: number, text: string) => { if (o.wanted()) o.onDone?.(batch[n], text); };
+    const show = (n: number, text: string) => {
+      if (!o.wanted()) return;
+      o.onDone?.(batch[n], text);
+      progress(n + 1);
+    };
     const done = await translateBatch(texts, (t) => (o.high ? highTexts(o.source, o.to, t, terms, texts.length === t.length ? show : undefined) : translateTexts(o.source, o.to, t)));
     worked = true;
     batch.forEach((i, n) => {

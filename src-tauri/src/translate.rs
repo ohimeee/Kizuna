@@ -212,6 +212,7 @@ pub fn pages(app: &tauri::AppHandle, ask: &serde_json::Value) -> Result<serde_js
     use serde_json::json;
     use std::sync::atomic::{AtomicU32, Ordering};
     static PROGRESS: AtomicU32 = AtomicU32::new(0);
+    static WRITTEN: AtomicU32 = AtomicU32::new(0);
     let dir = app.path().app_data_dir()?.join("translate");
     let (from, to) = (ask["from"].as_str().unwrap_or("en"), ask["to"].as_str().unwrap_or(""));
     let high = ask["high"].as_bool() == Some(true);
@@ -222,7 +223,7 @@ pub fn pages(app: &tauri::AppHandle, ask: &serde_json::Value) -> Result<serde_js
             let missing: u64 = [&DETECT, &LINES, &reader].iter().filter(|f| !dir.join("pages").join(f.name).is_file()).map(|f| f.size).sum();
             json!({ "languages": page_languages(&dir, from, high)?, "high": llm::offered(), "highHere": llm::file(&dir).is_file(), "reader": missing })
         },
-        "progress" => json!({ "percent": PROGRESS.load(Ordering::Relaxed) }),
+        "progress" => json!({ "percent": PROGRESS.load(Ordering::Relaxed), "written": WRITTEN.load(Ordering::Relaxed) }),
         "download" => {
             PROGRESS.store(0, Ordering::Relaxed);
             download_pages(&dir, from, to, high, |done, total| PROGRESS.store((done * 100 / total.max(1)) as u32, Ordering::Relaxed))?;
@@ -243,8 +244,9 @@ pub fn pages(app: &tauri::AppHandle, ask: &serde_json::Value) -> Result<serde_js
         }
         // A page's texts, in reading order. What it can't do comes back empty: that bubble stays as it is.
         "high" => {
+            WRITTEN.store(0, Ordering::Relaxed);
             let texts: Vec<String> = serde_json::from_value(ask["texts"].clone())?;
-            let out = llm::Job { dir: &dir, to, texts: &texts, terms: &[] }.run(&mut |_, _| {})?;
+            let out = llm::Job { dir: &dir, to, texts: &texts, terms: &[] }.run(&mut |i, _| WRITTEN.store(((i + 1) * 100 / texts.len()) as u32, Ordering::Relaxed))?;
             json!({ "texts": out.into_iter().map(Option::unwrap_or_default).collect::<Vec<_>>() })
         }
         "stored" => json!({ "stored": stored(&dir) }),

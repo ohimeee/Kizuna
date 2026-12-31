@@ -7,7 +7,10 @@
   const worker = new Worker("/translate/manga-worker.js");
   const waiting = new Map();
   let next = 1;
-  worker.onmessage = ({ data }) => { waiting.get(data.id)?.(data); waiting.delete(data.id); };
+  worker.onmessage = ({ data }) => {
+    if (data.progress !== undefined) return host.progress(Math.round(data.progress * 100));
+    waiting.get(data.id)?.(data); waiting.delete(data.id);
+  };
   worker.onerror = (e) => host.broken(e.message || "The translator stopped");
   const ask = (m, move = []) => new Promise((ok, no) => {
     const id = next++;

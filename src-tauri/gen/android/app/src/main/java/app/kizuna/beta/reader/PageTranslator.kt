@@ -20,6 +20,7 @@ import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 /**
@@ -28,6 +29,8 @@ import kotlin.concurrent.thread
  * Main thread only, apart from what WebView calls.
  */
 class PageTranslator(private val context: Context, private val title: String, private val log: (String) -> Unit) {
+  /** How far the page being translated is, in percent. */
+  var onProgress: (Int) -> Unit = {}
   private val main = Handler(Looper.getMainLooper())
   private val turn = Mutex() // the models read one page at a time
   private val folder = File(context.cacheDir, "translated-pages")
@@ -150,11 +153,22 @@ class PageTranslator(private val context: Context, private val title: String, pr
     @JavascriptInterface fun loaded() { main.post { opened.complete(Unit) } }
     /** High quality takes seconds: on its own thread, or the page's script would stand still. */
     @JavascriptInterface fun high(texts: String) {
+      val writing = AtomicBoolean(true)
+      thread {
+        while (writing.get()) {
+          // Its part of the whole, as in manga-worker.js `report`.
+          val part = runCatching { ReaderNative.translateWritten() }.getOrDefault(0)
+          main.post { if (writing.get()) onProgress(60 + part * 33 / 100) }
+          Thread.sleep(600)
+        }
+      }
       thread {
         val reply = ReaderNative.translateHigh(texts, target)
+        writing.set(false)
         main.post { web?.evaluateJavascript("answer($reply)", null) }
       }
     }
+    @JavascriptInterface fun progress(percent: Int) { main.post { onProgress(percent) } }
     @JavascriptInterface fun ready() { main.post { ready.complete(Unit) } }
     @JavascriptInterface fun broken(why: String) { main.post { fail(why); close() } }
     @JavascriptInterface fun failed(id: Int, why: String) { main.post { result?.completeExceptionally(ReaderException(why)) } }

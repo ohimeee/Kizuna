@@ -58,6 +58,9 @@ object ReaderNative {
 
   fun translateProgress(): Int = answer(translate("{\"do\":\"progress\"}")).getInt("percent")
 
+  /** How much of the page's text High quality has written, in percent. */
+  fun translateWritten(): Int = answer(translate("{\"do\":\"progress\"}")).getInt("written")
+
   fun translatePlan(from: String, to: String, high: Boolean): String = answer(translate(ask("plan", from, to, high).toString())).toString()
 
   /** High quality: a page's texts (a JSON list); answers `{texts}` or `{error}`. */

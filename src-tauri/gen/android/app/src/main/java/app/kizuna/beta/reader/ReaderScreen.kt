@@ -233,7 +233,8 @@ fun ReaderScreen(
     if (ch != null && c.error == null) {
       if (showBars) BottomBar(c, session, ch, seek, { sheet = Sheet.Chapters }, Modifier.align(Alignment.BottomCenter))
       else Text(
-        "${c.current + 1} / ${ch.pages.size}", color = Color.White, fontSize = 12.sp,
+        // With the bars away: only while the page on screen is still in its own language.
+        "${c.current + 1} / ${ch.pages.size}${if (c.translatingPage == c.current && ch.pages[c.current].language.isEmpty()) " · ${c.translatingPercent}%" else ""}", color = Color.White, fontSize = 12.sp,
         modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp)
           .background(Color(0x99000000), RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
       )
@@ -530,7 +531,7 @@ private fun BottomBar(c: ReaderController, session: ReaderSession, ch: LoadedCha
       .navigationBarsPadding().padding(horizontal = 12.dp, vertical = 4.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    Text("${c.current + 1} / ${ch.pages.size}${if (c.translating) " · Translating…" else ""}", color = Ink, fontSize = 13.sp)
+    Text("${c.current + 1} / ${ch.pages.size}${if (c.translating) " · Translating · ${c.translatingBy} ${c.translatingPercent}%" else ""}", color = Ink, fontSize = 13.sp)
     if (ch.pages.size > 1) {
       // Right to left: the slider runs the way the pages do.
       CompositionLocalProvider(LocalLayoutDirection provides if (session.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {

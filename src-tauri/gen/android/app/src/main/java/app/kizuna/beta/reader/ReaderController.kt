@@ -79,6 +79,14 @@ class ReaderController(
   /** A page is being translated; and why the last try failed (shown once, until it's turned on again). */
   var translating by mutableStateOf(false)
     private set
+  /** The page it's at, how far that is in percent, and by which translator. */
+  var translatingPage by mutableIntStateOf(-1)
+    private set
+  var translatingPercent by mutableIntStateOf(0)
+    private set
+  var translatingBy by mutableStateOf("")
+    private set
+  init { translator.onProgress = { translatingPercent = it } }
   var translateError by mutableStateOf<String?>(null)
   var chapter by mutableStateOf<LoadedChapter?>(null)
     private set
@@ -440,6 +448,9 @@ class ReaderController(
     val gets = if (best) mark else to
     val file = p.file
     translating = true
+    translatingPage = p.index
+    translatingPercent = 0
+    translatingBy = if (best) "High quality" else "Fast"
     launchInChapter {
       try {
         val out = translator.translate(file, session.sourceLanguage, to, best, both)
@@ -455,6 +466,7 @@ class ReaderController(
         if (session.translateMark == mark) translateError = e.message ?: "Couldn't translate this page"
       } finally {
         translating = false
+        translatingPage = -1
       }
       pump()
     }

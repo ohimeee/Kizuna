@@ -3,6 +3,7 @@
 // by the app (src-tauri/src/translate.rs); translation by mt.js.
 // In:  { id, load: { detect, lines, read, letters, from, to, steps, title? } } (title: the series, so that its logo is left alone)
 //      { id, page: ArrayBuffer, high? }   (high: which translator, when both were loaded)
+//      { id, progress } while a page is being worked on
 // Out: { id, ok } | { id, page: ArrayBuffer | null, bubbles, ms } (null: nothing to translate) | { id, error }
 importScripts("/translate/ort/ort.wasm.min.js", "/translate/mt.js", "/translate/lettering.js");
 ort.env.wasm.numThreads = 1; // more would need cross-origin isolation, which a WebView can't have
@@ -459,12 +460,16 @@ function caption(text, sure, even) {
   return new Set(words.map((w) => w.toLowerCase())).size > 1; // "tap tap tap"
 }
 
+/** Tells the page how far it is, 0..1: finding, reading, translating (most of it with High quality), drawing. */
+let report = () => {};
+
 async function translatePage(bytes) {
   const started = performance.now(), ms = {};
   const lap = (k) => { ms[k] = Math.round(performance.now() - started - Object.values(ms).reduce((a, b) => a + b, 0)); };
   const page = await createImageBitmap(new Blob([bytes]));
   const found = await findBubbles(page);
   lap("find");
+  report(0.2);
   const regions = found.filter((f) => f.kind !== BUBBLE), bubbles = found.filter((f) => f.kind === BUBBLE);
   // A bubble with no text found in it: looked at as a whole.
   for (const b of bubbles) if (b.score > 0.6 && !regions.some((r) => overlap(r.box, b.box) > 0.5 * area(r.box))) {
@@ -475,6 +480,7 @@ async function translatePage(bytes) {
   const texts = [], loose = [];
   let spoken = 0;
   for (const f of regions) {
+    report(0.25 + (0.35 * regions.indexOf(f)) / regions.length);
     // Regions can overlap: a line belongs to the one that has most of it.
     const boxes = f.lines.filter((b) => {
       const mine = overlap(b, f.box);
@@ -557,8 +563,10 @@ async function translatePage(bytes) {
   for (const t of texts) if (large && !t.capitals && t.raw.length < 16) Object.assign(t, { said: fromCapitals(tidy(t.raw).toUpperCase()).text, capitals: true });
   lap("read");
   if (!texts.length) return page.close(), { page: null, bubbles: [], ms };
+  report(0.6);
   const out = await mt.translate(texts.map((t) => t.said.replace(STUTTER, "").replace(/^([^\p{L}]*)(\p{Ll})/u, (_, a, c) => a + (t.said.startsWith("...") ? c : c.toUpperCase()))), false);
   lap("translate");
+  report(0.93);
   const c = canvas(page.width, page.height), g = c.getContext("2d", { willReadFrequently: true });
   g.drawImage(page, 0, 0);
   page.close();
@@ -584,6 +592,7 @@ onmessage = ({ data }) => {
         postMessage({ id: data.id, ok: true });
       } else {
         if (data.high !== undefined) mt.high = data.high;
+        report = (part) => postMessage({ id: data.id, progress: part });
         const r = await translatePage(data.page);
         postMessage({ id: data.id, ...r }, r.page ? [r.page] : []);
       }
