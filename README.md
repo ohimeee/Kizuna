@@ -20,7 +20,7 @@ Free and open source. No ads, no account. Rebuilt from the ground up in Rust, al
 [![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-b8322a?labelColor=2c4a78)](https://github.com/ohimeee/Kizuna/releases/latest)
 [![Rust + Tauri 2 + Svelte 5](https://img.shields.io/badge/Rust_·_Tauri_2_·_Svelte_5-efe6d1?labelColor=2c4a78&logo=rust&logoColor=efe6d1)](#building-from-source)
 
-**[Download](#download)** · **[Features](#what-it-does)** · **[Coming from Mihon?](#coming-from-mihon)** · **[Build from source](#building-from-source)**
+**[Download](#download)** · **[Features](#what-it-does)** · **[Translation](#translation)** · **[Coming from Mihon?](#coming-from-mihon)** · **[Build from source](#building-from-source)**
 
 </div>
 
@@ -39,6 +39,7 @@ them together: one library, one set of categories, one history, one update check
   auto-scroll, with a battery, clock and progress strip so you never have to leave it.
 * **Manga the way you already read it.** Add the Mihon extension repos you use and install extensions in
   the app. Read paged or as a long strip.
+* **Read it in your language.** Novels, manga, manhwa and manhua are translated on your phone, offline.
 * **Your own files too.** Point it at a folder of `.cbz`, `.zip`, `.epub` or image folders.
 * **Light on your phone.** A Rust core does the fetching, caching, downloads and backups, so the
   interface stays small and quick.
@@ -57,11 +58,12 @@ them together: one library, one set of categories, one history, one update check
 ### Reading
 
 * **Novel reader:** font family and size (or your own font files), line height, padding, alignment,
-  reading colours or your own, bionic reading, auto-scroll, keep-screen-on and a vertical seekbar.
+  reading colours or your own, bionic reading, auto-scroll, keep-screen-on and a seek bar.
   The next chapter is fetched while you read, so moving on is instant.
 * **Manga reader:** built natively for Android. Left to right, right to left, vertical or long strip, with
   zoom, border cropping and colour filters. Pages load ahead of you, and the next chapter's first pages
-  are ready before you get there. The white space between panels can turn dark.
+  are ready before you get there. The white space between panels can turn dark, while the
+  art and the speech bubbles stay as drawn.
 * Pull up at the end of a chapter for the next one; pull down at the top for the previous one.
 * Incognito mode keeps what you read out of your history.
 
@@ -121,6 +123,33 @@ them together: one library, one set of categories, one history, one update check
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="./docs/art/divider-dark.png"><img src="./docs/art/divider.png" width="560" alt=""></picture></p>
 
+## Translation
+
+Tap the translate icon in the reader, pick a language, and keep reading. Everything happens on your
+phone: no account, no key, no limit, and no page or chapter is sent anywhere.
+
+| | Fast | High quality |
+| --- | --- | --- |
+| **Made for** | Reading right away | The most natural sentences |
+| **Speed** | A chapter or a page in seconds | A page in several seconds, a chapter in minutes |
+| **Download** | About 25 MB per language | 1.3 GB once, for every language |
+| **Phone** | Any | 64-bit, 8 GB of memory or more |
+| **Translator** | Mozilla's, the one in Firefox | Tencent's Hy-MT3 1.8B |
+
+* **Both together.** With High quality, the fast translation is there first and the better one takes its
+  place where you aren't looking. Prefer to wait? Switch that off.
+* **Manga pages too.** Kizuna finds the speech bubbles, reads them, and letters the translation back
+  inside, following the size, colour, slant and glow of the original where it can. Pages can be in
+  Latin letters, Korean, Japanese or Chinese. This needs another 24 MB or so, once.
+* **Left as drawn.** Sound effects, title logos and credits stay the way the artist made them.
+* **You decide what stays.** Each translator's downloads are listed with their size under
+  **More → Data and storage**, to delete one by one or all at once.
+
+It's a machine translation: names and jokes can come out wrong. When there's an official release in
+your language, that's the better read.
+
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="./docs/art/divider-dark.png"><img src="./docs/art/divider.png" width="560" alt=""></picture></p>
+
 ## Coming from Mihon?
 
 <p align="center"><img src="./docs/art/mihon-steps.jpg" width="100%" alt="1. Back up in Mihon, a fork, or the old Kizuna. 2. Restore: More, Data, Restore backup. 3. Keep reading: library, history and repos come along."/></p>
@@ -142,9 +171,15 @@ the same: one folder per series, with `cover.jpg` and `details.json` if you have
 
 </div>
 
-On the [latest release](https://github.com/ohimeee/Kizuna/releases/latest), download the `.apk` and
-open it. Android asks once to allow installs from your browser or file manager; allow it, then tap
-**Install**. Needs Android 8.0 or later on a 64-bit phone.
+On the [latest release](https://github.com/ohimeee/Kizuna/releases/latest), download the `.apk` for your
+phone and open it. Android asks once to allow installs from your browser or file manager; allow it, then tap
+**Install**. Needs Android 8.0 or later.
+
+| File | For |
+| --- | --- |
+| `arm64-v8a` | Almost every phone. Start with this one. |
+| `armeabi-v7a` | Older 32-bit phones, when Android says the first one isn't compatible. |
+| `x86_64` | Emulators and some Chromebooks. |
 
 After that, Kizuna tells you when there's an update and installs it for you.
 
@@ -205,6 +240,12 @@ Kizuna's manga side runs [Mihon](https://github.com/mihonapp/mihon) extensions a
 source API and backup format; its novel side follows patterns from
 [LNReader](https://github.com/LNReader/lnreader). Thank you to everyone who works on them.
 
+Translation is the work of [Mozilla's translator](https://github.com/browsermt/bergamot-translator) and
+models, Tencent's [Hy-MT3](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF) running on
+[llama.cpp](https://github.com/ggml-org/llama.cpp), and
+[PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) and ogkalu's
+[bubble detector](https://huggingface.co/ogkalu/comic-text-and-bubble-detector) for reading manga pages.
+
 The woodblock art in this README was drawn in code for Kizuna and is under the same license as the app.
 
 ### Disclaimer
@@ -240,5 +281,5 @@ See the License for the specific language governing permissions and
 limitations under the License.
 </pre>
 
-The bundled Lora and Nunito fonts are under the SIL Open Font License. See
-[docs/third-party-licenses/fonts](./docs/third-party-licenses/fonts).
+The bundled reading and lettering fonts are under the SIL Open Font License, and Permanent Marker under the
+Apache License. See [docs/third-party-licenses/fonts](./docs/third-party-licenses/fonts).
