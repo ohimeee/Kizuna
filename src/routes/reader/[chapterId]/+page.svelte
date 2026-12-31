@@ -128,7 +128,7 @@
         }
       }
       if (wanted()) translatingBy = best ? "High quality" : "Fast";
-      await translateRest({ ...job, high: best, several: s.translateSeveral, waited: !s.translateFastFirst, onProgress, onDone: best ? improve : (i, t) => (paragraphs[i] = t) });
+      await translateRest({ ...job, high: best, several: () => s.translateSeveral, waited: !s.translateFastFirst, onProgress, onDone: best ? improve : (i, t) => (paragraphs[i] = t) });
     } catch (e) {
       if (gen === translateGen && isAndroid) toast(`Couldn't translate to ${languageName(job.to)}: ${errorText(e)}`);
     } finally {
@@ -221,7 +221,7 @@
       for (const best of high ? [false, true] : [false]) {
         if (!best && high && (!s.translateFastFirst || !(await smallIsHere(job.to)))) continue;
         await translationSoFar(c.id, keptAs(job.to, best), text);
-        await translateRest({ ...job, high: best, several: s.translateSeveral });
+        await translateRest({ ...job, high: best, several: () => s.translateSeveral });
       }
     } catch { /* it's translated when it opens */ }
   }
@@ -349,9 +349,12 @@
     saveTimer = setTimeout(saveNow, 400);
   }
 
+  /** The site gave only the title: a paid chapter, or an empty one. It isn't read by being opened. */
+  const blank = $derived(isAndroid && !loading && !error && paragraphs.length <= 1);
+
   function saveNow() {
     clearTimeout(saveTimer);
-    if (!chapter || loading || error) return;
+    if (!chapter || loading || error || blank) return;
     const markRead = atEnd || chapter.read; // reaching the end marks read; never unmarks
     const p = percent;
     if (chapter.lastParagraph === firstVisible && chapter.read === markRead && chapter.progress === p) return;
@@ -385,7 +388,7 @@
 
   /** End-of-chapter pill: the only control that explicitly finishes the chapter. */
   async function finishAndNext() {
-    if (chapter && !chapter.read) {
+    if (chapter && !chapter.read && !blank) {
       chapter.read = true;
       await saveProgress(chapter.id, paragraphs.length - 1, 100, true);
     }
@@ -811,7 +814,15 @@
         {/each}
 
         <div class="end">
-          <div class="body-medium finished">Finished: {chapter?.name}</div>
+          {#if blank}
+            <div class="blank">
+              <Icon name={chapter?.locked ? "lock" : "info"} size={32} />
+              <div class="body-large">{chapter?.locked ? "This chapter is locked on the site" : "The site has no text for this chapter"}</div>
+              <button class="btn tonal" onclick={() => openWebView(chapter!.url)}><Icon name="public" size={18} />Open on the site</button>
+            </div>
+          {:else}
+            <div class="body-medium finished">Finished: {chapter?.name}</div>
+          {/if}
           {#if next}
             {#if missing}<div class="body-small missing"><Icon name="warning" size={16} />{missing} {missing === 1 ? "chapter" : "chapters"} missing before the next one</div>{/if}
             <button class="btn next-pill" onclick={finishAndNext}><span class="btn-label">Next: {next.name}</span><Icon name="chevron_right" size={18} /></button>
@@ -943,8 +954,8 @@
     <div class="paused label-medium" class:below-bar={isAndroid}>Auto-scroll paused · {isAndroid ? "Tap the page to resume" : "Space to resume"}</div>
   {/if}
 
-  {#if translating && !showControls && !searchOpen}
-    <div class="translating label-small" role="status">Translating · {translatingBy} {translatingPercent}%</div>
+  {#if translating && !searchOpen}
+    <div class="translating label-small" class:under-bar={showControls} role="status">Translating · {translatingBy} {translatingPercent}%</div>
   {/if}
   {#if showTranslate && chapter}
     <TranslateSheet bind:open={showTranslate} source={sourceLang} on={translateOn} onturn={turnTranslation} />
@@ -1049,6 +1060,7 @@
     text-align: center;
     padding: 32px;
   }
+  .blank { display: flex; flex-direction: column; align-items: center; gap: 16px; margin-bottom: 24px; text-align: center; }
   .err .face { font-size: 40px; }
   .pull-hint {
     position: sticky;
@@ -1238,7 +1250,9 @@
     border-radius: 12px;
     background: color-mix(in srgb, var(--page-fg) 12%, var(--page-bg));
     pointer-events: none;
+    transition: top 200ms var(--ease);
   }
+  .translating.under-bar { top: calc(64px + 8px + var(--safe-top)); }
   /* Android: it shows while the bars are up, so it goes under the top one. */
   .paused.below-bar {
     top: calc(64px + 12px + var(--safe-top));

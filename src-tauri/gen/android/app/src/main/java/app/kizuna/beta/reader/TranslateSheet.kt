@@ -1,6 +1,17 @@
 package app.kizuna.beta.reader
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -203,17 +214,39 @@ internal fun TranslateSheet(c: ReaderController, session: ReaderSession, onClose
       val wide = Modifier.fillMaxWidth().height(48.dp)
       if (on && to == session.translateTo && high == session.translateHigh && picked?.here != false) {
         FilledTonalButton({ c.showIn(""); onClose() }, wide) { Text("Show original") }
+      } else if (downloading) {
+        Filling("Downloading… $percent%", percent, wide)
       } else {
         Button({
           error = null
           percent = 0
-          if (picked?.here == true) {
-            c.showIn(to, high)
-            onClose()
-          } else downloading = true
-        }, wide, enabled = picked != null && !downloading) { Text(if (downloading) "Downloading… $percent%" else if (picked != null && !picked.here) "Download ${missing(picked.size, reader, high, highHere, nameOf(to))} · ${sizeOf(picked.size)}" else if (high) "Translate with High quality" else "Translate with Fast") }
+          when {
+            picked == null -> picking = true
+            picked.here -> { c.showIn(to, high); onClose() }
+            else -> downloading = true
+          }
+        }, wide, enabled = all != null) {
+          Text(
+            if (picked == null) "Choose a language"
+            else if (!picked.here) "Download ${missing(picked.size, reader, high, highHere, nameOf(to))} · ${sizeOf(picked.size)}"
+            else if (high) "Translate with High quality" else "Translate with Fast",
+          )
+        }
       }
       error?.let { Text(it, Modifier.fillMaxWidth().padding(top = 12.dp), color = MaterialTheme.colorScheme.error, fontSize = 13.sp, textAlign = TextAlign.Center) }
+    }
+  }
+}
+
+/** A button's shape that fills up from the left; the words change colour where it has. */
+@Composable
+private fun Filling(text: String, percent: Int, modifier: Modifier) {
+  val scheme = MaterialTheme.colorScheme
+  val done by animateFloatAsState(percent / 100f, tween(600, easing = LinearEasing), label = "download")
+  Box(modifier.clip(CircleShape).background(scheme.surfaceContainerHighest).semantics { progressBarRangeInfo = ProgressBarRangeInfo(percent / 100f, 0f..1f) }, Alignment.Center) {
+    Text(text, color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    Box(Modifier.matchParentSize().drawWithContent { clipRect(right = size.width * done) { this@drawWithContent.drawContent() } }.background(scheme.primary).clearAndSetSemantics {}, Alignment.Center) {
+      Text(text, color = scheme.onPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
     }
   }
 }

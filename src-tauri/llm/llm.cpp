@@ -35,6 +35,8 @@ struct Engine {
 static const int BATCH = 1024;
 /** Of a prompt read in one go while others are being written, so that those don't stand still. */
 static const int SIP = 128;
+/** Tokens each of several texts has room for, its prompt included. */
+static const int ROOM = 1536;
 
 static void let_go(Engine & e, int which) {
     Text & t = e.texts[which];
@@ -53,8 +55,8 @@ API void * kz_llm_open(const char * path, int threads, int together) {
     llama_model * model = llama_model_load_from_file(path, mp);
     if (!model) return nullptr;
     llama_context_params cp = llama_context_default_params();
-    cp.n_ctx = together > 1 ? 4096 : 2048; // shared by all
-    cp.kv_unified = true;
+    cp.n_ctx = together > 1 ? ROOM * together : 2048;
+    cp.kv_unified = false; // each looks only through its own words: faster
     cp.n_seq_max = together;
     cp.n_batch = BATCH;
     cp.n_ubatch = 256;
@@ -81,7 +83,7 @@ API int kz_llm_start(void * handle, const char * prompt, int max_tokens) {
     if (which == (int) e.texts.size()) return -3;
     std::vector<llama_token> tokens(std::strlen(prompt) + 8);
     const int n = llama_tokenize(e.vocab, prompt, (int) std::strlen(prompt), tokens.data(), (int) tokens.size(), false, true);
-    if (n <= 0 || n > BATCH || n + 16 > (int) llama_n_ctx(e.ctx)) return -1;
+    if (n <= 0 || n > BATCH || n + 16 > (int) llama_n_ctx_seq(e.ctx)) return -1;
     tokens.resize(n);
     Text & t = e.texts[which];
     t.todo = std::move(tokens);
@@ -97,62 +99,53 @@ API int kz_llm_start(void * handle, const char * prompt, int max_tokens) {
 API void kz_llm_drop(void * handle, int which) { let_go(*static_cast<Engine *>(handle), which); }
 
 /// Moves every text on. `on_text` gets each new piece (UTF-8, may end in the middle of a character) and
-/// returns false to stop that text; `on_end` gets a finished text's tokens, or -4 when there was no room
-/// for it beside the others (start it again later). Returns how many are left, or -2: the engine failed.
+/// returns false to stop that text; `on_end` gets a finished text's tokens, or -1 when it became too long.
+/// Returns how many are left, or -2: the engine failed.
 API int kz_llm_step(void * handle, bool (*on_text)(void *, int, const char *, int), void (*on_end)(void *, int, int), void * user) {
     Engine & e = *static_cast<Engine *>(handle);
-    const int many = (int) e.texts.size(), room = (int) llama_n_ctx(e.ctx);
+    const int many = (int) e.texts.size(), room = (int) llama_n_ctx_seq(e.ctx);
     auto end = [&](int which, int how) {
         let_go(e, which);
         on_end(user, which, how);
     };
     llama_batch & b = e.batch;
-    for (;;) {
-        b.n_tokens = 0;
-        int held = 0, active = 0, newest = -1;
-        bool writing = false;
-        for (int i = 0; i < many; i++) {
-            Text & t = e.texts[i];
-            t.at = -1;
-            if (!t.pick) continue;
-            active++;
-            held += t.held;
-            writing |= t.written > 0;
-            if (newest < 0 || t.order > e.texts[newest].order) newest = i;
+    b.n_tokens = 0;
+    bool writing = false;
+    std::vector<int> turn;
+    for (int i = 0; i < many; i++) {
+        Text & t = e.texts[i];
+        t.at = -1;
+        if (!t.pick) continue;
+        if (t.held + (int) (t.todo.size() - t.fed) > room) {
+            end(i, -1);
+            continue;
         }
-        if (!active) return 0;
-        // Those being written first, then the prompts, oldest first.
-        std::vector<int> turn;
-        for (int i = 0; i < many; i++) if (e.texts[i].pick) turn.push_back(i);
-        std::sort(turn.begin(), turn.end(), [&](int x, int y) {
-            const Text & a = e.texts[x], & c = e.texts[y];
-            return (a.written > 0) != (c.written > 0) ? a.written > 0 : a.order < c.order;
-        });
-        int sip = writing ? SIP : BATCH;
-        for (int i : turn) {
-            Text & t = e.texts[i];
-            int n = std::min((int) (t.todo.size() - t.fed), BATCH - b.n_tokens);
-            if (!t.written) {
-                n = std::min(n, sip);
-                sip -= n;
-            }
-            for (int k = 0; k < n; k++) {
-                const int at = b.n_tokens++;
-                b.token[at] = t.todo[t.fed + k];
-                b.pos[at] = t.held + k;
-                b.n_seq_id[at] = 1;
-                b.seq_id[at][0] = i;
-                b.logits[at] = t.fed + k + 1 == t.todo.size();
-                if (b.logits[at]) t.at = at;
-            }
+        writing |= t.written > 0;
+        turn.push_back(i);
+    }
+    if (turn.empty()) return 0;
+    // Those being written first, then the prompts, oldest first.
+    std::sort(turn.begin(), turn.end(), [&](int x, int y) {
+        const Text & a = e.texts[x], & c = e.texts[y];
+        return (a.written > 0) != (c.written > 0) ? a.written > 0 : a.order < c.order;
+    });
+    int sip = writing ? SIP : BATCH;
+    for (int i : turn) {
+        Text & t = e.texts[i];
+        int n = std::min((int) (t.todo.size() - t.fed), BATCH - b.n_tokens);
+        if (!t.written) {
+            n = std::min(n, sip);
+            sip -= n;
         }
-        if (held + b.n_tokens <= room) break;
-        // Full: the newest waits for the others; one that's alone has simply become too long.
-        if (active == 1) {
-            end(newest, e.texts[newest].written);
-            return 0;
+        for (int k = 0; k < n; k++) {
+            const int at = b.n_tokens++;
+            b.token[at] = t.todo[t.fed + k];
+            b.pos[at] = t.held + k;
+            b.n_seq_id[at] = 1;
+            b.seq_id[at][0] = i;
+            b.logits[at] = t.fed + k + 1 == t.todo.size();
+            if (b.logits[at]) t.at = at;
         }
-        end(newest, -4);
     }
     // What each text put into the batch.
     std::vector<int> added(many, 0);

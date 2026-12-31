@@ -14,6 +14,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -128,6 +130,7 @@ class ReaderController(
   private var atEnd = false
   private var cameBack = false
   private var preparedFor = -1L
+  private var translatedFor = -1L
   private var pendingSave: Job? = null
   private var view = View(0, 0, 0, 0)
 
@@ -181,6 +184,7 @@ class ReaderController(
     if (key in LAYOUT_SETTINGS) relayout()
     if (key == "mangaPanels") {
       preparedFor = -1 // the next chapter's first pages too
+      translatedFor = -1
       pump()
     }
   }
@@ -200,6 +204,7 @@ class ReaderController(
     change(JSONObject().put("setting", "translateNovels").put("value", session.translateThis(to.isNotEmpty())))
     if (to.isEmpty()) translator.close()
     preparedFor = -1
+    translatedFor = -1
     pump()
   }
 
@@ -696,8 +701,40 @@ class ReaderController(
   }
 
   /** Near the end, the next chapter's page list and first pages are fetched, so it opens at once. */
+  /** From halfway: the next chapter's first pages, translated while this one has nothing left to do, the
+   *  way the reader picked: Fast, High quality or both, and one or several at once. */
+  private fun translateNextChapter(ch: LoadedChapter, n: ReaderSession.Item) {
+    val to = session.translateTo
+    if (to.isEmpty() || translateError != null || translatedFor == n.id || current * 2 < ch.pages.size) return
+    translatedFor = n.id
+    val (mark, dark) = session.translateMark to session.darkPanels
+    val high = session.translateHigh
+    val both = high && session.translateFastFirst
+    launchInChapter {
+      try {
+        val pages = withContext(Dispatchers.IO) { ReaderNative.loadChapter(n.id).pages }
+        for (best in listOf(false, true).filter { if (it) high else !high || both }) {
+          val together = if (best && session.translateSeveral) PageTranslator.SEVERAL else 1
+          for (some in (0 until minOf(NEXT_TRANSLATE_PAGES, pages)).chunked(together)) {
+            while (translating) delay(500) // the pages of this chapter come first
+            if (session.translateMark != mark || session.darkPanels != dark) return@launchInChapter
+            some.map { i ->
+              async {
+                val file = withContext(Dispatchers.IO) { ReaderNative.pagePath(n.id, i, dark) }
+                translator.translate(file, session.sourceLanguage, to, best, both)
+              }
+            }.awaitAll()
+          }
+        }
+      } catch (_: ReaderException) {
+        // They're translated when the chapter opens.
+      }
+    }
+  }
+
   private fun prepareNext(ch: LoadedChapter) {
     val n = next ?: return
+    translateNextChapter(ch, n)
     if (preparedFor == n.id || current < ch.pages.size - 3) return
     preparedFor = n.id
     val dark = session.darkPanels
@@ -749,6 +786,7 @@ class ReaderController(
     const val MAX_DECODES = 2
     const val FETCH_AHEAD = 8
     const val TRANSLATE_AHEAD = 4
+    const val NEXT_TRANSLATE_PAGES = 6
     const val NEXT_PRELOAD_PAGES = 3
     /** Source rows per strip in paged modes: most pages are one strip. */
     const val PAGED_ROWS = 4096

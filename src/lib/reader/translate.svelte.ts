@@ -11,17 +11,22 @@ const BATCH = 6;
 /** High quality keeps quotes and sense best with several paragraphs at once (translate_llm.rs
  *  `TOGETHER`); each shows as soon as it's written. */
 const HIGH_CHARACTERS = 1200;
-/** Requests at once with "Several at once" (translate_llm.rs `SEVERAL`). */
+/** Requests under way with "Several at once" (translate_llm.rs `SEVERAL`): one goes out as soon as another is
+ *  back, so that the translator never waits. */
 const SEVERAL = 4;
 /** Chapters whose work so far is remembered (the open one, the next, and a couple left halfway). */
 const MAX_JOBS = 8; // each chapter can have two: Fast and High quality
 
 export const RTL = new Set(["ar", "fa", "he", "ug", "ur"]);
 
+/** Android's WebView leaves these without a name. */
+const UNNAMED: Record<string, string> = { be: "Belarusian", bs: "Bosnian", nn: "Norwegian Nynorsk", sq: "Albanian", tl: "Filipino", ug: "Uyghur" };
+
 const names = new Intl.DisplayNames(["en"], { type: "language" });
 export function languageName(code: string): string {
   try {
-    return names.of(code) ?? code;
+    const name = names.of(code);
+    return name && name !== code ? name : (UNNAMED[code] ?? code);
   } catch {
     return code;
   }
@@ -48,10 +53,11 @@ export function workOrder(total: number, from: number, done: (i: number) => bool
 
 /** Translates some paragraphs in one call, keeping bold, italic and line breaks. Decoration
  *  without letters ("***") is left as it is. */
-export async function translateBatch(paragraphs: string[], run: (texts: string[]) => Promise<string[]>): Promise<string[]> {
+export async function translateBatch(paragraphs: string[], run: (texts: string[], which: number[]) => Promise<string[]>): Promise<string[]> {
   const words = paragraphs.map((p) => /\p{L}/u.test(paragraphText(p)));
   const wanted = paragraphs.filter((_, i) => words[i]).map((p) => paragraphHtml(p));
-  const out = wanted.length ? await run(wanted) : [];
+  const which = paragraphs.flatMap((_, i) => (words[i] ? [i] : []));
+  const out = wanted.length ? await run(wanted, which) : [];
   if (out.length !== wanted.length) throw new Error("Translation came back incomplete");
   let n = 0;
   return paragraphs.map((p, i) => (words[i] ? out[n++] : p));
@@ -72,12 +78,12 @@ function jobFor(chapterId: number, to: string, paragraphs: string[]): Job {
 }
 
 /** The next paragraphs that go to High quality together: neighbours, so that they make sense. */
-export function together(left: number[], paragraphs: string[], requests = 1): number[] {
+export function together(left: number[], paragraphs: string[]): number[] {
   const out: number[] = [];
   let size = 0;
   for (const i of left) {
     size += paragraphs[i].length;
-    if (out.length && (size > HIGH_CHARACTERS * requests || i !== out[out.length - 1] + 1)) break;
+    if (out.length && (size > HIGH_CHARACTERS || i !== out[out.length - 1] + 1)) break;
     out.push(i);
   }
   return out;
@@ -148,35 +154,58 @@ export async function translationSoFar(chapterId: number, to: string, paragraphs
  * with `waited` the first goes alone, as it's there sooner that way. `wanted` false stops it (what's done is kept).
  */
 export async function translateRest(
-  o: { chapterId: number; source: string; to: string; high: boolean; several?: boolean; waited?: boolean; paragraphs: string[]; from: () => number; wanted: () => boolean; onDone?: (i: number, text: string) => void; onProgress?: (percent: number) => void },
+  o: { chapterId: number; source: string; to: string; high: boolean; several?: () => boolean; waited?: boolean; paragraphs: string[]; from: () => number; wanted: () => boolean; onDone?: (i: number, text: string) => void; onProgress?: (percent: number) => void },
 ): Promise<void> {
   const kind = keptAs(o.to, o.high);
   const terms = o.high ? findTerms(o.paragraphs.map(paragraphText)) : [];
   const job = jobFor(o.chapterId, kind, o.paragraphs);
   let worked = false;
-  const progress = (more = 0) => o.onProgress?.(Math.min(99, Math.floor(((job.out.filter((t) => t !== undefined).length + more) / Math.max(1, job.out.length)) * 100)));
-  while (o.wanted()) {
-    progress();
-    const several = !!o.several && (worked || !o.waited);
-    const left = workOrder(o.paragraphs.length, o.from(), (i) => job.out[i] !== undefined);
-    const batch = o.high ? together(left, o.paragraphs, several ? SEVERAL : 1) : left.slice(0, BATCH);
-    if (!batch.length) {
-      if (worked) await api.translationPut(o.chapterId, kind, JSON.stringify({ print: job.print, out: job.out })).catch(() => {});
-      return;
-    }
-    const texts = batch.map((i) => o.paragraphs[i]);
-    const shown = new Set<number>(); // several parts: not in order
+  /** Under way, and those of them that are already written. */
+  const taken = new Set<number>(), written = new Set<number>();
+  const progress = () => o.onProgress?.(Math.min(99, Math.floor(((job.out.filter((t) => t !== undefined).length + written.size) / Math.max(1, job.out.length)) * 100)));
+  const one = async (batch: number[], several: boolean) => {
+    for (const i of batch) taken.add(i);
     const show = (n: number, text: string) => {
       if (!o.wanted()) return;
       o.onDone?.(batch[n], text);
-      progress(shown.add(n).size);
+      written.add(batch[n]);
+      progress();
     };
-    const done = await translateBatch(texts, (t) => (o.high ? highTexts(o.source, o.to, t, terms, several, texts.length === t.length ? show : undefined) : translateTexts(o.source, o.to, t)));
-    worked = true;
-    batch.forEach((i, n) => {
-      job.out[i] = done[n];
-      if (o.wanted()) o.onDone?.(i, done[n]);
-    });
+    try {
+      const done = await translateBatch(
+        batch.map((i) => o.paragraphs[i]),
+        (t, which) => (o.high ? highTexts(o.source, o.to, t, terms, several, (n, text) => show(which[n], text)) : translateTexts(o.source, o.to, t)),
+      );
+      worked = true;
+      batch.forEach((i, n) => {
+        job.out[i] = done[n];
+        if (o.wanted()) o.onDone?.(i, done[n]);
+      });
+    } finally {
+      for (const i of batch) (taken.delete(i), written.delete(i));
+    }
+  };
+  const going = new Set<Promise<void>>();
+  try {
+    while (o.wanted()) {
+      progress();
+      const left = workOrder(o.paragraphs.length, o.from(), (i) => job.out[i] !== undefined || taken.has(i));
+      const several = o.high && !!o.several?.();
+      if (left.length && going.size < (several && (worked || !o.waited) ? SEVERAL : 1)) {
+        const p: Promise<void> = one(o.high ? together(left, o.paragraphs) : left.slice(0, BATCH), several).finally(() => going.delete(p));
+        going.add(p);
+        continue;
+      }
+      if (!going.size) {
+        if (worked) await api.translationPut(o.chapterId, kind, JSON.stringify({ print: job.print, out: job.out })).catch(() => {});
+        return;
+      }
+      await Promise.race(going);
+    }
+    await Promise.all(going); // moved on: what's being written is still kept
+  } finally {
+    // After one failed: the others mustn't fail unheard.
+    for (const p of going) p.catch(() => {});
   }
 }
 

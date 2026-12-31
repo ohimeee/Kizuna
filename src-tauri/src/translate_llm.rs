@@ -147,8 +147,6 @@ enum Said {
     Piece(Vec<u8>),
     /// All of it: the tokens written, or -1, too long for the model at once.
     End(c_int),
-    /// It had to make room; from the beginning.
-    Again,
     Broke(String),
 }
 
@@ -164,29 +162,19 @@ struct Asked {
 /// The way to the thread that has the engine, while there is one.
 static LINE: Mutex<Option<mpsc::Sender<Asked>>> = Mutex::new(None);
 
-/// Who has which place, and those that had to make room.
-struct Places {
-    taken: Vec<Option<Asked>>,
-    back: Vec<Asked>,
-    /// One ended: there's room again.
-    ended: bool,
-}
+/// Who has which place in the engine.
+type Places = Vec<Option<Asked>>;
 
 unsafe extern "C" fn on_text(user: *mut c_void, which: c_int, piece: *const c_char, len: c_int) -> bool {
     let places = unsafe { &*user.cast::<Places>() };
     let piece = unsafe { std::slice::from_raw_parts(piece.cast::<u8>(), len as usize) }.to_vec();
     // Nobody hears it any more: they stopped it.
-    places.taken[which as usize].as_ref().is_some_and(|a| a.ticket == STOP.load(Ordering::Relaxed) && a.say.send(Said::Piece(piece)).is_ok())
+    places[which as usize].as_ref().is_some_and(|a| a.ticket == STOP.load(Ordering::Relaxed) && a.say.send(Said::Piece(piece)).is_ok())
 }
 
 unsafe extern "C" fn on_end(user: *mut c_void, which: c_int, how: c_int) {
     let places = unsafe { &mut *user.cast::<Places>() };
-    let Some(a) = places.taken[which as usize].take() else { return };
-    if how == -4 {
-        let _ = a.say.send(Said::Again);
-        places.back.push(a);
-    } else {
-        places.ended = true;
+    if let Some(a) = places[which as usize].take() {
         let _ = a.say.send(Said::End(how));
     }
 }
@@ -196,21 +184,20 @@ unsafe extern "C" fn on_end(user: *mut c_void, which: c_int, how: c_int) {
 fn work(line: mpsc::Receiver<Asked>) {
     let mut engine: Option<Engine> = None;
     let mut waiting = std::collections::VecDeque::<Asked>::new();
-    let mut places = Places { taken: vec![], back: vec![], ended: true };
+    let mut places = Places::new();
     loop {
         waiting.extend(line.try_iter());
         let now = STOP.load(Ordering::Relaxed);
         waiting.retain(|a| a.ticket == now);
         if let Some(e) = &engine {
-            for (i, t) in places.taken.iter_mut().enumerate() {
+            for (i, t) in places.iter_mut().enumerate() {
                 if t.as_ref().is_some_and(|a| a.ticket != now) {
                     unsafe { (e.drop)(e.handle, i as c_int) };
                     *t = None;
-                    places.ended = true;
                 }
             }
         }
-        let idle = places.taken.iter().all(Option::is_none);
+        let idle = places.iter().all(Option::is_none);
         if idle && waiting.is_empty() {
             match line.recv_timeout(IDLE) {
                 Ok(a) => waiting.push_back(a),
@@ -232,7 +219,7 @@ fn work(line: mpsc::Receiver<Asked>) {
             engine = None;
             match open(&waiting[0].model, waiting[0].together) {
                 Ok(e) => {
-                    places.taken = (0..e.together).map(|_| None).collect();
+                    places = (0..e.together).map(|_| None).collect();
                     engine = Some(e);
                 }
                 Err(e) => {
@@ -242,11 +229,10 @@ fn work(line: mpsc::Receiver<Asked>) {
             }
         }
         let Some(e) = &engine else { continue };
-        // One that had to make room waits until another has ended.
-        while (places.ended || idle) && waiting.front().is_some_and(|a| a.together == e.together) && places.taken.iter().any(Option::is_none) {
+        while waiting.front().is_some_and(|a| a.together == e.together) && places.iter().any(Option::is_none) {
             let Some(a) = waiting.pop_front() else { break };
             match unsafe { (e.start)(e.handle, a.prompt.as_ptr(), a.max) } {
-                i if i >= 0 => places.taken[i as usize] = Some(a),
+                i if i >= 0 => places[i as usize] = Some(a),
                 -1 => drop(a.say.send(Said::End(-1))),
                 _ => {
                     waiting.push_front(a);
@@ -254,21 +240,15 @@ fn work(line: mpsc::Receiver<Asked>) {
                 }
             }
         }
-        if places.taken.iter().all(Option::is_none) {
+        if places.iter().all(Option::is_none) {
             continue;
         }
         let left = unsafe { (e.step)(e.handle, on_text, on_end, (&raw mut places).cast()) };
         if left < 0 {
-            for a in places.taken.iter_mut().filter_map(Option::take) {
+            for a in places.iter_mut().filter_map(Option::take) {
                 let _ = a.say.send(Said::Broke("the High quality translator failed".into()));
             }
             engine = None;
-        }
-        if !places.back.is_empty() {
-            places.ended = false;
-            for a in places.back.drain(..).rev() {
-                waiting.push_front(a);
-            }
         }
     }
 }
@@ -555,10 +535,6 @@ fn ask(dir: &Path, request: &str, max: usize, together: usize, on_line: &mut dyn
         ensure!(STOP.load(Ordering::Relaxed) == ticket, "stopped");
         match said {
             Said::Piece(p) => text.extend_from_slice(&p),
-            Said::Again => {
-                text.clear();
-                (from, lines) = (0, 0);
-            }
             Said::Broke(why) => return Err(anyhow!(why)),
             // -1: the caller halves it.
             Said::End(written) => return Ok((written >= 0 && (written as usize) < max).then(|| String::from_utf8_lossy(&text).trim().to_string())),

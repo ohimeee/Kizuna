@@ -167,9 +167,16 @@
     {#if on && here}
       <button class="btn tonal main" onclick={() => { onturn(false); open = false; }}>Show original</button>
     {:else}
-      <button class="btn main" disabled={!to || !!languages.downloading} onclick={start}>
-        {#if languages.downloading}<div class="spinner small"></div>Downloading… {Math.round(languages.progress * 100)}%{:else if !here}<Icon name="download" size={18} />Download {high ? `High quality · ${gigabytes}` : `Fast ${languageName(to)} · ${megabytes(to)} MB`}{:else if smallMissing}<Icon name="download" size={18} />Download Fast {languageName(to)} · {megabytes(to)} MB{:else}Translate with {high ? "High quality" : "Fast"}{/if}
-      </button>
+      {@const percent = Math.round(languages.progress * 100)}
+      {#if languages.downloading}
+        <!-- Fills up from the left; the words change colour where it has. -->
+        <div class="btn main filling" role="progressbar" aria-valuenow={percent} aria-label="Downloading">
+          Downloading… {percent}%
+          <span aria-hidden="true" style:clip-path="inset(0 {100 - languages.progress * 100}% 0 0)">Downloading… {percent}%</span>
+        </div>
+      {:else}<button class="btn main" disabled={!languages.all} onclick={() => (to ? start() : (picking = true))}>
+        {#if !to}Choose a language{:else if !here}<Icon name="download" size={18} />Download {high ? `High quality · ${gigabytes}` : `Fast ${languageName(to)} · ${megabytes(to)} MB`}{:else if smallMissing}<Icon name="download" size={18} />Download Fast {languageName(to)} · {megabytes(to)} MB{:else}Translate with {high ? "High quality" : "Fast"}{/if}
+      </button>{/if}
     {/if}
     {#if error}<p class="note err" role="alert">{error}</p>{/if}
   {/if}
@@ -259,6 +266,17 @@
   dt { color: var(--on-surface); font-weight: 500; }
   dd { margin: 2px 0 14px; line-height: 1.45; }
   .main { width: 100%; height: 48px; justify-content: center; border-radius: 24px; }
+  .filling { position: relative; overflow: hidden; background: var(--surface-container-highest); color: var(--on-surface); }
+  .filling span {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--primary);
+    color: var(--on-primary);
+    transition: clip-path 600ms linear;
+  }
   .note { margin: 12px 0 0; font-size: 13px; line-height: 1.45; text-align: center; }
   .err { color: var(--error); }
 
