@@ -23,6 +23,7 @@ pub mod autobackup;
 pub mod plugins;
 pub mod schedule;
 pub mod sync;
+pub mod translate;
 pub mod widget;
 mod smoke;
 
@@ -277,6 +278,12 @@ pub fn run() {
             commands::volume_keys,
             commands::screen_orientation,
             commands::battery_optimized,
+            translate::translate_languages,
+            translate::translate_download,
+            translate::translate_delete,
+            translate::translate_file,
+            translate::translation_get,
+            translate::translation_put,
             commands::battery_allow,
             commands::cookies_clear,
             commands::appearance_set,

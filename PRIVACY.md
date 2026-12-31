@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Last updated: 2026-12-08
+Last updated: 2026-12-31
 
 Kizuna has no account and no analytics, and it does not collect personal data. This page describes
 what happens on your device and which outside services the app talks to.
@@ -17,6 +17,11 @@ what happens on your device and which outside services the app talks to.
 Kizuna is a reader and hosts no content. When you browse or read, your device talks directly to that
 source's website or API, under the source's own terms. Websites opened in the app's browser window
 (for example to pass a site's check) work like any browser page and may set their own cookies.
+
+## Translation
+
+Translating a novel happens on your phone: the chapter's text isn't sent anywhere. The languages you
+pick are downloaded from Mozilla, which sees that download like any other visit.
 
 ## Updates
 

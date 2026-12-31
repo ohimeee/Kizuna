@@ -185,6 +185,13 @@ export interface SyncOutcome {
 export const api = {
   syncStatus: () => invoke<SyncStatus>("sync_status"),
   syncSignIn: () => invoke<SyncOutcome>("sync_sign_in"),
+  /** Novel reader: Mozilla's language models (see lib/reader/translate.svelte.ts). */
+  translateLanguages: (from: string) => invoke<{ code: string; size: number; here: boolean }[]>("translate_languages", { from }),
+  translateDownload: (from: string, to: string) => invoke<void>("translate_download", { from, to }),
+  translateDelete: (from: string, to: string) => invoke<void>("translate_delete", { from, to }),
+  translateFile: (from: string, to: string, kind: string) => invoke<ArrayBuffer>("translate_file", { from, to, kind }),
+  translationGet: (chapterId: number, to: string) => invoke<string | null>("translation_get", { chapterId, to }),
+  translationPut: (chapterId: number, to: string, body: string) => invoke<void>("translation_put", { chapterId, to, body }),
   syncNow: () => invoke<SyncOutcome | null>("sync_now"),
   syncSignOut: () => invoke<void>("sync_sign_out"),
   sourcesMissing: () => invoke<MissingSource[]>("sources_missing"),

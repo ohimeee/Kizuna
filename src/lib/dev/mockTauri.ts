@@ -123,6 +123,7 @@ const paragraphs = Array.from(
     `<p>${i === 0 ? "Klein woke to the sound of rain against the window. " : ""}The lamp flickered as the wind found its way through the gaps in the old frame, and for a moment the room seemed to lean toward the dark. He counted his breaths, one, two, three, and waited for the feeling to pass. Paragraph ${i + 1}.</p>`,
 ).join("");
 
+const languages = new Set<string>();
 const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
   settings_get: () => settings,
   settings_set: (a) => {
@@ -146,6 +147,11 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
   updates_list: () => [],
   sources_installed: () => sources,
   sources_missing: () => [],
+  translate_languages: () => ["es", "fr", "tl", "ar", "ko"].map((code) => ({ code, size: 24_100_000, here: languages.has(code) })),
+  translate_download: (a) => new Promise((r) => setTimeout(() => { languages.add(a.to as string); r(null); }, 800)),
+  // Real models, when something serves them there (else the reader shows its error).
+  translate_file: (a) => fetch(`/dev-models/${a.from}-${a.to}.${a.kind}`).then((r) => (r.ok && !r.headers.get("content-type")?.includes("html") ? r.arrayBuffer() : new ArrayBuffer(0))),
+  translate_delete: (a) => { languages.delete(a.to as string); return null; },
   source_uninstall: (a) => {
     const i = sources.findIndex((s) => s.id === a.sourceId);
     if (i >= 0) sources.splice(i, 1);

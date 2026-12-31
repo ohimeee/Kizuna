@@ -104,7 +104,7 @@
   const allToggles: { key: BoolKey; label: string; sub?: string; android?: boolean }[] = [
     { key: "fullscreen", label: "Fullscreen", sub: isAndroid ? undefined : "F11 also toggles it" },
     { key: "showBatteryAndTime", label: "Battery & time", sub: "Battery, progress and clock strip at the bottom" },
-    { key: "showVerticalSeekbar", label: "Vertical seekbar" },
+    { key: "showVerticalSeekbar", label: isAndroid ? "Seek bar" : "Vertical seekbar" },
     { key: "removeExtraSpacing", label: "Remove extra spacing" },
     { key: "bionicReading", label: "Bionic reading" },
     { key: "autoScroll", label: "Auto-scroll", sub: isAndroid ? "Tap the page to pause and resume" : "Space pauses and resumes" },

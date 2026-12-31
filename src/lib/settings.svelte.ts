@@ -194,6 +194,9 @@ export const defaults = {
   bionicReading: false,
   autoScroll: false,
   autoScrollSpeed: 5,
+  /** Android: the language novels are translated to ("es"), and the novels that open translated. */
+  translateTo: "",
+  translateNovels: [] as number[],
 };
 
 export type Settings = typeof defaults;

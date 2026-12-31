@@ -20,6 +20,10 @@
   import { customFontCss, customFontFile, fontReady } from "$lib/reader/customFonts.svelte";
   import { progressPercent, splitNovelParagraphs, withChapterTitle } from "$lib/reader/paragraphs";
   import { chapterText, prefetchChapterText } from "$lib/reader/chapterText";
+  import TranslateSheet from "$lib/reader/TranslateSheet.svelte";
+  import { baseLanguage, languageName, RTL, translateRest, translationSoFar } from "$lib/reader/translate.svelte";
+  import { stopTranslator } from "$lib/reader/translateEngine";
+  import { toast } from "$lib/components/Toasts.svelte";
   import { paragraphHtml, paragraphText, type TextHighlight } from "$lib/reader/richtext";
   import { findMatches, isSearchable, MAX_SEARCH_MATCHES, MIN_SEARCH_LENGTH, SEARCH_DEBOUNCE_MS } from "$lib/reader/search";
   import { readerColours, settings } from "$lib/settings.svelte";
@@ -89,6 +93,78 @@
   const missing = $derived(chapter && next ? missingBetween(chapter, next) : 0);
   const percent = $derived(progressPercent(firstVisible, paragraphs.length, atEnd));
 
+  // ---- translation (Android) ---------------------------------------------------------------
+  // `paragraphs` is what's on the page; `original` the chapter as the site has it.
+  let original: string[] = [];
+  let sourceLang = $state("en");
+  let showTranslate = $state(false);
+  let translating = $state(false);
+  const translateOn = $derived(isAndroid && !!chapter && !!s.translateTo && s.translateTo !== sourceLang && s.translateNovels.includes(chapter.novelId));
+  let translateGen = 0;
+
+  async function translateOpenChapter() {
+    if (!chapter) return;
+    const gen = ++translateGen;
+    const wanted = () => gen === translateGen && translateOn && !loading;
+    const id = chapter.id, to = s.translateTo, text = original;
+    translating = true;
+    try {
+      await translateRest({ chapterId: id, source: sourceLang, to, paragraphs: text, from: () => firstVisible, wanted, onDone: (i, t) => (paragraphs[i] = t) });
+    } catch (e) {
+      if (gen === translateGen) toast(`Couldn't translate to ${languageName(to)}: ${errorText(e)}`);
+    } finally {
+      if (gen === translateGen) translating = false;
+    }
+  }
+
+  /** From the Translate sheet: this novel's chapters open translated, or as they are. */
+  async function turnTranslation(on: boolean) {
+    if (!chapter) return;
+    const id = chapter.novelId;
+    await settings.set("translateNovels", on ? [...s.translateNovels.filter((n) => n !== id), id] : s.translateNovels.filter((n) => n !== id));
+    await showLanguage();
+  }
+
+  /** Shows the open chapter in the language it should be in now, at the same paragraph. */
+  async function showLanguage() {
+    if (!chapter || loading || error) return;
+    const at = firstVisible;
+    const gen = ++translateGen;
+    translating = false;
+    const done = translateOn ? await translationSoFar(chapter.id, s.translateTo, original) : [];
+    if (gen !== translateGen) return;
+    paragraphs = original.map((p, i) => done[i] ?? p);
+    await tick();
+    if (at > 0) scroller?.querySelector<HTMLElement>(`[data-i="${at}"]`)?.scrollIntoView({ block: "start" });
+    if (translateOn) translateOpenChapter();
+  }
+  onMount(() => () => {
+    translateGen++;
+    stopTranslator();
+  });
+  // Another language picked in the sheet while it's on.
+  let shownIn = "";
+  $effect(() => {
+    const now = translateOn ? s.translateTo : "";
+    untrack(() => {
+      const changed = shownIn && now && now !== shownIn;
+      shownIn = now;
+      if (changed) showLanguage();
+    });
+  });
+
+  /** The next chapter, translated while this one is still being read. */
+  async function translateAhead(c: Chapter) {
+    const from = chapter?.id;
+    const wanted = () => translateOn && !translating && !loading && chapter?.id === from;
+    try {
+      const text = withChapterTitle(c.name, splitNovelParagraphs(await chapterText(c.id)));
+      await translationSoFar(c.id, s.translateTo, text);
+      while (translating && chapter?.id === from) await new Promise((r) => setTimeout(r, 500));
+      await translateRest({ chapterId: c.id, source: sourceLang, to: s.translateTo, paragraphs: text, from: () => 0, wanted });
+    } catch { /* it's translated when it opens */ }
+  }
+
   // ---- theme ------------------------------------------------------------------------------
   const pageColors = $derived(readerColours(s));
   const customFont = $derived(customFontFile(s.fontFamily));
@@ -119,6 +195,8 @@
     const gen = ++loadGen;
     const cameBack = goingBack;
     goingBack = false;
+    translateGen++;
+    translating = false;
     loading = true;
     error = null;
     showChapterList = false;
@@ -139,16 +217,21 @@
         downloadedIds = new Set(view.downloaded ?? []);
         novelTitle = view.novel.title;
         favorite = view.novel.favorite;
+        sourceLang = baseLanguage(view.source?.lang);
       }
       const font = fontReady(s.fontFamily); // before the text shows, or it would shift under the saved position
       const text = await (early ?? api.chapterContent(id));
       await font;
       if (gen !== loadGen) return;
-      paragraphs = withChapterTitle(ch.name, splitNovelParagraphs(text));
+      original = withChapterTitle(ch.name, splitNovelParagraphs(text));
+      const done = translateOn ? await translationSoFar(ch.id, s.translateTo, original) : [];
+      if (gen !== loadGen) return;
+      paragraphs = original.map((p, i) => done[i] ?? p);
       loading = false;
       downloadAhead(ch.id);
       await tick();
       restorePosition(ch, cameBack);
+      if (translateOn) translateOpenChapter();
     } catch (e) {
       if (gen === loadGen) {
         error = errorText(e);
@@ -194,6 +277,7 @@
     if (progressPercent(firstVisible, paragraphs.length, atEnd) < 50) return;
     prefetchedFrom = chapter.id;
     prefetchChapterText(next.id);
+    if (translateOn) translateAhead(next);
   }
 
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -381,7 +465,7 @@
   function seekPointer(e: PointerEvent) {
     if (!track) return;
     const r = track.getBoundingClientRect();
-    seekTo(((e.clientY - r.top) / r.height) * 100);
+    seekTo((isAndroid ? (e.clientX - r.left) / r.width : (e.clientY - r.top) / r.height) * 100);
   }
   function seekDown(e: PointerEvent) {
     e.preventDefault();
@@ -646,7 +730,8 @@
         style:padding="calc({CHAPTER_TOP_PADDING}px + var(--safe-top)) {s.contentPadding}px calc({s.showBatteryAndTime ? 48 : 24}px + var(--safe-bottom))"
         style:font-size="{s.fontSize}px"
         style:line-height={s.lineSpacing}
-        style:text-align={s.textAlign}
+        dir={translateOn && RTL.has(s.translateTo) ? "rtl" : undefined}
+        style:text-align={translateOn && RTL.has(s.translateTo) && s.textAlign === "left" ? "right" : s.textAlign}
       >
         {#each rendered as html, i}
           {#if i === 0}
@@ -656,6 +741,7 @@
               class:heading={titleIsHeading}
               style:margin-bottom="{paragraphSpacing + s.fontSize * s.lineSpacing}px"
             >{@html html}</p>
+            {#if translateOn}<div class="powered">Machine translation</div>{/if}
           {:else}
             <p data-i={i} style:margin-bottom="{paragraphSpacing}px">{@html html}</p>
           {/if}
@@ -695,6 +781,7 @@
         <div class="body-small muted ellipsis">{novelTitle}</div>
       </div>
       {#if chapter}
+        {#if isAndroid}<button class="icon-btn" class:active={translateOn} title="Translate" disabled={loading || !!error} onclick={() => (showTranslate = true)}><Icon name="translate" /></button>{/if}
         {#if isAndroid}<button class="icon-btn" title="Open in WebView" onclick={() => openWebView(chapter!.url)}><Icon name="public" /></button>
         {:else}<button class="icon-btn" title="Open in browser" onclick={() => chapter && openUrl(chapter.url)}><Icon name="public" /></button>{/if}
       {/if}
@@ -706,7 +793,29 @@
     </header>
 
     <!-- Drawn over the strip, not stacked above it. Prev/next dim instead of hiding. -->
-    <nav class="chrome bottom">
+    <nav class="chrome bottom" class:with-seek={isAndroid && s.showVerticalSeekbar && !loading && !error}>
+      {#if isAndroid && s.showVerticalSeekbar && !loading && !error}
+        <!-- In the bar, as in the manga reader: at the side it covered the ends of the lines. -->
+        <div class="hseek">
+          <div
+            class="hslider"
+            bind:this={track}
+            role="slider"
+            tabindex="0"
+            aria-label="Reading progress"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percent}
+            onpointerdown={seekDown}
+            onpointermove={seekMove}
+            onkeydown={seekKey}
+          >
+            <div class="rail"><div class="fill" style:width="{percent}%"></div></div>
+            <div class="thumb" style:left="{percent}%"></div>
+          </div>
+          <span class="label-medium">{percent}%</span>
+        </div>
+      {/if}
       <button class="icon-btn" title="Previous chapter (←)" disabled={!prev} onclick={() => goChapter(prev)}><Icon name="chevron_left" /></button>
       <button class="icon-btn" title="Scroll to top (Home)" onclick={() => scroller?.scrollTo({ top: 0, behavior: "smooth" })}><Icon name="vertical_align_top" /></button>
       <button class="icon-btn" title="Chapters (C)" onclick={() => (showChapterList = true)}><Icon name="format_list_bulleted" /></button>
@@ -714,7 +823,7 @@
       <button class="icon-btn" title="Next chapter (→)" disabled={!next} onclick={() => goChapter(next)}><Icon name="chevron_right" /></button>
     </nav>
 
-    {#if s.showVerticalSeekbar && !loading && !error}
+    {#if !isAndroid && s.showVerticalSeekbar && !loading && !error}
       <div class="chrome seek">
         <span class="label-medium">{percent}</span>
         <div
@@ -769,6 +878,13 @@
 
   {#if s.autoScroll && autoScrollHeld && !(isAndroid && (loading || error || searchOpen || showChapterList || showSettings))}
     <div class="paused label-medium" class:below-bar={isAndroid}>Auto-scroll paused · {isAndroid ? "Tap the page to resume" : "Space to resume"}</div>
+  {/if}
+
+  {#if translating && !showControls && !searchOpen}
+    <div class="translating label-small" role="status">Translating…</div>
+  {/if}
+  {#if showTranslate && chapter}
+    <TranslateSheet bind:open={showTranslate} source={sourceLang} on={translateOn} onturn={turnTranslation} />
   {/if}
 
   {#if showChapterList && chapter}
@@ -941,6 +1057,49 @@
     align-items: center;
     animation: from-bottom 200ms var(--ease);
   }
+  .chrome.bottom.with-seek {
+    flex-wrap: wrap;
+    align-content: center;
+    height: calc(104px + var(--safe-bottom));
+  }
+  .hseek {
+    display: flex;
+    flex: 0 0 100%;
+    align-items: center;
+    gap: 12px;
+    padding: 0 16px 0 24px;
+    box-sizing: border-box;
+  }
+  .hseek span { width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
+  .hslider {
+    position: relative;
+    flex: 1;
+    height: 40px;
+    touch-action: none;
+    outline: none;
+  }
+  .hslider .rail {
+    position: absolute;
+    top: 50%;
+    right: 0;
+    left: 0;
+    height: 4px;
+    transform: translateY(-50%);
+    border-radius: 2px;
+    background: var(--outline-variant);
+    overflow: hidden;
+  }
+  .hslider .fill { height: 100%; background: var(--primary); }
+  .hslider .thumb {
+    position: absolute;
+    top: 50%;
+    width: 18px;
+    height: 18px;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    background: var(--primary);
+  }
+  .hslider:focus-visible .thumb { outline: 2px solid var(--primary); outline-offset: 2px; }
   /* Slim and against the edge: it overlays the text (as on Android), so it should cover as
      little of it as possible. */
   .chrome.seek {
@@ -999,6 +1158,23 @@
     border-radius: 16px;
     background: var(--inverse-surface);
     color: var(--inverse-on-surface);
+  }
+  /* Between the title and the text; the title's own gap below it is taken back. */
+  .powered {
+    margin: -1em 0 1.6em;
+    font-family: var(--font-ui);
+    font-size: 13px;
+    opacity: 0.7;
+  }
+  .translating {
+    position: absolute;
+    top: calc(8px + var(--safe-top));
+    right: 12px;
+    z-index: 5;
+    padding: 3px 10px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--page-fg) 12%, var(--page-bg));
+    pointer-events: none;
   }
   /* Android: it shows while the bars are up, so it goes under the top one. */
   .paused.below-bar {

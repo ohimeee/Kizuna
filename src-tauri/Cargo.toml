@@ -39,6 +39,8 @@ chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 sha2 = "0.11.2"
 zip = { version = "9.8.2", default-features = false, features = ["deflate"] }
 flate2 = "1.1.11"
+# Mozilla's language models come zstd-compressed (src/translate.rs); already in through reqwest.
+zstd = { version = "0.14", default-features = false }
 tauri-plugin-dialog = "2"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 
