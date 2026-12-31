@@ -47,9 +47,13 @@ fn memory() -> u64 {
     info.lines().find_map(|l| l.strip_prefix("MemTotal:")).and_then(|v| v.trim().split(' ').next()?.parse::<u64>().ok()).map_or(0, |kb| kb * 1024)
 }
 
-/// Whether to offer it here: a fast enough processor and at least a "6 GB" phone.
+/// Least memory to offer it with: "8 GB" phones, which report some 7.2 to 7.7 (6 GB ones under 6). Kizuna
+/// takes up to 2.8 GB with it on manga pages. Emulators (x86_64) get by with less, for testing.
+const MEMORY: u64 = if cfg!(target_arch = "x86_64") { 5_000_000_000 } else { 6_500_000_000 };
+
+/// Whether to offer it here: a fast enough processor and enough memory.
 pub fn offered() -> bool {
-    library().is_some() && memory() > 5_000_000_000
+    library().is_some() && memory() > MEMORY
 }
 
 type Open = unsafe extern "C" fn(*const c_char, c_int) -> *mut c_void;
