@@ -40,17 +40,18 @@ class PageTranslator(private val context: Context, private val title: String, pr
   @Volatile private var page: File? = null
 
   /** The file to show for the page at [path], or null when it has nothing to translate. */
-  suspend fun translate(path: String, from: String, to: String, high: Boolean): String? {
+  /** `high`: this page by High quality; `both`: the small translator is wanted beside it. */
+  suspend fun translate(path: String, from: String, to: String, high: Boolean, both: Boolean): String? {
     val source = File(path)
     val kept = withContext(Dispatchers.IO) { File(folder, name(source, from, if (high) "$to+" else to)) }
     kept(kept)?.let { return it.ifEmpty { null } }
     return turn.withLock {
       kept(kept)?.let { return it.ifEmpty { null } } // the page ahead was this one
-      start(from, to, high)
+      start(from, to, high || both, both)
       val wait = CompletableDeferred<ByteArray?>()
       result = wait
       page = source
-      web?.evaluateJavascript("translate(1)", null)
+      web?.evaluateJavascript("translate(1, $high)", null)
       val bytes = wait.await()
       withContext(Dispatchers.IO) {
         folder.mkdirs()
@@ -77,11 +78,11 @@ class PageTranslator(private val context: Context, private val title: String, pr
     if (all.size > KEEP) all.sortedBy { it.lastModified() }.take(all.size - KEEP).forEach { it.delete() }
   }
 
-  private suspend fun start(from: String, to: String, high: Boolean) {
-    val wanted = "$from>$to $high"
+  private suspend fun start(from: String, to: String, high: Boolean, both: Boolean) {
+    val wanted = "$from>$to $both $high"
     if (web != null && pair == wanted && !ready.isCancelled) return ready.await()
     // The series' name: its logo on a page is left as it is.
-    val plan = withContext(Dispatchers.IO) { JSONObject(ReaderNative.translatePlan(from, to, high)).put("title", title) }
+    val plan = withContext(Dispatchers.IO) { JSONObject(ReaderNative.translatePlan(from, to, high, both)).put("title", title) }
     if (web == null) open()
     pair = wanted
     target = to

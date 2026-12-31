@@ -6,4 +6,6 @@ source tree, `bergamot-translator.wasm` from Mozilla's Remote Settings (translat
 Comic pages (`manga-worker.js`, Kizuna's own): `ort/` is ONNX Runtime Web 1.31.1 (MIT, Microsoft), unmodified.
 `letters-*.json` are the character lists of PaddleOCR's PP-OCRv5 readers (Apache 2.0). The models themselves
 (ogkalu/comic-text-and-bubble-detector and PaddlePaddle PP-OCRv5, both Apache 2.0) are downloaded by the app.
-The lettering font is Comic Neue (OFL), in `static/fonts`.
+The lettering fonts are in `static/fonts/lettering` and `static/fonts/ComicNeue-Bold.ttf`: Anton, Bangers, Bebas Neue, Boogaloo,
+Caveat Brush, Cinzel, Comic Neue, Comic Relief, Covered By Your Grace, Creepster, Knewave and Patrick Hand (OFL), Permanent Marker
+(Apache 2.0). Their licences are in `docs/third-party-licenses/fonts`.

@@ -49,10 +49,10 @@
   /** From the app: `{ texts }` or `{ error }`. */
   const answer = (r) => outside?.postMessage(r);
 
-  async function translate(id) {
+  async function translate(id, high) {
     try {
       const page = await file("/page/" + id);
-      const r = await ask({ page }, [page]);
+      const r = await ask({ page, high }, [page]);
       if (!r.page) return host.done(id, "", JSON.stringify(r.ms));
       const reader = new FileReader();
       reader.onload = () => host.done(id, reader.result.slice(reader.result.indexOf(",") + 1), JSON.stringify(r.ms));

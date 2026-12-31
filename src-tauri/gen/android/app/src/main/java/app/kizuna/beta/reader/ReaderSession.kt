@@ -110,6 +110,8 @@ class ReaderSession(json: String) {
   }
   /** Translated by the big model. */
   val translateHigh: Boolean get() = text("translateQuality", "fast") == "high"
+  /** High quality: pages are shown in the fast translation until the better one is there. */
+  val translateFastFirst: Boolean get() = s.optBoolean("translateFastFirst", true)
   /** What a translated page is marked with, so that a change of language or quality shows. */
   val translateMark: String get() = translateTo.let { if (it.isNotEmpty() && translateHigh) "$it+" else it }
   private val translated: Boolean get() = s.optJSONArray("translateNovels")?.let { a -> (0 until a.length()).any { a.optLong(it) == novelId } } == true

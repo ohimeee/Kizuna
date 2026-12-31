@@ -134,7 +134,8 @@ fn steps<'a>(list: &[Record], from: &'a str, to: &'a str) -> Vec<(&'a str, &'a s
 }
 
 /// Everything comic pages can be translated to, with what's still to download.
-fn page_languages(dir: &Path, from: &str, high: bool) -> Result<Vec<Language>> {
+/// `fast`: with High quality, the small translator too (shown first).
+fn page_languages(dir: &Path, from: &str, high: bool, fast: bool) -> Result<Vec<Language>> {
     let reader = page_reader(from).context("Pages in this language can't be read yet")?;
     let list = list(dir)?;
     let missing: u64 = [&DETECT, &LINES, &reader].iter().filter(|f| !dir.join("pages").join(f.name).is_file()).map(|f| f.size).sum();
@@ -145,37 +146,47 @@ fn page_languages(dir: &Path, from: &str, high: bool) -> Result<Vec<Language>> {
     if high {
         // One model for all of them.
         let size = missing + if llm::file(dir).is_file() { 0 } else { llm::SIZE };
-        return Ok(codes.into_iter().filter(|c| llm::language(c).is_some()).map(|c| Language { code: c.into(), size, here: size == 0 }).collect());
+        for to in codes.into_iter().filter(|c| llm::language(c).is_some()) {
+            let small = if fast { missing_steps(dir, &list, from, to)?.1 } else { 0 };
+            out.push(Language { code: to.into(), size: size + small, here: size + small == 0 });
+        }
+        return Ok(out);
     }
     for to in codes {
-        let way = steps(&list, from, to);
-        if way.is_empty() {
+        if steps(&list, from, to).is_empty() {
             continue;
         }
-        let mut size = missing;
-        for (a, b) in way {
-            if !pair_dir(dir, a, b)?.is_dir() {
-                size += files_for(&list, a, b).iter().map(|r| r.attachment.size).sum::<u64>();
-            }
-        }
+        let size = missing + missing_steps(dir, &list, from, to)?.1;
         out.push(Language { code: to.into(), size, here: size == 0 });
     }
     Ok(out)
 }
 
-fn download_pages(dir: &Path, from: &str, to: &str, high: bool, progress: impl Fn(u64, u64)) -> Result<()> {
+/// The models of the way from one language to another that aren't here yet, and their size.
+fn missing_steps<'a>(dir: &Path, list: &[Record], from: &'a str, to: &'a str) -> Result<(Vec<(&'a str, &'a str)>, u64)> {
+    let mut out = (vec![], 0);
+    for (a, b) in steps(list, from, to) {
+        if !pair_dir(dir, a, b)?.is_dir() {
+            out.0.push((a, b));
+            out.1 += files_for(list, a, b).iter().map(|r| r.attachment.size).sum::<u64>();
+        }
+    }
+    Ok(out)
+}
+
+fn download_pages(dir: &Path, from: &str, to: &str, high: bool, fast: bool, progress: impl Fn(u64, u64)) -> Result<()> {
     let reader = page_reader(from).context("Pages in this language can't be read yet")?;
-    let total = page_languages(dir, from, high)?.iter().find(|l| l.code == to).context("there's no translation for this language")?.size;
+    let total = page_languages(dir, from, high, fast)?.iter().find(|l| l.code == to).context("there's no translation for this language")?.size;
     let mut before = 0;
     if high && !llm::file(dir).is_file() {
         llm::download(dir, |done, _| progress(done, total))?;
         before += llm::SIZE;
     }
-    for (a, b) in if high { vec![] } else { steps(&list(dir)?, from, to) } {
-        if !pair_dir(dir, a, b)?.is_dir() {
-            let size: u64 = files_for(&list(dir)?, a, b).iter().map(|r| r.attachment.size).sum();
+    if !high || fast {
+        let list = list(dir)?;
+        for (a, b) in missing_steps(dir, &list, from, to)?.0 {
             download(dir, a, b, |done, _| progress(before + done, total))?;
-            before += size;
+            before += files_for(&list, a, b).iter().map(|r| r.attachment.size).sum::<u64>();
         }
     }
     let folder = dir.join("pages");
@@ -196,7 +207,7 @@ fn download_pages(dir: &Path, from: &str, to: &str, high: bool, progress: impl F
 }
 
 /// The manga reader's Translate, asked over JNI (native_reader.rs): `{do: "languages" | "download" |
-/// "progress" | "plan" | "high" | "stop", from, to, high}`.
+/// "progress" | "plan" | "high" | "stop", from, to, high, fast}`.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub fn pages(app: &tauri::AppHandle, ask: &serde_json::Value) -> Result<serde_json::Value> {
     use serde_json::json;
@@ -204,19 +215,23 @@ pub fn pages(app: &tauri::AppHandle, ask: &serde_json::Value) -> Result<serde_js
     static PROGRESS: AtomicU32 = AtomicU32::new(0);
     let dir = app.path().app_data_dir()?.join("translate");
     let (from, to) = (ask["from"].as_str().unwrap_or("en"), ask["to"].as_str().unwrap_or(""));
-    let high = ask["high"].as_bool() == Some(true);
+    let on = |key: &str| ask[key].as_bool() == Some(true);
+    let (high, fast) = (on("high"), on("fast"));
     Ok(match ask["do"].as_str().unwrap_or("") {
-        "languages" => json!({ "languages": page_languages(&dir, from, high)?, "high": llm::offered() }),
+        "languages" => json!({ "languages": page_languages(&dir, from, high, fast)?, "high": llm::offered() }),
         "progress" => json!({ "percent": PROGRESS.load(Ordering::Relaxed) }),
         "download" => {
             PROGRESS.store(0, Ordering::Relaxed);
-            download_pages(&dir, from, to, high, |done, total| PROGRESS.store((done * 100 / total.max(1)) as u32, Ordering::Relaxed))?;
+            download_pages(&dir, from, to, high, fast, |done, total| PROGRESS.store((done * 100 / total.max(1)) as u32, Ordering::Relaxed))?;
             json!({})
         }
         // What the page's worker has to load.
         "plan" => {
             let reader = page_reader(from).context("Pages in this language can't be read yet")?;
-            let steps: Vec<_> = if high { vec![] } else { steps(&list(&dir)?, from, to) }
+            let list = list(&dir)?;
+            // With High quality the small one only when it's all here.
+            let small = !high || (fast && missing_steps(&dir, &list, from, to)?.0.is_empty());
+            let steps: Vec<_> = if small { steps(&list, from, to) } else { vec![] }
                 .into_iter()
                 .map(|(a, b)| {
                     let vocabs: Vec<&str> = ["vocab", "srcvocab", "trgvocab"].into_iter().filter(|v| dir.join(format!("{a}_{b}")).join(v).is_file()).collect();
@@ -610,9 +625,9 @@ mod tests {
     #[ignore]
     fn pages_live() {
         let dir = temp("pages-live");
-        let size = |d: &Path| page_languages(d, "en", false).unwrap().into_iter().find(|l| l.code == "es").unwrap();
+        let size = |d: &Path| page_languages(d, "en", false, false).unwrap().into_iter().find(|l| l.code == "es").unwrap();
         println!("English to Spanish: {:.0} MB", size(&dir).size as f64 / 1e6);
-        download_pages(&dir, "en", "es", false, |_, _| {}).unwrap();
+        download_pages(&dir, "en", "es", false, false, |_, _| {}).unwrap();
         assert!(size(&dir).here);
         std::fs::remove_dir_all(&dir).unwrap();
     }

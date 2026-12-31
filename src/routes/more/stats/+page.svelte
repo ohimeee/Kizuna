@@ -188,7 +188,7 @@
                   <div class="body-small muted">{picked.c.count ? `${picked.c.count} chapter${picked.c.count === 1 ? "" : "s"}` : "Nothing read"}{picked.read?.seconds ? ` · ${duration(picked.read.seconds)}` : ""}</div>
                   {#if picked.read?.titles.length}
                     <ul>
-                      {#each picked.read.titles.slice(0, 4) as t}<li><span class="name">{t.title}</span><span class="muted">{t.chapters}</span></li>{/each}
+                      {#each picked.read.titles.slice(0, 4) as t}<li><span class="name">{t.title}</span><span class="muted count">{t.chapters} ch.</span></li>{/each}
                     </ul>
                     {#if picked.read.titles.length > 4}<div class="body-small muted">and {picked.read.titles.length - 4} more</div>{/if}
                   {/if}
@@ -312,6 +312,7 @@
   .when { font-weight: 500; }
   .day-card ul { margin: 8px 0 0; padding: 0; list-style: none; }
   .day-card li { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; line-height: 1.6; }
+  .day-card .count { flex: none; }
   .day-card .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .heat i, .legend i { border-radius: 4px; background: var(--surface-container-highest); }
   .l1 { background: color-mix(in srgb, var(--primary) 30%, var(--surface-container-highest)) !important; }

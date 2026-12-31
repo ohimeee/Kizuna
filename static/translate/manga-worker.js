@@ -2,7 +2,7 @@
 // the page again. Models: ogkalu's comic bubble detector and PaddleOCR (both Apache 2.0), downloaded
 // by the app (src-tauri/src/translate.rs); translation by mt.js.
 // In:  { id, load: { detect, lines, read, letters, from, to, steps, title? } } (title: the series, so that its logo is left alone)
-//      { id, page: ArrayBuffer }
+//      { id, page: ArrayBuffer, high? }   (high: which translator, when both were loaded)
 // Out: { id, ok } | { id, page: ArrayBuffer | null, bubbles, ms } (null: nothing to translate) | { id, error }
 importScripts("/translate/ort/ort.wasm.min.js", "/translate/mt.js", "/translate/lettering.js");
 ort.env.wasm.numThreads = 1; // more would need cross-origin isolation, which a WebView can't have
@@ -560,6 +560,7 @@ async function translatePage(bytes) {
   lap("translate");
   const c = canvas(page.width, page.height), g = c.getContext("2d", { willReadFrequently: true });
   g.drawImage(page, 0, 0);
+  page.close();
   texts.forEach((t, i) => {
     let o = polish(t.said, out[i]);
     if (t.said.search(STUTTER) >= 0 && t.said.search(STUTTER) < 4) o = stutter(o);
@@ -567,8 +568,7 @@ async function translatePage(bytes) {
   });
   const good = texts.filter((t) => t.out && !stuck(t.said, t.out) && bare(t.out) !== bare(t.said));
   if (!good.length) return page.close(), { page: null, bubbles: [], ms };
-  await lettering.redraw(page, g, good, texts, to);
-  page.close();
+  await lettering.redraw(g, good, texts, to);
   const blob = await c.convertToBlob({ type: "image/jpeg", quality: 0.92 });
   lap("draw");
   return { page: await blob.arrayBuffer(), bubbles: texts.filter((t) => good.includes(t) || bare(t.out) === bare(t.said)).map((t) => ({ said: t.said, out: t.out })), ms };
@@ -582,6 +582,7 @@ onmessage = ({ data }) => {
         await load(data.load);
         postMessage({ id: data.id, ok: true });
       } else {
+        if (data.high !== undefined) mt.high = data.high;
         const r = await translatePage(data.page);
         postMessage({ id: data.id, ...r }, r.page ? [r.page] : []);
       }

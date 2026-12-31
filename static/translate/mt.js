@@ -11,8 +11,10 @@ class MozillaTranslator {
   #module;
   #models = [];
   #service;
-  /** Set when another translator does the work: texts go out through this port and come back. */
+  /** The app's High quality: texts go out through this port and come back. */
   #port;
+  /** Which of the two does the next texts, when both are there. */
+  high = false;
 
   #start() {
     this.#module ??= fetch("/translate/bergamot-translator.wasm")
@@ -31,11 +33,13 @@ class MozillaTranslator {
     return this.#module;
   }
 
-  /** `steps`: one model, or two when the way goes through English, with ArrayBuffers in each; or
-   *  [{ port }], a MessagePort to a translator outside (the app's High quality). */
+  /** `steps`: one model, or two when the way goes through English, with ArrayBuffers in each; and
+   *  `{ port }`: a MessagePort to a translator outside (the app's High quality). */
   async load(steps) {
-    this.#port = steps[0]?.port;
-    if (this.#port) return;
+    this.#port = steps.find((s) => s.port)?.port;
+    this.high = !!this.#port;
+    steps = steps.filter((s) => !s.port);
+    if (!steps.length) return;
     const m = await this.#start();
     const memory = (buffer, align) => {
       const a = new m.AlignedMemory(buffer.byteLength, align);
@@ -54,7 +58,7 @@ class MozillaTranslator {
 
   async translate(texts, html) {
     if (!texts.length) return [];
-    if (this.#port) {
+    if (this.#port && (this.high || !this.#models.length)) {
       return new Promise((resolve, reject) => {
         this.#port.onmessage = ({ data }) => (data.error ? reject(new Error(data.error)) : resolve(data.texts));
         this.#port.postMessage(texts);

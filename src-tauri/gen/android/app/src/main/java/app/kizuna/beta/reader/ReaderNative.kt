@@ -40,24 +40,24 @@ object ReaderNative {
   /** `highOffered`: this phone is strong enough for High quality. */
   class Languages(val all: List<Language>, val highOffered: Boolean)
 
-  private fun ask(what: String, from: String = "", to: String = "", high: Boolean = false) =
-    JSONObject().put("do", what).put("from", from).put("to", to).put("high", high)
+  private fun ask(what: String, from: String = "", to: String = "", high: Boolean = false, fast: Boolean = false) =
+    JSONObject().put("do", what).put("from", from).put("to", to).put("high", high).put("fast", fast)
 
-  fun translateLanguages(from: String, high: Boolean): Languages {
-    val reply = answer(translate(ask("languages", from, high = high).toString()))
+  fun translateLanguages(from: String, high: Boolean, fast: Boolean = false): Languages {
+    val reply = answer(translate(ask("languages", from, high = high, fast = fast).toString()))
     val all = reply.getJSONArray("languages")
     val list = List(all.length()) { i -> all.getJSONObject(i).let { Language(it.getString("code"), it.getLong("size"), it.getBoolean("here")) } }
     return Languages(list, reply.getBoolean("high"))
   }
 
   /** Answers when everything is on the phone; [translateProgress] says how far it is. */
-  fun translateDownload(from: String, to: String, high: Boolean) {
-    answer(translate(ask("download", from, to, high).toString()))
+  fun translateDownload(from: String, to: String, high: Boolean, fast: Boolean) {
+    answer(translate(ask("download", from, to, high, fast).toString()))
   }
 
   fun translateProgress(): Int = answer(translate("{\"do\":\"progress\"}")).getInt("percent")
 
-  fun translatePlan(from: String, to: String, high: Boolean): String = answer(translate(ask("plan", from, to, high).toString())).toString()
+  fun translatePlan(from: String, to: String, high: Boolean, fast: Boolean): String = answer(translate(ask("plan", from, to, high, fast).toString())).toString()
 
   /** High quality: a page's texts (a JSON list); answers `{texts}` or `{error}`. */
   fun translateHigh(texts: String, to: String): String = translate(ask("high", to = to).put("texts", JSONArray(texts)).toString())

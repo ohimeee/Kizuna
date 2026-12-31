@@ -414,7 +414,8 @@ class ReaderController(
       if (fetching >= MAX_FETCHES) break
       val p = ch.pages[i]
       // Shown in another language than wanted: its own page first, which the translator then takes.
-      val right = p.dark == session.darkPanels && (p.language.isEmpty() || p.language == session.translateMark)
+      val fits = p.language.isEmpty() || p.language == session.translateMark || (p.language == session.translateTo && session.translateHigh && session.translateFastFirst)
+      val right = p.dark == session.darkPanels && fits
       if (p.fetching || (p.image != null && right) || p.error != null) continue
       fetching++
       fetch(ch, p)
@@ -430,15 +431,21 @@ class ReaderController(
     val high = session.translateHigh
     if (to.isEmpty() || translating || translateError != null) return
     val order = (current..minOf(ch.pages.lastIndex, current + TRANSLATE_AHEAD)) + listOf(current - 1).filter { it >= 0 }
-    val p = order.map { ch.pages[it] }.firstOrNull { it.image != null && !it.fetching && it.error == null && it.language != mark } ?: return
+    val ready = order.map { ch.pages[it] }.filter { it.image != null && !it.fetching && it.error == null }
+    val both = high && session.translateFastFirst
+    // Fast first: every page near gets that, then the better one, but not under the reader's eyes.
+    val plain = ready.firstOrNull { it.language != mark && !(both && it.language == to) }
+    val p = plain ?: ready.firstOrNull { both && it.language == to && it.index !in current..current + (if (session.paged) 0 else 1) } ?: return
+    val best = high && !(both && p === plain)
+    val gets = if (best) mark else to
     val file = p.file
     translating = true
     launchInChapter {
       try {
-        val out = translator.translate(file, session.sourceLanguage, to, high)
+        val out = translator.translate(file, session.sourceLanguage, to, best, both)
         if (p.file == file && session.translateMark == mark) {
           if (out != null) swap(p, withContext(Dispatchers.IO) { PageImage(out) })
-          p.language = mark
+          p.language = gets
         }
       } catch (e: CancellationException) {
         throw e

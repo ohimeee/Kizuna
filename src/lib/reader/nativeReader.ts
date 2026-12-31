@@ -18,7 +18,7 @@ const READER_SETTINGS = [
   "mangaTapWebtoon", "mangaTapPaged", "mangaTapInvert", "mangaBackground", "mangaPanels", "mangaPageGap", "mangaMaxWidth",
   "mangaDim", "mangaGrayscale", "mangaInvert", "mangaFlash", "mangaColorFilter", "mangaFilterColor",
   "mangaFilterAlpha", "mangaFilterBlend", "mangaOrientation", "volumeKeys", "volumeKeysInverted",
-  "readerSkipRead", "readerSkipFiltered", "readerSkipDuplicates", "translateTo", "translateNovels", "translateQuality",
+  "readerSkipRead", "readerSkipFiltered", "readerSkipDuplicates", "translateTo", "translateNovels", "translateQuality", "translateFastFirst",
 ] as const satisfies readonly (keyof Settings)[];
 
 type Row = { id: number; read: boolean; chapterNumber: number };

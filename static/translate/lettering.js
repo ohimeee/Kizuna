@@ -15,10 +15,20 @@ const lettering = (() => {
   const css = (c, a = 1) => `rgba(${c.map((v) => clamp(Math.round(v), 0, 255))},${a})`;
   const JOINED = /^(ja|zh|th)/; // written without spaces
 
+  const sheets = [];
+  /** One of a few canvases that are used again and again, at least w x h and empty. */
+  function sheet(i, w, h) {
+    const c = sheets[i]?.canvas;
+    if (!c || c.width < w || c.height < h) return (sheets[i] = canvas(Math.max(w, c?.width ?? 0), Math.max(h, c?.height ?? 0)).getContext("2d", { willReadFrequently: true }));
+    sheets[i].clearRect(0, 0, w, h);
+    return sheets[i];
+  }
+
   // ---------------------------------------------------------------- fonts
 
   /**
-   * The fonts the new text can be written in (SIL Open Font License or Apache, from Google Fonts). `like`: fonts of one kind; a page keeps to one of them. The first is for plain comics.
+   * The fonts the new text can be written in (SIL Open Font License or Apache, from Google Fonts). `like`: fonts of one
+   * kind; a page keeps to one of them. `small`: not for text in capitals. The first is for plain comics.
    */
   const FONTS = [
     { name: "Comic Neue Bold", file: "ComicNeue-Bold.ttf", like: "comic" },
@@ -32,6 +42,7 @@ const lettering = (() => {
     { name: "Knewave", file: "lettering/Knewave-Regular.ttf", like: "loud" },
     { name: "Permanent Marker", file: "lettering/PermanentMarker-Regular.ttf", like: "loud" },
     { name: "Caveat Brush", file: "lettering/CaveatBrush-Regular.ttf", like: "brush" },
+    { name: "Covered By Your Grace", file: "lettering/CoveredByYourGrace.ttf", like: "brush", small: true }, // its capitals are hard to read
     { name: "Cinzel", file: "lettering/Cinzel.ttf", like: "serif", weight: 600 },
     { name: "Creepster", file: "lettering/Creepster-Regular.ttf", like: "horror" },
   ];
@@ -235,12 +246,19 @@ const lettering = (() => {
   /** One line set level in a strip TALL high, as shades along the direction in which its colours differ most. */
   function strip(page, line) {
     const tilt = line.tilt, lh = height(line), k = CAP / (lh * 0.74), lw = tilt?.w ?? line[2] - line[0];
-    const w = Math.ceil(clamp(lw * k + 16, 24, 1400)), g = canvas(w, TALL).getContext("2d", { willReadFrequently: true });
+    const w = Math.ceil(clamp(lw * k + 16, 24, 1400)), W = page.canvas.width, H = page.canvas.height;
+    // Only this part of the page is copied: a picture of the whole page would take as much memory again.
+    const e = lh * 0.6, X = clamp(Math.floor(line[0] - e), 0, W - 1), Y = clamp(Math.floor(line[1] - e), 0, H - 1);
+    const cw = Math.min(W, Math.ceil(line[2] + e)) - X, ch = Math.min(H, Math.ceil(line[3] + e)) - Y, part = sheet(0, cw, ch);
+    part.putImageData(page.getImageData(X, Y, cw, ch), 0, 0);
+    const g = sheet(1, w, TALL);
+    g.save();
     g.imageSmoothingQuality = "high";
     g.translate(w / 2, TALL / 2);
     g.scale(k, k);
     if (tilt) g.rotate(-tilt.a);
-    g.drawImage(page, -(tilt?.x ?? (line[0] + line[2]) / 2), -(tilt?.y ?? (line[1] + line[3]) / 2));
+    g.drawImage(part.canvas, 0, 0, cw, ch, X - (tilt?.x ?? (line[0] + line[2]) / 2), Y - (tilt?.y ?? (line[1] + line[3]) / 2), cw, ch);
+    g.restore();
     const d = g.getImageData(0, 0, w, TALL).data, n = w * TALL, v = new Uint8Array(n);
     // Only the direction: letters are told from what is behind them by their lightness nearly always, but red on green isn't.
     const a = [0, 0, 0], m = [0, 0, 0, 0, 0, 0];
@@ -259,7 +277,7 @@ const lettering = (() => {
     if (light(x) > 0.35) x = [0.3, 0.59, 0.11];
     const low = x.reduce((s, q) => s + Math.min(0, q) * 255, 0), high = x.reduce((s, q) => s + Math.max(0, q) * 255, 0);
     for (let i = 0; i < n; i++) v[i] = ((d[i * 4] * x[0] + d[i * 4 + 1] * x[1] + d[i * 4 + 2] * x[2] - low) / (high - low)) * 255;
-    return { w, v, axis: x };
+    return { w, v };
   }
 
   /** The letters of a strip, 0..255, drawn darker or lighter than what is right around them. */
@@ -283,10 +301,21 @@ const lettering = (() => {
     return h;
   }
 
+  /**
+   * How much of the edge of some letters has the other shade next to it, 0..1. Letters with an outline have it all round; the outline,
+   * when it is taken for the letters, has the letters on one side and the page on the other.
+   */
+  function wrapped(m, other, w) {
+    const a = distance(m.map((v) => (v > 130 ? 1 : 0)), w, TALL, 9), b = distance(other.map((v) => (v > 90 ? 1 : 0)), w, TALL, 9);
+    let n = 0, near = 0;
+    for (let i = 0; i < a.length; i++) if (a[i] >= 1 && a[i] <= 2.5) { n++; if (b[i] <= 1.5) near++; }
+    return n ? near / n : 0;
+  }
+
   /** The lean at which upright strokes stand up best, as x per y (0.2 = italics), over some masks of letters. */
   function leanOf(masks) {
-    const score = [];
-    for (let k = -4; k <= 14; k++) {
+    const seen = new Map(), score = (k) => {
+      if (seen.has(k)) return seen.get(k);
       const s = k * 0.05;
       let sum = 0;
       for (const { m, w, h } of masks) {
@@ -296,14 +325,17 @@ const lettering = (() => {
           const o = h / 2 + s * (y - h / 2), a = Math.floor(o), f = o - a;
           for (let x = a, i = y * w, end = i + w; i < end; x++, i++) { const v = m[i]; if (v > 60) { cols[x] += v * (1 - f); cols[x + 1] += v * f; } }
         }
-        for (let x = 1; x < cols.length; x++) sum += (cols[x] - cols[x - 1]) ** 2;
+        // Over three columns: at no lean at all the columns are sharper than at any other, which would always win.
+        for (let x = 3; x < cols.length; x++) sum += (cols[x] + cols[x - 1] - cols[x - 2] - cols[x - 3]) ** 2;
       }
-      score.push(sum);
-    }
+      seen.set(k, sum);
+      return sum;
+    };
     let b = 0;
-    for (let k = 1; k < score.length; k++) if (score[k] > score[b]) b = k;
-    const l = score[b - 1] ?? score[b], r = score[b + 1] ?? score[b], bend = l - 2 * score[b] + r;
-    return (b - 4 + (bend ? clamp((0.5 * (l - r)) / bend, -0.5, 0.5) : 0)) * 0.05;
+    for (let k = -4; k <= 14; k += 2) if (score(k) > score(b)) b = k;
+    b = [b, b - 1, b + 1].reduce((p, k) => (score(k) > score(p) ? k : p));
+    const l = score(b - 1), r = score(b + 1), bend = l - 2 * score(b) + r;
+    return (b + (bend ? clamp((0.5 * (l - r)) / bend, -0.5, 0.5) : 0)) * 0.05;
   }
 
   /** A mask with its lean taken out. */
@@ -351,18 +383,20 @@ const lettering = (() => {
     const w = p.w, n = Math.max(1, Math.round(w / 14)), reach = Math.max(1, Math.round(Math.min(w * 0.06, 5)));
     let sum = 0, all = 0;
     for (let k = 0; k < n; k++) {
-      const a = Math.round((k * w) / n), b = Math.round(((k + 1) * w) / n);
-      let best = -1, weight = 0;
-      for (let s = -reach; s <= reach; s++) {
-        let pq = 0, pp = 0, qq = 0, ps = 0, qs = 0, c = 0;
-        for (let y = 0; y < BOX; y++) for (let x = a; x < b; x++) {
-          const u = p.b[y * w + x], v = x + s >= 0 && x + s < w ? q.b[y * w + x + s] : 0;
-          pq += u * v; pp += u * u; qq += v * v; ps += u; qs += v; c++;
-        }
-        const r = (pq - (ps * qs) / c) / (Math.sqrt((pp - (ps * ps) / c) * (qq - (qs * qs) / c)) || 1) - 0.01 * Math.abs(s);
-        if (r > best) best = r;
-        weight = ps / c + 20;
-      }
+      const a = Math.round((k * w) / n), b = Math.round(((k + 1) * w) / n), c = (b - a) * BOX;
+      let pp = 0, ps = 0;
+      for (let y = 0; y < BOX; y++) for (let i = y * w + a, e = y * w + b; i < e; i++) { const u = p.b[i]; pp += u * u; ps += u; }
+      const spare = pp - (ps * ps) / c, at = (s) => {
+        let pq = 0, qq = 0, qs = 0;
+        const x0 = Math.max(a, -s), x1 = Math.min(b, w - s);
+        for (let y = 0; y < BOX; y++) for (let i = y * w + x0, e = y * w + x1; i < e; i++) { const v = q.b[i + s]; pq += p.b[i] * v; qq += v * v; qs += v; }
+        return (pq - (ps * qs) / c) / (Math.sqrt(spare * (qq - (qs * qs) / c)) || 1) - 0.01 * Math.abs(s);
+      };
+      // Every other place, then the two beside the best.
+      let best = -1, by = 0;
+      for (let s = -reach; s <= reach; s += 2) { const r = at(s); if (r > best) { best = r; by = s; } }
+      for (const s of [by - 1, by + 1]) if (Math.abs(s) <= reach) best = Math.max(best, at(s));
+      const weight = ps / c + 20;
       sum += best * weight;
       all += weight;
     }
@@ -403,46 +437,13 @@ const lettering = (() => {
     return out;
   }
 
-  /**
-   * Handwriting often climbs or falls a little, too little for the reader to say so (line.tilt), but enough to make its boxes higher
-   * than the letters are and to mix two lines. Gives such lines their tilt.
-   */
-  function straighten(page, t) {
-    const lines = t.lines.filter((b) => !b.tilt && !column(b) && b[2] - b[0] > 3.5 * height(b));
-    if (!lines.length || lines.length < t.lines.filter((b) => !b.tilt && !column(b)).length * 0.5) return;
-    const slopes = [];
-    for (const b of lines) {
-      const s = strip(page, b);
-      let best = 0;
-      // Whichever shade gives the clearer line.
-      let sure = 0;
-      for (const dark of [true, false]) {
-        const m = inked(s, dark);
-        if (!m) continue;
-        // Where the ink is, up and down, in each stretch of about two letters.
-        const step = 40, at = [];
-        for (let a = 8; a + step <= s.w - 8; a += step) {
-          let k = 0, c = 0;
-          for (let y = 0; y < TALL; y++) for (let x = a, i = y * s.w + a; x < a + step; x++, i++) if (m[i] > 90) { k += y; c++; }
-          if (c > 60) at.push([a, k / c]);
-        }
-        if (at.length < 4) continue;
-        const mx = at.reduce((q, p) => q + p[0], 0) / at.length, my = at.reduce((q, p) => q + p[1], 0) / at.length;
-        let xy = 0, xx = 0, yy = 0;
-        for (const [x, y] of at) { xy += (x - mx) * (y - my); xx += (x - mx) ** 2; yy += (y - my) ** 2; }
-        const fits = yy ? (xy * xy) / (xx * yy) : 0;
-        if (fits > sure) { sure = fits; best = xy / xx; }
-      }
-      slopes.push(sure > 0.6 ? best : 0);
-    }
-    const mean = slopes.reduce((a, b) => a + b, 0) / slopes.length;
-    // All lines the same way, or it's chance.
-    if (Math.abs(mean) < 0.035 || Math.abs(mean) > 0.3 || slopes.some((s) => Math.abs(s - mean) > Math.max(0.035, Math.abs(mean) * 0.6))) return;
-    const a = Math.atan(mean);
-    for (const b of t.lines) if (!b.tilt && !column(b)) {
-      const w = b[2] - b[0], h = b[3] - b[1];
-      b.tilt = { x: (b[0] + b[2]) / 2, y: (b[1] + b[3]) / 2, w, h: Math.max(h * 0.5, h - Math.abs(mean) * w * 0.85), a };
-    }
+  /** When most lines of a text run askew, all do: the ones the reader found level get the others' angle and height. */
+  function straighten(t) {
+    const askew = t.lines.filter((b) => b.tilt), level = t.lines.filter((b) => !b.tilt && !column(b) && b[2] - b[0] > 2 * height(b));
+    if (!level.length || askew.length < 2 || askew.length < level.length) return;
+    const mean = (f) => askew.reduce((s, b) => s + f(b.tilt), 0) / askew.length, a = mean((q) => q.a), h = mean((q) => q.h);
+    if (askew.some((b) => Math.abs(b.tilt.a - a) > 0.06)) return;
+    for (const b of level) b.tilt = { x: (b[0] + b[2]) / 2, y: (b[1] + b[3]) / 2, w: b[2] - b[0], h: Math.min(h, b[3] - b[1]), a };
     t.tilt = a;
     t.size = (t.lines.reduce((s, b) => s + height(b), 0) / t.lines.length) * 0.74;
   }
@@ -456,14 +457,17 @@ const lettering = (() => {
     if (!lines.length) return null;
     // The longest lines say most.
     lines.sort((a, b) => b.say.length - a.say.length);
-    lines.length = Math.min(lines.length, 3);
-    const strips = lines.map((l) => ({ ...strip(page, l.b), say: l.say }));
+    lines.length = Math.min(lines.length, lines[0].say.length + (lines[1]?.say.length ?? 0) > 14 ? 2 : 3);
+    const strips = lines.map((l) => ({ ...strip(page, l.b), say: l.say, inks: [] }));
     await ready(PLAIN);
     if (!PLAIN.has) return null;
-    const reads = [];
-    // Dark letters or light ones? Both are tried: a white glow round purple letters looks like letters too, but not like the right ones.
-    for (const dark of [true, false]) {
-      const masks = strips.map((s) => ({ m: inked(s, dark), w: s.w, h: TALL, say: s.say })).filter((s) => s.m);
+    let reads = [];
+    // Dark letters or light ones? Unless the likely one fits at once both are tried: a white glow round purple letters looks like
+    // letters too, but not like the right ones.
+    const likely = light(t.colour) > t.inkLight;
+    for (const dark of [likely, !likely]) {
+      for (const s of strips) s.inks[dark ? 0 : 1] = inked(s, dark);
+      const masks = strips.map((s) => ({ m: s.inks[dark ? 0 : 1], w: s.w, h: TALL, say: s.say })).filter((s) => s.m);
       if (!masks.length) continue;
       const lean = leanOf(masks), words = [];
       for (const s of masks) {
@@ -473,87 +477,119 @@ const lettering = (() => {
           if (letters < 2 || b - a < 12) continue;
           const box = bounds(m, s.w, TALL, a, b), tall = box[3] - box[1], long = box[2] - box[0];
           if (tall < CAP * 0.4 || long < 10) continue;
-          words.push({ word, letters, aspect: long / tall, tall, p: shape(m, s.w, TALL, box, clamp(Math.round((long / tall) * BOX), 10, 220)) });
+          words.push({ word, letters, aspect: long / tall, tall, m, w: s.w, box });
         }
       }
+      if (!words.length) continue;
       words.sort((a, b) => b.letters - a.letters);
-      if (words.length) reads.push({ dark, lean, words: words.slice(0, 6), axis: strips[0].axis });
+      words.length = Math.min(words.length, 5);
+      for (const w of words) w.p = shape(w.m, w.w, TALL, w.box, clamp(Math.round(w.aspect * BOX), 10, 220));
+      const plain = against(words, [PLAIN]).get(PLAIN);
+      reads.push({ dark, lean, words, plain });
+      if (plain.same > 0.47) break;
     }
     if (!reads.length) return null;
-    for (const r of reads) r.plain = against(r.words, [PLAIN]).get(PLAIN);
     reads.sort((a, b) => b.plain.same - a.plain.same);
+    // Too close to tell by their shape: the letters are the ones with the other shade all round them.
+    if (reads[1]) {
+      // The dots of a printed grey, or the gaps between strokes, are never as much ink as letters are.
+      const much = (dark) => { let c = 0, all = 0; for (const s of strips) { const m = s.inks[dark ? 0 : 1]; for (let i = 0; i < s.v.length; i++) { all++; if (m?.[i] > 200) c++; } } return c / all; };
+      const a = much(reads[0].dark), b = much(reads[1].dark);
+      if (Math.min(a, b) < 0.045 && Math.max(a, b) > Math.max(0.06, Math.min(a, b) * 1.8)) reads.splice(a < b ? 0 : 1, 1);
+    }
+    if (reads[1] && reads[1].plain.same > reads[0].plain.same - 0.12) {
+      const both = strips.filter((s) => s.inks[0] && s.inks[1]), share = [0, 1].map((k) => both.reduce((q, s) => q + wrapped(s.inks[k], s.inks[1 - k], s.w), 0) / both.length);
+      const k = share[0] > share[1] ? 0 : 1;
+      // An outline has the letters along half of its edge at least; the dots of a printed grey are wrapped by chance.
+      // And letters in the page's own colour are no letters but the gaps between some.
+      let shade = 0, c = 0;
+      for (const s of both) for (let i = 0; i < s.v.length; i++) if (s.inks[k][i] > 200) { shade += s.v[i]; c++; }
+      if (share[k] > 0.67 && share[1 - k] > 0.5 && Math.abs(shade / c - light(t.colour)) > 25) reads = reads.filter((q) => q.dark === !k);
+    }
     // The other shade only when it is close: then the other fonts decide.
     if (reads[1] && reads[1].plain.same < reads[0].plain.same - 0.15) reads.length = 1;
+    const done = (r) => {
+      const letters = r.words.reduce((s, w) => s + w.letters, 0);
+      return { dark: r.dark, lean: r.lean, scores: r.scores, letters, tall: r.words.reduce((s, w) => s + w.tall * w.letters, 0) / letters };
+    };
     await Promise.all(FONTS.map(ready));
+    const comic = FONTS.filter((f) => f.has && f.like === "comic"), top = (m, some) => Math.max(...some.map((f) => m.get(f)?.score ?? -1));
     for (const r of reads) {
-      // All fonts on a few words, then the likely ones on all.
-      const first = [...against(r.words.slice(0, 3), FONTS.filter((f) => f.has))].sort((a, b) => b[1].score - a[1].score).map(([f]) => f);
-      r.scores = against(r.words, FONTS.filter((f) => f.has && (f.like === "comic" || first.indexOf(f) < 6)));
-      r.best = Math.max(...[...r.scores.values()].map((s) => s.score));
+      // All fonts on the two longest words. Only where another may do better than the comic ones, as in few bubbles, the likely ones on more.
+      const first = against(r.words.slice(0, 2), FONTS.filter((f) => f.has && !(f.small && t.capitals))), others = [...first.keys()].filter((f) => f.like !== "comic").sort((a, b) => first.get(b).score - first.get(a).score);
+      r.scores = r.words.length < 3 ? first : against(r.words, top(first, others) > top(first, comic) - 0.03 ? [...comic, ...others.slice(0, 4)] : comic);
+      r.best = top(r.scores, FONTS);
     }
     reads.sort((a, b) => b.best - a.best);
-    const r = reads[0], letters = r.words.reduce((s, w) => s + w.letters, 0);
-    // The lean of the same words in the plain font: "WAY" seems to lean a little even when it doesn't.
-    const lean = r.lean - r.scores.get(PLAIN).lean;
-    return { dark: r.dark, lean, scores: r.scores, letters, tall: r.words.reduce((s, w) => s + w.tall * w.letters, 0) / letters };
+    return done(reads[0]);
   }
 
-  const ink = new Map(); // `${font} ${word}` -> { m, w, h, box }
+  const HIGH = 72; // the letters of the fonts are kept in pictures this high, their capitals 40
+
+  /** The letters of a text in each font, stood upright, as pictures: font.letters = Map(letter -> { m, w, wide: how far on the next one is }). */
+  function draws(words, fonts) {
+    const W = 1600, chars = new Set(words.flatMap((w) => [...w.word])), jobs = [];
+    let x = 0, y = 0;
+    for (const font of fonts) {
+      font.letters ??= new Map();
+      for (const c of chars) if (!font.letters.has(c)) jobs.push({ font, c });
+    }
+    if (!jobs.length) return;
+    const probe = sheet(2, 1, 1);
+    for (const j of jobs) {
+      probe.font = write(j.font, 40 / j.font.cap);
+      j.wide = probe.measureText(j.c).width;
+      j.w = Math.ceil(j.wide) + 32; // some reach over their neighbours
+      if (x + j.w > W) { x = 0; y += HIGH; }
+      j.x = x; j.y = y;
+      x += j.w;
+    }
+    const g = sheet(2, W, y + HIGH);
+    for (const j of jobs) {
+      g.save();
+      g.beginPath();
+      g.rect(j.x, j.y, j.w, HIGH);
+      g.clip();
+      g.font = write(j.font, 40 / j.font.cap);
+      g.transform(1, 0, j.font.slant, 1, j.x + 16, j.y + 54);
+      g.fillText(j.c, 0, 0);
+      g.restore();
+    }
+    const d = g.getImageData(0, 0, W, y + HIGH).data;
+    for (const j of jobs) {
+      const m = new Uint8Array(j.w * HIGH);
+      for (let r = 0; r < HIGH; r++) for (let c = 0; c < j.w; c++) m[r * j.w + c] = d[((j.y + r) * W + j.x + c) * 4 + 3];
+      j.font.letters.set(j.c, { m, w: j.w, wide: j.wide });
+    }
+  }
+
+  /** A word put together from a font's letters. */
+  function spell(font, word) {
+    const list = [...word].map((c) => font.letters.get(c)), w = Math.ceil(list.reduce((s, l) => s + l.wide, 0)) + 33, m = new Uint8Array(w * HIGH);
+    let at = 0;
+    for (const l of list) {
+      const x = Math.round(at);
+      for (let y = 0; y < HIGH; y++) for (let c = 0, i = y * l.w, o = y * w + x; c < l.w && x + c < w; c++, i++, o++) if (l.m[i] > m[o]) m[o] = l.m[i];
+      at += l.wide;
+    }
+    return { m, w, box: bounds(m, w, HIGH, 0, w) };
+  }
 
   /** The words in each font: Map(font -> { same: how alike the shapes are, wide + heavy: ln of the old letters' over the font's, score }). */
   function against(words, fonts) {
-    const PX = 40, H = 72, jobs = [];
-    if (ink.size > 1500) ink.clear(); // before looking what is there: all of this text's words must be in it below
-    let x = 0, y = 0;
-    const W = 1600;
-    for (const font of fonts) for (const { word } of words) {
-      const key = font.name + " " + word;
-      if (ink.has(key) || jobs.some((j) => j.key === key)) continue;
-      jobs.push({ key, font, word });
-    }
-    if (jobs.length) {
-      const probe = canvas(1, 1).getContext("2d");
-      for (const j of jobs) {
-        // Every font with its capitals 40 px high, so the shapes are equally sharp.
-        j.px = PX / j.font.cap;
-        probe.font = write(j.font, j.px);
-        j.w = Math.min(W, Math.ceil(probe.measureText(j.word).width) + 40);
-        if (x + j.w > W) { x = 0; y += H; }
-        j.x = x; j.y = y;
-        x += j.w;
-      }
-      const g = canvas(W, y + H).getContext("2d", { willReadFrequently: true });
-      for (const j of jobs) {
-        g.save();
-        g.beginPath();
-        g.rect(j.x, j.y, j.w, H);
-        g.clip();
-        g.font = write(j.font, j.px);
-        g.transform(1, 0, j.font.slant, 1, j.x + 20, j.y + 54); // stood upright
-        g.fillText(j.word, 0, 0);
-        g.restore();
-      }
-      const d = g.getImageData(0, 0, W, y + H).data;
-      for (const j of jobs) {
-        const m = new Uint8Array(j.w * H);
-        for (let r = 0; r < H; r++) for (let c = 0; c < j.w; c++) m[r * j.w + c] = d[((j.y + r) * W + j.x + c) * 4 + 3];
-        ink.set(j.key, { m, w: j.w, h: H, box: bounds(m, j.w, H, 0, j.w) });
-      }
-    }
+    draws(words, fonts);
     const out = new Map();
     for (const font of fonts) {
       let same = 0, wide = 0, heavy = 0, all = 0;
-      const masks = [];
       for (const w of words) {
-        const k = ink.get(font.name + " " + w.word), [x0, y0, x1, y1] = k.box, q = shape(k.m, k.w, k.h, k.box, w.p.w);
+        const k = spell(font, w.word), [x0, y0, x1, y1] = k.box, q = shape(k.m, k.w, HIGH, k.box, w.p.w);
         same += alike(w.p, q) * w.letters;
         wide += Math.log(w.aspect / Math.max(0.1, (x1 - x0) / Math.max(1, y1 - y0))) * w.letters;
         heavy += Math.log(w.p.ink / Math.max(0.01, q.ink)) * w.letters;
         all += w.letters;
-        masks.push(k);
       }
       same /= all; wide /= all; heavy /= all;
-      out.set(font, { same, wide, heavy, score: same - (wide < 0 ? 0.17 : 0.35) * Math.abs(wide) - 0.2 * Math.abs(heavy) - 0.6 * Math.max(0, Math.abs(heavy) - 0.3), lean: font === PLAIN ? leanOf(masks) : 0 });
+      out.set(font, { same, wide, heavy, score: same - (wide < 0 ? 0.17 : 0.35) * Math.abs(wide) - 0.2 * Math.abs(heavy) - 0.6 * Math.max(0, Math.abs(heavy) - 0.3) });
     }
     return out;
   }
@@ -585,17 +621,56 @@ const lettering = (() => {
       mark(zone, [b[0] - e, b[1] - e, b[2] + e, b[3] + e], b.tilt, e, Math.min(255, i + 1));
       mark(core, [b[0] + s, b[1] + s, b[2] - s, b[3] - s], b.tilt, -s, 1);
     });
+    const [ba, bb, bc, bf] = t.bubble ?? [], round = (x, y) => !t.bubble || ((x - (ba + bc) / 2) / (bc - ba)) ** 2 + ((y - (bb + bf) / 2) / (bf - bb)) ** 2 < 0.16;
+    // Black on white or white on black and nothing else, as most bubbles are: that takes none of the looking closer below.
+    const simple = ((c) => {
+      const end = light(c) > 128 ? 0 : 255;
+      if (Math.max(...c) - Math.min(...c) > 24 || Math.abs(light(c) - end) < 200 || (look && look.dark !== !end)) return false;
+      let ink = 0, soft = 0, other = 0, all = 0, marks = 0, around = 0;
+      for (let y = 0, i = 0, o = 0; y < h; y++) for (let x = 0; x < w; x++, i++, o += 4) {
+        const l = far(d, o, c);
+        if (zone[i]) {
+          all++;
+          if (l < 60) continue;
+          const a = d[o], b = d[o + 1], e = d[o + 2];
+          if (Math.max(a, b, e) - Math.min(a, b, e) > 45) other++;
+          else if (Math.abs(b - end) < 60) ink++;
+          else soft++;
+        } else if (round(x + X, y + Y)) { around++; if (l > 60) marks++; }
+      }
+      if (ink <= 30 || other >= all * 0.004 + 2 || marks > around * (t.bubble ? 0.2 : 0.02)) return false;
+      if (soft < ink * 0.9) return true;
+      // Much grey: the edges of small letters, or a grey glow, which goes on further than a pixel or two.
+      const full = (i) => Math.abs(d[i * 4 + 1] - end) < 60;
+      let edge = 0;
+      for (let i = 2 * w; i < n - 2 * w; i++) if (zone[i] && far(d, i * 4, c) >= 60 && !full(i) && (full(i - 1) || full(i + 1) || full(i - w) || full(i + w) || full(i - 2) || full(i + 2) || full(i - 2 * w) || full(i + 2 * w))) edge++;
+      return edge > soft * 0.85;
+    })(t.colour);
+    if (simple) {
+      const mark2 = new Uint8Array(n);
+      for (let i = 0; i < n; i++) mark2[i] = far(d, i * 4, t.colour) > 45 ? 1 : 0;
+      const { paint, keep } = sort(mark2, true), gone = spread(paint, w, h, 1 + Math.max(1, Math.round(t.size * 0.07)), true), stay = spread(keep, w, h, 1, true);
+      for (let i = 0, o = 0; i < n; i++, o += 4) if (paint[i] || ((zone[i] || gone[i]) && !stay[i])) { d[o] = t.colour[0]; d[o + 1] = t.colour[1]; d[o + 2] = t.colour[2]; }
+      g.putImageData(image, X, Y);
+      return { flat: true, fill: light(t.colour) > 128 ? [0, 0, 0] : [255, 255, 255], ring: null, stops: null, on: t.colour };
+    }
     for (let i = 0; i < n; i++) lum[i] = 0.3 * d[i * 4] + 0.59 * d[i * 4 + 1] + 0.11 * d[i * 4 + 2];
     const dark = look?.dark ?? light(t.colour) > t.inkLight, r = Math.max(2, Math.round(t.size * 0.26));
     const hat = strokes(lum, w, h, r, dark), flatLight = light(t.colour);
     let same = 0, all = 0;
     for (let i = 0; i < n; i++) if (zone[i]) { all++; if (Math.abs(lum[i] + (dark ? hat[i] : -hat[i]) - flatLight) < 16) same++; }
     let flat = same > all * 0.93;
-    const [ba, bb, bc, bf] = t.bubble ?? [], round = (x, y) => !t.bubble || ((x - (ba + bc) / 2) / (bc - ba)) ** 2 + ((y - (bb + bf) / 2) / (bf - bb)) ** 2 < 0.16;
     // Letters as light as what is behind them (red on green): told apart by colour, on a plain background only.
     const strong = Math.max(24, quantile(hat, 0.93, zone)), byColour = flat && strong < 60;
     const mark2 = new Uint8Array(n);
     for (let i = 0; i < n; i++) mark2[i] = hat[i] > Math.max(20, strong * 0.22) || (byColour && far(d, i * 4, t.colour) > 60) ? 1 : 0;
+    // Dark letters with a glow on a dark page: the page is dark next to the glow too, but it is the page.
+    if (flat && !byColour) {
+      const top = new Uint8Array(n);
+      for (let i = 0; i < n; i++) if (zone[i] && hat[i] > strong * 0.85) top[i] = 1;
+      const beyond = (l) => (dark ? flatLight - l : l - flatLight);
+      if (beyond(quantile(lum, 0.5, top)) > 25) for (let i = 0; i < n; i++) if (beyond(lum[i]) < 10) mark2[i] = 0;
+    }
     if (!flat) {
       // A glow fills the gaps between the letters: what counts is the colour beyond it.
       const some = new Uint8Array(n);
@@ -616,52 +691,11 @@ const lettering = (() => {
       for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) if (!zone[i] && round(x + X, y + Y)) { around++; if (mark2[i] || far(d, i * 4, t.colour) > 60) marks++; }
       if (marks > around * (t.bubble ? 0.2 : 0.12)) flat = false;
     }
-    // Dots and marks at the end of a line often lie outside its box: "BUT" "...".
-    const wing = new Uint8Array(n);
-    if (flat) for (const b of t.lines) if (!b.tilt && !column(b)) {
-      // Only as far as the bubble goes, felt along the upper half of the line, where there are no dots.
-      const free = (x, dir) => Math.max(...[0.3, 0.5].map((k) => {
-        const y = clamp(Math.round(b[1] + (b[3] - b[1]) * k - Y), 0, h - 1);
-        let go = 0;
-        for (let p = Math.round(x - X); go < t.size * 2.4 && p >= 0 && p < w && far(d, (y * w + p) * 4, t.colour) < 60; p += dir) go++;
-        return go;
-      }));
-      mark(wing, [b[0] - free(b[0], -1), b[1], b[2] + free(b[2], 1), b[3]], null, 0, 1);
-    }
-    const paint = new Uint8Array(n), keep = new Uint8Array(n), stack = new Int32Array(n);
-    const tiny = Math.max(6, t.size * t.size * 0.018), specks = [];
-    let outside = 0, area = 0;
-    for (let i = 0; i < n; i++) if (zone[i]) area++;
-    for (let s = 0; s < n; s++) {
-      if (mark2[s] !== 1) continue;
-      let size = 0, inside = 0, beside = 0, edge = false;
-      stack[size++] = s;
-      mark2[s] = 2;
-      for (let k = 0; k < size; k++) {
-        const p = stack[k], x = p % w, y = (p / w) | 0;
-        if (zone[p]) inside++;
-        if (wing[p]) beside++;
-        if (!x || !y || x === w - 1 || y === h - 1) edge = true;
-        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
-          const nx = x + b, ny = y + a, q = ny * w + nx;
-          if (nx >= 0 && ny >= 0 && nx < w && ny < h && mark2[q] === 1) { mark2[q] = 2; stack[size++] = q; }
-        }
-      }
-      // Dots of a printed grey aren't letters; whether they are that shows once all are counted.
-      if (!flat && size < tiny) {
-        if (inside === size) specks.push(stack.slice(0, size));
-        else if (!inside) outside++;
-        continue;
-      }
-      const letters = inside >= size * (edge ? 0.93 : 0.7) || (!edge && size > 3 && beside === size && size < t.size * t.size * 0.4);
-      // Letters that touch the outline: only their middle goes, the outline stays.
-      for (let k = 0; k < size; k++) { const p = stack[k]; if (letters || (inside > size * 0.12 && core[p])) paint[p] = 1; else if (size > 6) keep[p] = 1; }
-    }
-    if (outside / (n - area + 1) < (specks.length / area) * 0.25) for (const k of specks) for (const p of k) paint[p] = 1;
+    const { paint, keep, wing } = sort(mark2, flat), stack = new Int32Array(n);
     // The body of the letters, without their soft edge. Against the strongest letters nearby: one end of the text may be paler.
-    const body = new Uint8Array(n), local = spread(hat, w, h, Math.max(3, Math.round(t.size * 0.6)), true);
+    const body = new Uint8Array(n), local = spread(hat.map((v, i) => (paint[i] ? v : 0)), w, h, Math.max(3, Math.round(t.size * 0.6)), true);
     let count = 0;
-    for (let i = 0; i < n; i++) if (paint[i] && ((hat[i] > local[i] * 0.55 && hat[i] > strong * (flat ? 0.3 : 0.52)) || (byColour && far(d, i * 4, t.colour) > 90))) { body[i] = 1; count++; }
+    for (let i = 0; i < n; i++) if (paint[i] && ((hat[i] > local[i] * 0.62 && hat[i] > strong * (flat ? 0.3 : 0.52)) || (byColour && far(d, i * 4, t.colour) > 90))) { body[i] = 1; count++; }
     if (flat && count > 60) split(d, w, h, body, t.colour);
     const near = distance(body, w, h, m), out = { flat, dark, ring: null, fill: null, stops: null };
     // What stays, with its soft edge.
@@ -683,7 +717,7 @@ const lettering = (() => {
     }
     const hole = new Uint8Array(n);
     // Strokes fainter than the body, such as thin ends and commas.
-    const more = distance(paint, w, h, 99), soft = 1.5 + Math.max(1, t.size * 0.07);
+    const more = distance(paint, w, h, 99), soft = out.ring && !flat ? reach : 1.5 + Math.max(1, t.size * 0.07);
     for (let i = 0; i < n; i++) if (more[i] < soft && !shun[i]) hole[i] = 1;
     // In a plain bubble there is nothing around the letters but what is left of their edges.
     // What isn't the bubble's colour further out is its outline or the page beyond, and must not run into the filling.
@@ -711,9 +745,116 @@ const lettering = (() => {
       // What is left of a dark outline, or a dark line close by, must not run over a light page.
       const c = out.ring && !out.ring.soft && apart(out.ring.colour, t.colour) > 250 ? out.ring.colour : null;
       if (c) for (let i = 0; i < n; i++) if (!hole[i] && near[i] < t.size && far(d, i * 4, c) < 150) shun[i] = 1;
+      const grain = texture(d, w, h, hole, near, t.size);
+      // On a printed grey a light patch would stay round the letters: their rim goes to its last bit, and the dots around count in
+      // the colour as much as what is between them.
+      if (grain) for (let i = 0; i < n; i++) { if (near[i] < t.size * 0.35) hole[i] = 1; shun[i] = 0; }
+      out.grain = !!grain;
       heal(d, w, h, hole, shun);
+      if (grain) for (let i = 0, o = 0; i < n; i++, o += 4) if (hole[i]) { const v = grain[i]; d[o] += v; d[o + 1] += v; d[o + 2] += v; }
     }
     g.putImageData(image, X, Y);
+    out.on = t.colour;
+    if (!flat) { const list = []; for (let i = 0; i < n; i += 3) if (zone[i]) list.push(i); out.on = middle(d, list) ?? t.colour; }
+    return out;
+
+    /** Tells the letters (paint) from the outline and the art (keep) among the marked pixels, by how much of each blot lies in the lines. */
+    function sort(mark2, flat) {
+      // Dots and marks at the end of a line often lie outside its box: "BUT" "...".
+      const wing = new Uint8Array(n);
+      if (flat) for (const b of t.lines) if (!b.tilt && !column(b)) {
+        // Only as far as the bubble goes, felt along the upper half of the line, where there are no dots.
+        const free = (x, dir) => Math.max(...[0.3, 0.5].map((k) => {
+          const y = clamp(Math.round(b[1] + (b[3] - b[1]) * k - Y), 0, h - 1);
+          let go = 0;
+          for (let p = Math.round(x - X); go < t.size * 2.4 && p >= 0 && p < w && far(d, (y * w + p) * 4, t.colour) < 60; p += dir) go++;
+          return go;
+        }));
+        mark(wing, [b[0] - free(b[0], -1), b[1], b[2] + free(b[2], 1), b[3]], null, 0, 1);
+      }
+      const paint = new Uint8Array(n), keep = new Uint8Array(n), stack = new Int32Array(n);
+      const tiny = Math.max(6, t.size * t.size * 0.018), specks = [];
+      let outside = 0, area = 0;
+      for (let i = 0; i < n; i++) if (zone[i]) area++;
+      for (let s = 0; s < n; s++) {
+        if (mark2[s] !== 1) continue;
+        let size = 0, inside = 0, beside = 0, edge = false, x0 = w, x1 = 0, y0 = h, y1 = 0;
+        stack[size++] = s;
+        mark2[s] = 2;
+        for (let k = 0; k < size; k++) {
+          const p = stack[k], x = p % w, y = (p / w) | 0;
+          if (zone[p]) inside++;
+          if (x < x0) x0 = x;
+          if (x > x1) x1 = x;
+          if (y < y0) y0 = y;
+          if (y > y1) y1 = y;
+          if (wing[p]) beside++;
+          if (!x || !y || x === w - 1 || y === h - 1) edge = true;
+          for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+            const nx = x + b, ny = y + a, q = ny * w + nx;
+            if (nx >= 0 && ny >= 0 && nx < w && ny < h && mark2[q] === 1) { mark2[q] = 2; stack[size++] = q; }
+          }
+        }
+        // Dots of a printed grey aren't letters; whether they are that shows once all are counted.
+        if (!flat && size < tiny) {
+          if (inside === size) specks.push(stack.slice(0, size));
+          else if (!inside) outside++;
+          continue;
+        }
+        // The gap between a text and the panel's edge is as thin as a stroke, but no letter is that long.
+        const gap = x1 - x0 > t.size * 3 && y1 - y0 < t.size * 0.5;
+        const letters = !gap && inside >= size * (edge ? 0.93 : 0.7) || (!gap && !edge && size > 3 && beside === size && size < t.size * t.size * 0.4);
+        // Letters that touch the outline: only their middle goes, the outline stays.
+        for (let k = 0; k < size; k++) { const p = stack[k]; if (letters || (!gap && inside > size * 0.12 && core[p])) paint[p] = 1; else if (size > 6) keep[p] = 1; }
+      }
+      if (outside / (n - area + 1) < (specks.length / area) * 0.25) for (const k of specks) for (const p of k) paint[p] = 1;
+      return { paint, keep, wing };
+    }
+  }
+
+  /**
+   * Printed greys, hatching and noise go on under the letters: how much lighter or darker than its surroundings each pixel of the hole
+   * should be, taken from the rows above and below the text. null where the page around is smooth, or a drawing that can't be guessed.
+   */
+  function texture(d, w, h, hole, near, size) {
+    const n = w * h, r = Math.max(3, Math.round(size * 0.35)), ok = new Uint8Array(n), fine = new Float32Array(n);
+    // Not right beside the letters: that is their rim or their soft edge.
+    for (let i = 0; i < n; i++) ok[i] = !hole[i] && near[i] > size * 0.35 ? 1 : 0;
+    // The mean around each pixel, from sums over all above and to the left of it.
+    const W = w + 1, sum = new Float64Array(W * (h + 1)), count = new Int32Array(W * (h + 1));
+    for (let y = 0, i = 0; y < h; y++) for (let x = 0, s = 0, c = 0; x < w; x++, i++) {
+      if (ok[i]) { s += 0.3 * d[i * 4] + 0.59 * d[i * 4 + 1] + 0.11 * d[i * 4 + 2]; c++; }
+      const o = (y + 1) * W + x + 1;
+      sum[o] = sum[o - W] + s;
+      count[o] = count[o - W] + c;
+    }
+    // How strong the grain is in each patch: about the same all over in a printed grey, here and there in a drawing.
+    const step = Math.max(8, Math.round(size * 0.6)), across = Math.ceil(w / step), power = new Float64Array(across * Math.ceil(h / step)), parts = new Uint32Array(power.length);
+    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) if (ok[i]) {
+      const a = Math.max(0, x - r), b = Math.min(w, x + r + 1), c = Math.max(0, y - r) * W, e = Math.min(h, y + r + 1) * W;
+      const v = 0.3 * d[i * 4] + 0.59 * d[i * 4 + 1] + 0.11 * d[i * 4 + 2] - (sum[e + b] - sum[c + b] - sum[e + a] + sum[c + a]) / (count[e + b] - count[c + b] - count[e + a] + count[c + a]);
+      fine[i] = v;
+      if (near[i] > size * 1.1) continue;
+      const p = ((y / step) | 0) * across + ((x / step) | 0);
+      power[p] += v * v;
+      parts[p]++;
+    }
+    const levels = [...power].map((v, p) => (parts[p] > (step * step) / 4 ? Math.sqrt(v / parts[p]) : -1)).filter((v) => v >= 0).sort((a, b) => a - b);
+    if (levels.length < 6) return null;
+    const at = (q) => levels[Math.floor((levels.length - 1) * q)];
+    if (at(0.5) < 9 || at(0.2) < at(0.5) * 0.7 || at(0.8) > at(0.5) * 1.33) return null;
+    // The rows above or below the text that are free of it, whichever are more, again and again.
+    const free = (y) => { let c = 0, all = 0; for (let x = Math.round(w * 0.15); x < w * 0.85; x += 2) { all++; c += ok[y * w + x]; } return c > all * 0.95; };
+    let up = 0, down = h;
+    while (up < h && free(up)) up++;
+    while (down > up && free(down - 1)) down--;
+    const from = up >= h - down ? 0 : down, tall = Math.max(up, h - down);
+    if (tall < size * 0.35) return null;
+    const out = new Float32Array(n);
+    for (let y = 0, i = 0; y < h; y++) {
+      const o = (from + (y % tall)) * w;
+      for (let x = 0; x < w; x++, i++) out[i] = fine[o + x];
+    }
     return out;
   }
 
@@ -728,7 +869,7 @@ const lettering = (() => {
     const a = middle(d, second), way = back.map((v, k) => v - a[k]), len = way.reduce((s, v) => s + v * v, 0) || 1;
     // A soft edge lies between the letter's colour and the page's; an outline is off that way.
     const k = clamp(way.reduce((s, v, j) => s + v * (edge[j] - a[j]), 0) / len, 0, 1);
-    if (apart(edge, mix(a, back, k)) < 70) return;
+    if (apart(edge, mix(a, back, k)) < 70 || apart(a, back) < apart(edge, back)) return;
     for (let i = 0; i < n; i++) if (body[i] && far(d, i * 4, a) > far(d, i * 4, edge)) body[i] = 0;
   }
 
@@ -736,7 +877,7 @@ const lettering = (() => {
   function colours(out, t, d, w, h, X, Y, zone, body, hat, local) {
     const list = [];
     // Pixels with the body all around them; thin letters have none, then the strongest ones.
-    for (let y = 1; y < h - 1; y++) for (let x = 1, i = y * w + 1; x < w - 1; x++, i++) if (body[i] && zone[i] && body[i - 1] && body[i + 1] && body[i - w] && body[i + w] && hat[i] > local[i] * (out.flat ? 0.6 : 0.75)) list.push(i);
+    for (let y = 1; y < h - 1; y++) for (let x = 1, i = y * w + 1; x < w - 1; x++, i++) if (body[i] && zone[i] && body[i - 1] && body[i + 1] && body[i - w] && body[i + w] && hat[i] > local[i] * (out.flat ? 0.7 : 0.75)) list.push(i);
     if (list.length < 40) for (let i = 0; i < w * h; i++) if (body[i] && zone[i] && hat[i] > local[i] * 0.9) list.push(i);
     if (list.length < 8) return;
     out.fill = middle(d, list);
@@ -863,8 +1004,22 @@ const lettering = (() => {
     // A text beside a bubble keeps off it, outline and all.
     if (!t.bubble) for (const [a, b, c, f] of bubbles) for (let y = Math.max(0, Math.floor(b - Y)); y < Math.min(h, f - Y); y++) {
       const v = (y + Y - (b + f) / 2) / ((f - b) / 2), r = ((c - a) / 2) * Math.sqrt(Math.max(0, 1 - v * v)) + t.size * 0.2, mx = (a + c) / 2 - X;
-      if (mx > cx) right[y] = Math.min(right[y], Math.max(0, mx - r - cx));
-      else left[y] = Math.min(left[y], Math.max(0, cx - mx - r));
+      // But where the old letters were there is room, whatever the bubble's box says: a tail makes that box larger than the bubble.
+      const own = t.lines.filter((l) => y + Y >= l[1] && y + Y < l[3]), e = t.size * 0.3;
+      if (mx > cx) right[y] = Math.min(right[y], Math.max(0, mx - r - cx, ...own.map((l) => l[2] - e - X - cx)));
+      else left[y] = Math.min(left[y], Math.max(0, cx - mx - r, ...own.map((l) => cx + X - l[0] - e)));
+    }
+    if (!t.bubble) {
+      // To the side where there is the most room, as when a bubble takes a corner.
+      const a = Math.max(0, Math.round(y0 - Y)), b = Math.min(h, Math.round(y1 - Y)), most = Math.round(tw * 0.2);
+      let best = 0, by = 0;
+      for (let s = 0; Math.abs(s) <= most; s = s > 0 ? -s : 2 - s) {
+        let sum = 0;
+        for (let y = a; y < b; y++) sum += Math.max(0, Math.min(left[y] + s, right[y] - s));
+        if (sum > best * 1.02) { best = sum; by = s; }
+      }
+      cx += by;
+      for (let y = 0; y < h; y++) { left[y] += by; right[y] -= by; }
     }
     const half = Float32Array.from(left, (l, y) => Math.max(0, Math.min(l, right[y])));
     let mid = cy;
@@ -960,7 +1115,7 @@ const lettering = (() => {
       for (let k = high; k >= low - 0.001; k *= 0.95) {
         const cap = most * k, gap = cap * gapRatio, wide = (s) => wide100(s) * cap * squeeze * letterWide;
         // Growing smaller costs more than an uneven row.
-        const price = Math.log(high / k) * 0.9;
+        const price = Math.log(1 / k) * 0.9;
         if (best && price > best.price) break;
         for (let n = 1; (n - 1) * gap + cap <= space.half.length && n < 40; n++) {
           const ws = widths(n, cap, gap);
@@ -987,7 +1142,7 @@ const lettering = (() => {
 
   /** What the new text is drawn like, from what was seen of the old one; anything unsure or hard to read becomes plain. */
   function decide(t, seen, shaped, font) {
-    const on = light(t.colour), plain = on > 120 ? [0, 0, 0] : [255, 255, 255];
+    const on = light(seen.on), plain = on > 120 ? [0, 0, 0] : [255, 255, 255];
     const s = shaped?.scores.get(font), grey = (c) => Math.max(...c) - Math.min(...c) < 45;
     const look = { font, flat: seen.flat, fill: seen.fill ?? plain, stops: seen.stops, across: seen.across, ring: seen.ring, lean: 0, squeeze: 1, bold: 0 };
     // Nearly black and nearly white are just that: JPEG and thin strokes make them greyer than they were.
@@ -995,8 +1150,8 @@ const lettering = (() => {
     look.fill = snap(look.fill);
     
     // A rim like the page behind it, where the letters are clear without: nothing to draw.
-    if (look.ring && apart(look.ring.colour, t.colour) < 60 && (seen.flat || Math.abs(light(look.fill) - on) < 75)) look.ring = null;
-    if (look.ring) look.ring = { ...look.ring, colour: snap(look.ring.colour) };
+    if (look.ring && apart(look.ring.colour, seen.on) < 60 && (seen.flat || Math.abs(light(look.fill) - on) < 75)) look.ring = null;
+    if (look.ring) look.ring = { ...look.ring, colour: look.ring.soft ? look.ring.colour : snap(look.ring.colour) };
     // What the letters must stand out from: their rim if there is a firm one, or else the page.
     const around = look.ring && (!look.ring.soft || look.ring.much > 200) ? light(look.ring.colour) : on;
     const clear = (c) => Math.abs(light(c) - around) >= 75 || (Math.abs(light(c) - on) >= 110 && Math.abs(around - on) >= 60) || (Math.abs(light(c) - around) >= 45 && apart(c, look.ring?.colour ?? t.colour) > 200);
@@ -1004,9 +1159,10 @@ const lettering = (() => {
       look.stops = null;
       if (!clear(look.fill)) { look.fill = around > 120 ? [0, 0, 0] : [255, 255, 255]; }
     }
-    if (!seen.flat && !look.ring) {
-      // On art or shades: a rim in the colour behind keeps it readable.
-      look.ring = { colour: Math.abs(light(look.fill) - on) > 90 ? t.colour : light(look.fill) > 120 ? [0, 0, 0] : [255, 255, 255], width: Math.max(1.5, t.size * 0.09), soft: false, dx: 0, dy: 0, much: 0, added: true };
+    if (!seen.flat && (!look.ring || Math.abs(light(look.ring.colour) - light(look.fill)) < 70)) {
+      // On art or shades: a rim in the colour behind keeps it readable, or in black or white where that is too like the letters.
+      const l = light(look.fill);
+      look.ring = { colour: Math.abs(l - on) > 110 && !seen.grain ? seen.on : l > 120 ? [0, 0, 0] : [255, 255, 255], width: Math.max(1.5, t.size * 0.09), soft: false, dx: 0, dy: 0, much: 0, added: true };
     }
     // The capitals' height, from the strips when they were read.
     const lh = t.lines.reduce((a, b) => a + height(b), 0) / t.lines.length;
@@ -1026,6 +1182,14 @@ const lettering = (() => {
   function letter(g, t, others, bubbles, to) {
     const space = room(g, t, others, bubbles), look = t.look;
     let best = fit(g, t, space, to);
+    if (!t.bubble && bubbles.length) {
+      // Beside a bubble a little lower or higher may be much roomier.
+      const cy = space.cy;
+      for (const d of [-1, -0.5, 0.5, 1]) {
+        const it = fit(g, t, { ...space, cy: cy + d * t.size }, to);
+        if (it && (!best || it.price + 0.05 * Math.abs(d) < best.price)) { best = { ...it, price: it.price + 0.05 * Math.abs(d) }; space.cy = cy + d * t.size; }
+      }
+    }
     if (!best) {
       // Nothing fits (a sliver of a bubble): the old text's box, whatever is in it.
       const [x0, y0, x1, y1] = t.text;
@@ -1097,7 +1261,7 @@ const lettering = (() => {
 
   // ---------------------------------------------------------------- the page
 
-  const CLEAR = 0.06; // another font must be this much more like the old letters than the plain one
+  const CLEAR = 0.08; // another font must be this much more like the old letters than the plain one
 
   /**
    * Chooses each text's font. The plain ones all get the same comic font, the one that suits most of the page; for the others
@@ -1108,7 +1272,8 @@ const lettering = (() => {
     const score = (a, f) => a.shaped.scores.get(f)?.score ?? -1;
     for (const a of read) {
       const plain = Math.max(...FONTS.filter((f) => f.like === "comic").map((f) => score(a, f)));
-      a.able = [...a.shaped.scores].filter(([f, s]) => f.like !== "comic" && s.same > 0.45 && Math.abs(s.wide) < 0.7 && s.score > plain + (a.shaped.letters < 9 ? 2.5 : 1) * CLEAR && covers(f, a.t.out)).sort((x, y) => y[1].score - x[1].score);
+      // Small handwriting never matches well: there it is enough that nothing else comes near.
+      a.able = [...a.shaped.scores].filter(([f, s]) => f.like !== "comic" && (s.same > 0.45 || (s.same > 0.33 && s.score > plain + 0.15)) && Math.abs(s.wide) < 0.7 && s.score > plain + (a.shaped.letters < 9 ? 2.5 : 1) * CLEAR && covers(f, a.t.out)).sort((x, y) => y[1].score - x[1].score);
       if (a.able.length) votes.set(a.able[0][0], (votes.get(a.able[0][0]) ?? 0) + a.shaped.letters);
       else for (const [f, s] of a.shaped.scores) if (f.like === "comic") comic.set(f, (comic.get(f) ?? 0) + (s.score - 0.3 * Math.abs(s.heavy)) * Math.min(20, a.shaped.letters));
     }
@@ -1122,27 +1287,26 @@ const lettering = (() => {
       for (const f of plain) if (f.like === "comic" && covers(f, a.t.out) && a.shaped?.scores.get(f)?.same > 0.42 && heavy(a.font) > 0.12 && heavy(f) < heavy(a.font) - 0.1 && score(a, f) > score(a, a.font) - 0.1) a.font = f;
       if (a.able?.length) {
         a.font = a.able[0][0];
+        // Of two of one kind the one that is as heavy as the old letters.
+        for (const [f, s] of a.able.slice(1)) if (f.like === a.font.like && s.score > a.able[0][1].score - 0.06 && Math.abs(s.heavy) < Math.abs(a.shaped.scores.get(a.font).heavy) - 0.1) a.font = f;
         // A word or two can look like anything: another font only if the page has it elsewhere.
         if (a.shaped.letters < 6 && votes.get(a.font) <= a.shaped.letters) a.font = plain.find((f) => covers(f, a.t.out)) ?? PLAIN;
-        else for (const [f, s] of a.able) if (s.score > a.able[0][1].score - (f.like === a.able[0][0].like ? 0.07 : 0.035) && votes.get(f) > (votes.get(a.font) ?? 0)) a.font = f;
+        else if (!a.font.small) for (const [f, s] of a.able) if (s.score > a.able[0][1].score - (f.like === a.able[0][0].like ? 0.07 : 0.035) && votes.get(f) > (votes.get(a.font) ?? 0)) a.font = f;
       }
     }
-    // Many comic fonts lean by a hair: seen in one bubble it may be chance, so the page's middle one of the small leans counts.
-    const small = read.filter((a) => a.shaped.letters > 9 && Math.abs(a.shaped.lean) < 0.12).map((a) => a.shaped.lean).sort((a, b) => a - b);
-    const usual = small.length > 1 ? small[small.length >> 1] : 0;
     for (const { shaped } of read) {
-      // Few letters say little about a slant; and leaning back is a scribble, not a style.
-      if (shaped.lean < (shaped.letters < 4 ? 0.16 : shaped.letters < 10 ? 0.12 : 0.09)) shaped.lean = usual > 0.035 ? usual : 0;
+      // Leaning back is a scribble, not a style; and few letters say little about a small slant.
+      if (shaped.lean < (shaped.letters < 4 ? 0.16 : 0.09)) shaped.lean = 0;
       shaped.lean = Math.min(shaped.lean, 0.5);
     }
   }
 
-  /** Takes the old texts off the page and writes the new ones. page = the untouched picture, g = its copy to draw on. */
-  async function redraw(page, g, good, texts, to) {
+  /** Takes the old texts off the page and writes the new ones. g = the page's canvas. */
+  async function redraw(g, good, texts, to) {
     const all = [];
     for (const t of good) {
-      straighten(page, t);
-      all.push({ t, shaped: await written(page, t).catch(() => null) });
+      straighten(t);
+      all.push({ t, shaped: await written(g, t).catch(() => null) });
     }
     await ready(PLAIN);
     if (good.some((t) => !covers(PLAIN, t.out))) await Promise.all(FONTS.map(ready));

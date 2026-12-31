@@ -22,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -77,15 +78,16 @@ internal fun TranslateSheet(c: ReaderController, session: ReaderSession, onClose
   var downloading by remember { mutableStateOf(false) }
   var percent by remember { mutableIntStateOf(0) }
   var high by remember { mutableStateOf(session.translateHigh) }
+  var fastFirst by remember { mutableStateOf(session.translateFastFirst) }
   var highOffered by remember { mutableStateOf(false) }
   var info by remember { mutableStateOf(false) }
 
-  LaunchedEffect(Unit) {
+  LaunchedEffect(fastFirst) {
     try {
       val reply = withContext(Dispatchers.IO) { ReaderNative.translateLanguages(from, false) }
       highOffered = reply.highOffered
       if (!reply.highOffered) high = false
-      if (reply.highOffered) allHigh = withContext(Dispatchers.IO) { ReaderNative.translateLanguages(from, true) }.all
+      if (reply.highOffered) allHigh = withContext(Dispatchers.IO) { ReaderNative.translateLanguages(from, true, fastFirst) }.all
       allFast = reply.all
       if (reply.all.none { it.code == to }) to = phoneLanguage().takeIf { p -> reply.all.any { it.code == p } } ?: ""
     } catch (e: ReaderException) {
@@ -102,7 +104,7 @@ internal fun TranslateSheet(c: ReaderController, session: ReaderSession, onClose
       }
     }
     try {
-      withContext(Dispatchers.IO) { ReaderNative.translateDownload(from, to, high) }
+      withContext(Dispatchers.IO) { ReaderNative.translateDownload(from, to, high, fastFirst) }
       c.showIn(to, high)
       onClose()
     } catch (e: CancellationException) {
@@ -164,6 +166,10 @@ internal fun TranslateSheet(c: ReaderController, session: ReaderSession, onClose
           }
         }
       }
+      if (high && highOffered) Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Text("Show Fast first", color = Ink, fontSize = 16.sp)
+        Switch(fastFirst, { fastFirst = it; c.set("translateFastFirst", it) }, enabled = !downloading)
+      }
       val wide = Modifier.fillMaxWidth().height(48.dp)
       if (on && to == session.translateTo && high == session.translateHigh && picked?.here != false) {
         FilledTonalButton({ c.showIn(""); onClose() }, wide) { Text("Show original") }
@@ -187,6 +193,7 @@ private fun About(high: Boolean) {
   val lines = listOfNotNull(
     "Fast" to "A page in seconds. Mozilla's translator, about 25 MB per language, plus about 24 MB once to read pages.",
     if (high) "High quality" to "More accurate, but slower, and it uses more battery. Tencent's Hy-MT3, 1.3 GB once for every language." else null,
+    if (high) "Show Fast first" to "Pages appear in the fast translation, then in the better one before you reach them. Off: you see the original page until High quality is ready." else null,
     "What stays as it is" to "Sound effects and lettering that's part of the art, the title's logo and credits.",
     "Downloads" to "See and delete them in More, Data and storage, Translation downloads.",
     "Private and offline" to "Everything is read and translated on your phone. Names and jokes can come out wrong.",
