@@ -21,8 +21,10 @@ const RIM: u8 = 4;
 // What `lettering` finds for each pixel; 0 is anything but lettering.
 /// Pale noise at the edge of something.
 const LOOSE: u8 = 1;
+/// Not to be touched. (Not a letter that keeps its colour: those have an ink of at least 1.)
+const LEFT: u8 = 2;
 /// From here on: a letter that keeps its colour, plus a quarter of the darkest channel of its ink.
-const KEPT: u8 = 2;
+const KEPT: u8 = 3;
 /// From here on: a letter that changes from dark to light, and how much to strengthen it (100 is as it was).
 const TURNED: u8 = 100;
 
@@ -235,7 +237,17 @@ pub fn darken(img: &mut RgbImage) -> bool {
     cut_off(&mut gap, &lo, level, w, h);
 
     let rim = rim_of(&gap, &lo, level, w, h);
-    let turned = lettering(img, &mut gap, &rim, &lo, level, w, h);
+    let mut turned = lettering(img, &mut gap, &rim, &lo, level, w, h);
+    let slabs = torn(&gap, &turned, &lo, level, w, h);
+    for slab in &slabs {
+        slab.pixels(w, h, |i, _| {
+            // Its words are as they were; the white comes back below.
+            if !gap[i] {
+                turned[i] = LEFT;
+            }
+        });
+    }
+    let halo = halo(img, &gap, &turned, w, h);
     let fade = fade(&gap, &rim, &lo, level, w, h);
     drop(lo);
 
@@ -264,6 +276,16 @@ pub fn darken(img: &mut RgbImage) -> bool {
             p.0 = p.0.map(|c| (f32::from(c) - white) as u8);
         }
     }
+    // Page white that stays white, blended with the dark at the soft edge. Worked out while it's still there.
+    let mut stays: Vec<(usize, [u8; 3])> = Vec::new();
+    let mut keep = |i: usize, cover: f32| {
+        if gap[i] {
+            let p = img.get_pixel((i % w) as u32, (i / w) as u32).0;
+            stays.push((i, p.map(|c| (DARK + (f32::from(c) - DARK) * cover) as u8)));
+        }
+    };
+    halo.into_iter().for_each(|(i, cover)| keep(i, cover));
+    slabs.iter().for_each(|slab| slab.pixels(w, h, &mut keep));
     for (i, p) in img.pixels_mut().enumerate() {
         if gap[i] {
             p.0 = [DARK as u8; 3];
@@ -282,6 +304,11 @@ pub fn darken(img: &mut RgbImage) -> bool {
             let seen = ((255.0 - low - 14.0) / 26.0).clamp(0.0, 1.0);
             p.0 = c.map(|c| (DARK + ((c + 255.0 - low - high) * gain * seen).clamp(0.0, 255.0) * (INK - DARK) / 255.0) as u8);
         }
+    }
+    for (i, white) in stays {
+        // Where two of them overlap, the lighter one.
+        let p = img.get_pixel_mut((i % w) as u32, (i / w) as u32);
+        p.0 = [0, 1, 2].map(|c| p.0[c].max(white[c]));
     }
     true
 }
@@ -766,7 +793,7 @@ fn lettering(img: &RgbImage, gap: &mut [bool], rim: &[Edge], lo: &[u8], level: u
     #[derive(Clone, Copy, PartialEq)]
     enum Is {
         Other,
-        /// Might be a letter with a lot of white in it, like a big thin "O", or a small bubble.
+        /// Its neighbours tell: a letter with a lot of white in it, like a big thin "O", or a small bubble.
         Hollow,
         Speck,
         Turn,
@@ -798,12 +825,16 @@ fn lettering(img: &RgbImage, gap: &mut [bool], rim: &[Edge], lo: &[u8], level: u
                 if word || effect {
                     return Is::Turn;
                 }
+                // Fat letters that touch: a word when there are letters next to it.
+                if bh * 8 <= wide && m.light * 3 < m.area && m.dark * 3 > m.area {
+                    return Is::Hollow;
+                }
             }
             // Coloured letters: not mostly white (a bubble), and one colour all over (a small drawing isn't).
             let mean = m.sum.map(|s| s as f32 / m.ink.max(1) as f32);
             let hue = mean[0].max(mean[1]).max(mean[2]) - mean[0].min(mean[1]).min(mean[2]);
             // A pale letter with a dark outline isn't in its darkest colour.
-            let solid = m.ink * 3 >= m.area.saturating_sub(m.light) || bw.max(bh) <= speck * 2;
+            let solid = m.ink * 3 >= m.area.saturating_sub(m.light) || bh <= speck * 2;
             if m.ink > 0 && solid && m.close * 10 >= m.ink * 8 && (small || strokes && hue > 60.0) {
                 let dim = glow(mean) < 0.12;
                 if m.light * 20 < m.area * 11 || bw.max(bh) <= speck {
@@ -844,6 +875,20 @@ fn lettering(img: &RgbImage, gap: &mut [bool], rim: &[Edge], lo: &[u8], level: u
                     unite(&mut line, a, b);
                 }
             }
+        }
+    }
+    // White letters with a dark outline: white inside nearly all of them, not only where an "o" has its hole.
+    // They read best as they are.
+    let mut lines = vec![[0u32; 4]; count];
+    for k in (0..count).filter(|&k| kind[k] == Is::Turn && seen[k].x1 - seen[k].x0 + seen[k].y1 - seen[k].y0 > speck) {
+        let (l, m) = (&mut lines[root_of(&mut line, k as u32) as usize], &seen[k]);
+        let add = [1, u32::from(m.light * 4 > m.area), m.light, m.area];
+        l.iter_mut().zip(add).for_each(|(l, a)| *l += a);
+    }
+    for k in 0..count {
+        let [letters, filled, light, area] = lines[root_of(&mut line, k as u32) as usize];
+        if kind[k] == Is::Turn && letters > 3 && filled * 4 >= letters * 3 && light * 10 > area * 3 {
+            kind[k] = Is::Other;
         }
     }
     let mut least = vec![255u8; count];
@@ -894,6 +939,262 @@ fn lettering(img: &RgbImage, gap: &mut [bool], rim: &[Edge], lo: &[u8], level: u
                 gap[at] = true;
             }
         }
+    }
+    out
+}
+
+/// A piece of the page left as it was: a box with round corners.
+struct Slab {
+    x0: f32,
+    x1: f32,
+    y0: f32,
+    y1: f32,
+    round: f32,
+}
+
+impl Slab {
+    /// How far a point is inside; below 0 it's outside.
+    fn depth(&self, x: f32, y: f32) -> f32 {
+        let (dx, dy) = ((x - self.x0).min(self.x1 - x), (y - self.y0).min(self.y1 - y));
+        if dx < self.round && dy < self.round { self.round - (self.round - dx).hypot(self.round - dy) } else { dx.min(dy) }
+    }
+
+    /// Calls `each` with every pixel in it and how much of that pixel is covered.
+    fn pixels(&self, w: usize, h: usize, mut each: impl FnMut(usize, f32)) {
+        for y in self.y0.max(0.0) as usize..(self.y1.max(0.0) as usize + 1).min(h) {
+            for x in self.x0.max(0.0) as usize..(self.x1.max(0.0) as usize + 1).min(w) {
+                let cover = (self.depth(x as f32, y as f32) + 0.5).clamp(0.0, 1.0);
+                if cover > 0.0 {
+                    each(y * w + x, cover);
+                }
+            }
+        }
+    }
+}
+
+/// Words and title logos that the edge of a gap runs through, where the white has no line around it. Half
+/// dark they can't be read, so all of the text stays on its own white.
+fn torn(gap: &[bool], turned: &[u8], lo: &[u8], level: u8, w: usize, h: usize) -> Vec<Slab> {
+    // Where dark and white meet with nothing in between.
+    let mut seam = vec![false; w * h];
+    let mut any = false;
+    for i in (0..w * h).filter(|&i| !gap[i] && turned[i] <= LOOSE && lo[i] >= level) {
+        if beside(i, w, h).any(|j| gap[j]) {
+            any = true;
+            let (x, y) = (i % w, i / w);
+            for ny in y.saturating_sub(3)..(y + 4).min(h) {
+                seam[ny * w + x.saturating_sub(3)..ny * w + (x + 4).min(w)].fill(true);
+            }
+        }
+    }
+    if !any {
+        return Vec::new();
+    }
+    let mut inks = Groups::new(|i| !gap[i] && lo[i] < 150, w, h, true);
+    let (of, count) = inks.numbered();
+    #[derive(Clone, Copy)]
+    struct Ink {
+        x0: u32,
+        x1: u32,
+        y0: u32,
+        y1: u32,
+        torn: u32,
+        turned: bool,
+    }
+    let mut seen = vec![Ink { x0: u32::MAX, x1: 0, y0: u32::MAX, y1: 0, torn: 0, turned: false }; count];
+    for (r, ink) in inks.runs.iter().zip(&of) {
+        let k = &mut seen[*ink as usize];
+        (k.x0, k.x1, k.y0, k.y1) = (k.x0.min(r.x0), k.x1.max(r.x1), k.y0.min(r.y), k.y1.max(r.y));
+        let span = r.y as usize * w + r.x0 as usize..=r.y as usize * w + r.x1 as usize;
+        k.torn += seam[span.clone()].iter().filter(|s| **s).count() as u32;
+        k.turned |= turned[*span.start()] > LOOSE;
+    }
+    let wide = w as u32;
+    // Boxes around what is cut through, with the margin each gets and how round it may be.
+    type Bounds = (u32, u32, u32, u32);
+    let mut boxes: Vec<(Bounds, f32, f32)> = Vec::new();
+    // A title logo hangs together and stands free: rows of letters, not mostly white like a bubble.
+    let mut pieces = Groups::new(|i| !gap[i], w, h, true);
+    let (of, count) = pieces.numbered();
+    let mut logos: Vec<(Bounds, u32)> = vec![((u32::MAX, 0, u32::MAX, 0), 0); count];
+    for (r, piece) in pieces.runs.iter().zip(&of) {
+        let (b, area) = &mut logos[*piece as usize];
+        *b = (b.0.min(r.x0), b.1.max(r.x1), b.2.min(r.y), b.3.max(r.y));
+        *area += r.x1 - r.x0 + 1;
+    }
+    let shaped: Vec<bool> = logos
+        .iter()
+        .map(|(b, _)| {
+            let (bw, bh) = (b.1 - b.0 + 1, b.3 - b.2 + 1);
+            b.0 > 0 && (b.1 as usize) < w - 1 && bw * 4 >= wide && bw * 5 <= wide * 4 && bh * 12 >= wide && bh * 20 <= wide * 9
+        })
+        .collect();
+    // White pixels, those cut through, and strokes begun.
+    let mut looks = vec![(0u32, 0u32, 0u32); count];
+    for (r, piece) in pieces.runs.iter().zip(&of).filter(|(_, piece)| shaped[**piece as usize]) {
+        let (white, cut, strokes) = &mut looks[*piece as usize];
+        let row = r.y as usize * w;
+        for i in row + r.x0 as usize..=row + r.x1 as usize {
+            let page = lo[i] >= level;
+            *white += u32::from(page);
+            *cut += u32::from(page && turned[i] <= LOOSE && beside(i, w, h).any(|j| gap[j]));
+            *strokes += u32::from(lo[i] < 150 && (i == row || lo[i - 1] >= 150));
+        }
+    }
+    for ((b, area), (white, cut, strokes)) in logos.into_iter().zip(looks) {
+        if cut > 5 && white * 20 < area * 9 && strokes >= 4 * (b.3 - b.2 + 1) {
+            boxes.push((b, w as f32 / 60.0, w as f32 / 40.0));
+        }
+    }
+    drop((pieces, of));
+    // Letters, or a few that touch. Not dots, and not panels.
+    seen.retain(|k| {
+        let (bw, bh) = (k.x1 - k.x0 + 1, k.y1 - k.y0 + 1);
+        bw * 4 <= wide * 3 && bh * 4 <= wide && bw.max(bh) * 200 >= wide
+    });
+    if seen.len() > 8000 {
+        return Vec::new();
+    }
+    seen.sort_unstable_by_key(|k| k.y0);
+    let mut text: Vec<u32> = (0..seen.len() as u32).collect();
+    let tallest = seen.iter().map(|k| k.y1 - k.y0 + 1).max().unwrap_or(0);
+    for a in 0..seen.len() {
+        let ka = seen[a];
+        let ha = ka.y1 - ka.y0 + 1;
+        for (b, kb) in seen.iter().enumerate().skip(a + 1) {
+            if kb.y0 > ka.y1 + tallest {
+                break;
+            }
+            let hb = kb.y1 - kb.y0 + 1;
+            let far = ka.x0.max(kb.x0).saturating_sub(ka.x1.min(kb.x1)).max(kb.y0.saturating_sub(ka.y1));
+            // As far apart as words and lines are.
+            if far * 10 <= ha.min(hb).max(ha.max(hb) / 3) * 8 {
+                unite(&mut text, a as u32, b as u32);
+            }
+        }
+    }
+    let mut groups: std::collections::HashMap<u32, Vec<Ink>> = std::collections::HashMap::new();
+    for (k, ink) in seen.iter().enumerate() {
+        groups.entry(root_of(&mut text, k as u32)).or_default().push(*ink);
+    }
+    let join = |a: Bounds, k: &Ink| (a.0.min(k.x0), a.1.max(k.x1), a.2.min(k.y0), a.3.max(k.y1));
+    let fits = |b: Bounds| (b.1 - b.0) * 20 <= wide * 19 && (b.3 - b.2) * 8 <= wide * 5;
+    for inks in groups.values() {
+        let cut = inks.iter().filter(|k| k.torn > 2).count();
+        let around = inks.iter().fold((u32::MAX, 0, u32::MAX, 0), join);
+        // Most of a text by a gap is on it. Of the lines of a drawing only a few come near one.
+        let (light, near) = (inks.iter().filter(|k| k.turned).count(), inks.iter().filter(|k| k.turned || k.torn > 0).count());
+        if cut < 2 || inks.len() < 4 || light == 0 || near * 20 < inks.len() * 9 || !fits(around) {
+            continue;
+        }
+        let mut heights: Vec<u32> = inks.iter().map(|k| k.y1 - k.y0 + 1).collect();
+        heights.sort_unstable();
+        boxes.push((around, (heights[heights.len() / 2] as f32 * 0.6).clamp(w as f32 / 120.0, w as f32 / 40.0), f32::MAX));
+    }
+    boxes.sort_unstable_by_key(|b| b.0);
+    let meet = |b: Bounds, k: &Ink, pad: u32| k.x0 <= b.1 + pad && b.0 <= k.x1 + pad && k.y0 <= b.3 + pad && b.2 <= k.y1 + pad;
+    let mut slabs = Vec::new();
+    // And around all that these boxes touch: a bubble's outline of single rays is found in pieces.
+    while let Some((mut around, pad, roundest)) = boxes.pop() {
+        loop {
+            let more = seen.iter().filter(|k| meet(around, k, pad as u32)).fold(around, join);
+            if more == around || !fits(more) {
+                break;
+            }
+            around = more;
+        }
+        boxes.retain(|(b, ..)| !(b.0 >= around.0 && b.1 <= around.1 && b.2 >= around.2 && b.3 <= around.3));
+        let mut slab = Slab { x0: around.0 as f32 - pad, x1: around.1 as f32 + pad, y0: around.2 as f32 - pad, y1: around.3 as f32 + pad, round: 0.0 };
+        // As round as fits around the words: a round bubble gets round corners, a line of text hardly.
+        let inks: Vec<&Ink> = seen.iter().filter(|k| meet(around, k, 0)).collect();
+        let most = ((slab.x1 - slab.x0).min(slab.y1 - slab.y0) / 2.0).min(roundest);
+        for step in 1..=20 {
+            let tight = Slab { round: most * step as f32 / 20.0, ..slab };
+            let holds = |k: &&Ink| [(k.x0, k.y0), (k.x0, k.y1), (k.x1, k.y0), (k.x1, k.y1)].iter().all(|c| tight.depth(c.0 as f32, c.1 as f32) >= pad * 0.6);
+            if !inks.iter().all(holds) {
+                break;
+            }
+            slab = tight;
+        }
+        slabs.push(slab);
+    }
+    slabs
+}
+
+/// Black lettering that hangs out over the edge of a panel. It's one with the picture, so it can't turn
+/// light, and black on the dark it would be gone: it keeps a narrow edge of the page's white, as such
+/// lettering often has inside a picture anyway. Gives how much of it each pixel keeps.
+fn halo(img: &RgbImage, gap: &[bool], turned: &[u8], w: usize, h: usize) -> Vec<(usize, f32)> {
+    let mut out = Vec::new();
+    // What sticks out is what is too narrow for a panel. Found on a quarter of the size, that's enough.
+    let (qw, qh) = (w.div_ceil(4), h.div_ceil(4));
+    let mut art = vec![false; qw * qh];
+    for (y, row) in gap.chunks_exact(w).enumerate() {
+        for (a, four) in art[y / 4 * qw..].iter_mut().zip(row.chunks(4)) {
+            *a |= four.contains(&false);
+        }
+    }
+    let half = (w / 56).max(2);
+    let panels = spread(&spread(&art, qw, qh, half, true), qw, qh, half + 1, false);
+    drop(art);
+    let mut parts = Groups::new(|i| !gap[i] && turned[i] <= LOOSE && !panels[i / w / 4 * qw + i % w / 4], w, h, true);
+    let (of, count) = parts.numbered();
+    // Per part: its size, how much of it is black, how much light, how much of its edge is on the gap, and its
+    // first and last row.
+    let mut seen = vec![[0, 0, 0, 0, u32::MAX, 0]; count];
+    for (r, part) in parts.runs.iter().zip(&of) {
+        let p = &mut seen[*part as usize];
+        p[0] += r.x1 - r.x0 + 1;
+        (p[4], p[5]) = (p[4].min(r.y), p[5].max(r.y));
+    }
+    let wide = w as u32;
+    let sized = |p: &[u32; 6]| p[0] * 900 > wide * wide && (p[5] - p[4]) * 25 > wide && (p[5] - p[4]) * 5 < wide * 3;
+    for (r, part) in parts.runs.iter().zip(&of) {
+        let p = &mut seen[*part as usize];
+        if !sized(p) {
+            continue;
+        }
+        for x in r.x0..=r.x1 {
+            let c = img.get_pixel(x, r.y).0;
+            p[1] += u32::from(c[0].max(c[1]).max(c[2]) < 150);
+            p[2] += u32::from(darkest(c) > 200);
+            p[3] += beside(r.y as usize * w + x as usize, w, h).filter(|j| gap[*j]).count() as u32;
+        }
+    }
+    let is_text = |p: &[u32; 6]| {
+        let [area, black, light, edge, ..] = *p;
+        // Strokes: a long edge for their size, unlike a corner of a panel or a head of hair. But thicker
+        // than the lines of a drawing, and not the black side of a scan.
+        sized(p) && black * 20 > area * 13 && light * 10 < area * 3 && u64::from(edge) * u64::from(edge) > 40 * u64::from(area) && area * 400 > edge * wide
+    };
+    let mut rim: Vec<usize> = Vec::new();
+    let mut taken = vec![false; if seen.iter().any(is_text) { w * h } else { 0 }];
+    for (r, _) in parts.runs.iter().zip(&of).filter(|(_, part)| is_text(&seen[**part as usize])) {
+        for i in r.y as usize * w + r.x0 as usize..=r.y as usize * w + r.x1 as usize {
+            for j in beside(i, w, h) {
+                if gap[j] && !taken[j] {
+                    taken[j] = true;
+                    rim.push(j);
+                }
+            }
+        }
+    }
+    let thick = (w / 180).max(3);
+    for step in 0..=thick {
+        let mut next = Vec::new();
+        for i in rim {
+            out.push((i, if step == thick { 0.4 } else { 0.9 }));
+            // Straight and slanted steps in turn: about as wide in every direction.
+            let (x, y) = (i % w, i / w);
+            let slanted = [(x > 0 && y > 0).then(|| i - w - 1), (x + 1 < w && y > 0).then(|| i - w + 1), (x > 0 && y + 1 < h).then(|| i + w - 1), (x + 1 < w && y + 1 < h).then(|| i + w + 1)];
+            for j in beside(i, w, h).chain(slanted.into_iter().flatten().filter(|_| step % 2 == 1)) {
+                if gap[j] && !taken[j] {
+                    taken[j] = true;
+                    next.push(j);
+                }
+            }
+        }
+        rim = next;
     }
     out
 }
@@ -1126,6 +1427,57 @@ mod tests {
             let (a, b) = (img.get_pixel(200, y).0[0], img.get_pixel(200, y + 1).0[0]);
             assert!(a.abs_diff(b) < 12, "a step at {y}: {a} {b}");
         }
+    }
+
+    #[test]
+    fn a_black_effect_over_a_panels_edge_keeps_a_light_edge() {
+        let mut img = page(500);
+        block(&mut img, 0, 200, W, 240, [70, 90, 150]);
+        block(&mut img, 100, 120, 14, 130, [0; 3]); // half on the gap, half on the picture
+        block(&mut img, 80, 140, 60, 12, [0; 3]);
+        assert!(darken(&mut img));
+        assert_eq!(img.get_pixel(20, 60).0, [17; 3]);
+        assert_eq!(img.get_pixel(107, 130).0, [0; 3], "the letter is as it was");
+        assert!(img.get_pixel(98, 130).0[0] > 180, "{:?}", img.get_pixel(98, 130));
+        assert_eq!(img.get_pixel(85, 130).0, [17; 3], "but not far around it");
+    }
+
+    #[test]
+    fn words_the_dark_would_cut_through_stay_on_their_white() {
+        // A grey tone runs out under the words, as the shading of a drawing without a frame does.
+        let mut img = page(400);
+        block(&mut img, 0, 300, 200, 60, [90; 3]);
+        for row in 0..5 {
+            for col in 0..12 {
+                block(&mut img, 120 + col * 9, 100 + row * 14, 6, 10, [0; 3]);
+            }
+        }
+        let clean = img.clone();
+        // Dots that shut some of the white between the words in.
+        for y in (92..176).step_by(3) {
+            for x in (40..176).step_by(3) {
+                if img.get_pixel(x, y).0 == [255; 3] {
+                    img.put_pixel(x, y, Rgb([225; 3]));
+                }
+            }
+        }
+        for mut img in [clean, img] {
+            assert!(darken(&mut img));
+            let ink: Vec<u8> = (0..60).map(|k| img.get_pixel(123 + k % 12 * 9, 105 + k / 12 * 14).0[0]).collect();
+            assert!(ink.iter().all(|v| *v < 60) || ink.iter().all(|v| *v > 180), "all light or all dark: {ink:?}");
+        }
+    }
+
+    #[test]
+    fn white_letters_with_a_black_outline_stay_white() {
+        let mut img = page(300);
+        for k in 0..6 {
+            block(&mut img, 100 + k * 30, 100, 18, 30, [0; 3]);
+            block(&mut img, 104 + k * 30, 104, 10, 22, [255; 3]);
+        }
+        assert!(darken(&mut img));
+        assert_eq!(img.get_pixel(109, 115).0, [255; 3]);
+        assert!(img.get_pixel(101, 115).0[0] < 30);
     }
 
     #[test]
