@@ -23,7 +23,14 @@
   /** `plan`: translate.rs `pages`, "plan". */
   async function load(plan) {
     try {
-      const steps = [];
+      const steps = [], move = [];
+      if (plan.high) {
+        // The app's High quality translator: a page's texts go out through the app.
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = ({ data }) => { outside = port1; host.high(JSON.stringify(data)); };
+        steps.push({ port: port2 });
+        move.push(port2);
+      }
       for (const s of plan.steps) {
         const at = `/model/${s.from}_${s.to}/`;
         const [model, lex, ...vocabs] = await Promise.all(["model", "lex", ...s.vocabs].map((n) => file(at + n)));
@@ -31,12 +38,16 @@
       }
       const [detect, lines, read] = await Promise.all(["detect", "lines", plan.read].map((n) => file("/model/pages/" + n)));
       const letters = await (await fetch(`/translate/letters-${plan.read}.json`)).json();
-      await ask({ load: { detect, lines, read, letters, from: plan.from, to: plan.to, title: plan.title, steps } }, [detect, lines, read]);
+      await ask({ load: { detect, lines, read, letters, from: plan.from, to: plan.to, title: plan.title, steps } }, [detect, lines, read, ...move]);
       host.ready();
     } catch (e) {
       host.broken(String(e?.message ?? e));
     }
   }
+
+  let outside;
+  /** From the app: `{ texts }` or `{ error }`. */
+  const answer = (r) => outside?.postMessage(r);
 
   async function translate(id) {
     try {

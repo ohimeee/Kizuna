@@ -3,6 +3,7 @@
 //! The translating runs in the page's worker (static/translate); the page decides the order
 //! (src/lib/reader/translate.svelte.ts).
 
+use crate::translate_llm as llm;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -133,7 +134,7 @@ fn steps<'a>(list: &[Record], from: &'a str, to: &'a str) -> Vec<(&'a str, &'a s
 }
 
 /// Everything comic pages can be translated to, with what's still to download.
-fn page_languages(dir: &Path, from: &str) -> Result<Vec<Language>> {
+fn page_languages(dir: &Path, from: &str, high: bool) -> Result<Vec<Language>> {
     let reader = page_reader(from).context("Pages in this language can't be read yet")?;
     let list = list(dir)?;
     let missing: u64 = [&DETECT, &LINES, &reader].iter().filter(|f| !dir.join("pages").join(f.name).is_file()).map(|f| f.size).sum();
@@ -141,6 +142,11 @@ fn page_languages(dir: &Path, from: &str) -> Result<Vec<Language>> {
     codes.sort();
     codes.dedup();
     let mut out = vec![];
+    if high {
+        // One model for all of them.
+        let size = missing + if llm::file(dir).is_file() { 0 } else { llm::SIZE };
+        return Ok(codes.into_iter().filter(|c| llm::language(c).is_some()).map(|c| Language { code: c.into(), size, here: size == 0 }).collect());
+    }
     for to in codes {
         let way = steps(&list, from, to);
         if way.is_empty() {
@@ -157,11 +163,15 @@ fn page_languages(dir: &Path, from: &str) -> Result<Vec<Language>> {
     Ok(out)
 }
 
-fn download_pages(dir: &Path, from: &str, to: &str, progress: impl Fn(u64, u64)) -> Result<()> {
+fn download_pages(dir: &Path, from: &str, to: &str, high: bool, progress: impl Fn(u64, u64)) -> Result<()> {
     let reader = page_reader(from).context("Pages in this language can't be read yet")?;
-    let total = page_languages(dir, from)?.iter().find(|l| l.code == to).context("there's no translation for this language")?.size;
+    let total = page_languages(dir, from, high)?.iter().find(|l| l.code == to).context("there's no translation for this language")?.size;
     let mut before = 0;
-    for (a, b) in steps(&list(dir)?, from, to) {
+    if high && !llm::file(dir).is_file() {
+        llm::download(dir, |done, _| progress(done, total))?;
+        before += llm::SIZE;
+    }
+    for (a, b) in if high { vec![] } else { steps(&list(dir)?, from, to) } {
         if !pair_dir(dir, a, b)?.is_dir() {
             let size: u64 = files_for(&list(dir)?, a, b).iter().map(|r| r.attachment.size).sum();
             download(dir, a, b, |done, _| progress(before + done, total))?;
@@ -186,7 +196,7 @@ fn download_pages(dir: &Path, from: &str, to: &str, progress: impl Fn(u64, u64))
 }
 
 /// The manga reader's Translate, asked over JNI (native_reader.rs): `{do: "languages" | "download" |
-/// "progress" | "plan", from, to}`.
+/// "progress" | "plan" | "high" | "stop", from, to, high}`.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub fn pages(app: &tauri::AppHandle, ask: &serde_json::Value) -> Result<serde_json::Value> {
     use serde_json::json;
@@ -194,25 +204,36 @@ pub fn pages(app: &tauri::AppHandle, ask: &serde_json::Value) -> Result<serde_js
     static PROGRESS: AtomicU32 = AtomicU32::new(0);
     let dir = app.path().app_data_dir()?.join("translate");
     let (from, to) = (ask["from"].as_str().unwrap_or("en"), ask["to"].as_str().unwrap_or(""));
+    let high = ask["high"].as_bool() == Some(true);
     Ok(match ask["do"].as_str().unwrap_or("") {
-        "languages" => json!({ "languages": page_languages(&dir, from)? }),
+        "languages" => json!({ "languages": page_languages(&dir, from, high)?, "high": llm::offered() }),
         "progress" => json!({ "percent": PROGRESS.load(Ordering::Relaxed) }),
         "download" => {
             PROGRESS.store(0, Ordering::Relaxed);
-            download_pages(&dir, from, to, |done, total| PROGRESS.store((done * 100 / total.max(1)) as u32, Ordering::Relaxed))?;
+            download_pages(&dir, from, to, high, |done, total| PROGRESS.store((done * 100 / total.max(1)) as u32, Ordering::Relaxed))?;
             json!({})
         }
         // What the page's worker has to load.
         "plan" => {
             let reader = page_reader(from).context("Pages in this language can't be read yet")?;
-            let steps: Vec<_> = steps(&list(&dir)?, from, to)
+            let steps: Vec<_> = if high { vec![] } else { steps(&list(&dir)?, from, to) }
                 .into_iter()
                 .map(|(a, b)| {
                     let vocabs: Vec<&str> = ["vocab", "srcvocab", "trgvocab"].into_iter().filter(|v| dir.join(format!("{a}_{b}")).join(v).is_file()).collect();
                     json!({ "from": a, "to": b, "vocabs": vocabs })
                 })
                 .collect();
-            json!({ "from": from, "to": to, "read": reader.name, "steps": steps })
+            json!({ "from": from, "to": to, "read": reader.name, "steps": steps, "high": high })
+        }
+        // A page's texts, in reading order. What it can't do comes back empty: that bubble stays as it is.
+        "high" => {
+            let texts: Vec<String> = serde_json::from_value(ask["texts"].clone())?;
+            let out = llm::Job { dir: &dir, to, texts: &texts, terms: &[] }.run(&mut |_, _| {})?;
+            json!({ "texts": out.into_iter().map(Option::unwrap_or_default).collect::<Vec<_>>() })
+        }
+        "stop" => {
+            llm::stop();
+            json!({})
         }
         other => anyhow::bail!("unknown request {other}"),
     })
@@ -378,7 +399,6 @@ pub struct High {
 
 #[tauri::command]
 pub async fn translate_high_status(app: tauri::AppHandle) -> CmdResult<High> {
-    use crate::translate_llm as llm;
     off_thread(&app, |d| {
         let mut languages: Vec<String> = list(d)?.into_iter().map(|r| r.target_language).filter(|l| llm::language(l).is_some()).collect();
         languages.sort();
@@ -521,9 +541,9 @@ mod tests {
     #[ignore]
     fn pages_live() {
         let dir = temp("pages-live");
-        let size = |d: &Path| page_languages(d, "en").unwrap().into_iter().find(|l| l.code == "es").unwrap();
+        let size = |d: &Path| page_languages(d, "en", false).unwrap().into_iter().find(|l| l.code == "es").unwrap();
         println!("English to Spanish: {:.0} MB", size(&dir).size as f64 / 1e6);
-        download_pages(&dir, "en", "es", |_, _| {}).unwrap();
+        download_pages(&dir, "en", "es", false, |_, _| {}).unwrap();
         assert!(size(&dir).here);
         std::fs::remove_dir_all(&dir).unwrap();
     }

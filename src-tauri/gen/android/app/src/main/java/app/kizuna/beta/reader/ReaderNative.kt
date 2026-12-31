@@ -1,5 +1,6 @@
 package app.kizuna.beta.reader
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** The Rust core behind the native reader (src-tauri/src/native_reader.rs). All of these block (a
@@ -36,20 +37,32 @@ object ReaderNative {
   /** `size`: bytes still to download, page models included. */
   class Language(val code: String, val size: Long, val here: Boolean)
 
-  fun translateLanguages(from: String): List<Language> {
-    val all = answer(translate(JSONObject().put("do", "languages").put("from", from).toString())).getJSONArray("languages")
-    return List(all.length()) { i -> all.getJSONObject(i).let { Language(it.getString("code"), it.getLong("size"), it.getBoolean("here")) } }
+  /** `highOffered`: this phone is strong enough for High quality. */
+  class Languages(val all: List<Language>, val highOffered: Boolean)
+
+  private fun ask(what: String, from: String = "", to: String = "", high: Boolean = false) =
+    JSONObject().put("do", what).put("from", from).put("to", to).put("high", high)
+
+  fun translateLanguages(from: String, high: Boolean): Languages {
+    val reply = answer(translate(ask("languages", from, high = high).toString()))
+    val all = reply.getJSONArray("languages")
+    val list = List(all.length()) { i -> all.getJSONObject(i).let { Language(it.getString("code"), it.getLong("size"), it.getBoolean("here")) } }
+    return Languages(list, reply.getBoolean("high"))
   }
 
   /** Answers when everything is on the phone; [translateProgress] says how far it is. */
-  fun translateDownload(from: String, to: String) {
-    answer(translate(JSONObject().put("do", "download").put("from", from).put("to", to).toString()))
+  fun translateDownload(from: String, to: String, high: Boolean) {
+    answer(translate(ask("download", from, to, high).toString()))
   }
 
   fun translateProgress(): Int = answer(translate("{\"do\":\"progress\"}")).getInt("percent")
 
-  fun translatePlan(from: String, to: String): String =
-    answer(translate(JSONObject().put("do", "plan").put("from", from).put("to", to).toString())).toString()
+  fun translatePlan(from: String, to: String, high: Boolean): String = answer(translate(ask("plan", from, to, high).toString())).toString()
+
+  /** High quality: a page's texts (a JSON list); answers `{texts}` or `{error}`. */
+  fun translateHigh(texts: String, to: String): String = translate(ask("high", to = to).put("texts", JSONArray(texts)).toString())
+
+  fun translateStop() { translate(ask("stop").toString()) }
 
   fun assetOrNull(path: String): ByteArray? = asset(path)
 

@@ -169,11 +169,16 @@ class ReaderController(
   }
 
   /** Translate sheet: this title's pages in `to`, or as they are ("" = off). */
-  fun showIn(to: String) {
+  fun showIn(to: String, high: Boolean = session.translateHigh) {
     translateError = null
     if (to.isNotEmpty() && to != session.text("translateTo", "")) {
       session.put("translateTo", to)
       change(JSONObject().put("setting", "translateTo").put("value", to))
+    }
+    if (high != session.translateHigh) {
+      val quality = if (high) "high" else "fast"
+      session.put("translateQuality", quality)
+      change(JSONObject().put("setting", "translateQuality").put("value", quality))
     }
     change(JSONObject().put("setting", "translateNovels").put("value", session.translateThis(to.isNotEmpty())))
     if (to.isEmpty()) translator.close()
@@ -409,7 +414,7 @@ class ReaderController(
       if (fetching >= MAX_FETCHES) break
       val p = ch.pages[i]
       // Shown in another language than wanted: its own page first, which the translator then takes.
-      val right = p.dark == session.darkPanels && (p.language.isEmpty() || p.language == session.translateTo)
+      val right = p.dark == session.darkPanels && (p.language.isEmpty() || p.language == session.translateMark)
       if (p.fetching || (p.image != null && right) || p.error != null) continue
       fetching++
       fetch(ch, p)
@@ -421,23 +426,25 @@ class ReaderController(
   /** One page at a time: the one on screen, the next few, then the one before. */
   private fun translateNext(ch: LoadedChapter) {
     val to = session.translateTo
+    val mark = session.translateMark
+    val high = session.translateHigh
     if (to.isEmpty() || translating || translateError != null) return
     val order = (current..minOf(ch.pages.lastIndex, current + TRANSLATE_AHEAD)) + listOf(current - 1).filter { it >= 0 }
-    val p = order.map { ch.pages[it] }.firstOrNull { it.image != null && !it.fetching && it.error == null && it.language != to } ?: return
+    val p = order.map { ch.pages[it] }.firstOrNull { it.image != null && !it.fetching && it.error == null && it.language != mark } ?: return
     val file = p.file
     translating = true
     launchInChapter {
       try {
-        val out = translator.translate(file, session.sourceLanguage, to)
-        if (p.file == file && session.translateTo == to) {
+        val out = translator.translate(file, session.sourceLanguage, to, high)
+        if (p.file == file && session.translateMark == mark) {
           if (out != null) swap(p, withContext(Dispatchers.IO) { PageImage(out) })
-          p.language = to
+          p.language = mark
         }
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
         onError("translating page ${p.index + 1} of chapter ${ch.id}", e)
-        if (session.translateTo == to) translateError = e.message ?: "Couldn't translate this page"
+        if (session.translateMark == mark) translateError = e.message ?: "Couldn't translate this page"
       } finally {
         translating = false
       }

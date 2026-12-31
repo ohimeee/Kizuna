@@ -47,6 +47,8 @@ import java.util.Locale
 
 private fun nameOf(code: String): String = Locale.forLanguageTag(if (code == "tl") "fil" else code).getDisplayName(Locale.ENGLISH).ifEmpty { code }
 
+private fun sizeOf(bytes: Long) = if (bytes >= 1_000_000_000) "%.1f GB".format(bytes / 1e9) else "${(bytes + 500_000) / 1_000_000} MB"
+
 /** The phone's language, as the models name it (language.ts baseLanguage). */
 private fun phoneLanguage(): String {
   val l = Locale.getDefault()
@@ -72,10 +74,18 @@ internal fun TranslateSheet(c: ReaderController, session: ReaderSession, onClose
   var picking by remember { mutableStateOf(false) }
   var downloading by remember { mutableStateOf(false) }
   var percent by remember { mutableIntStateOf(0) }
+  var high by remember { mutableStateOf(session.translateHigh) }
+  var highOffered by remember { mutableStateOf(false) }
 
-  LaunchedEffect(Unit) {
+  LaunchedEffect(high) {
     try {
-      val list = withContext(Dispatchers.IO) { ReaderNative.translateLanguages(from) }
+      val reply = withContext(Dispatchers.IO) { ReaderNative.translateLanguages(from, high) }
+      val list = reply.all
+      highOffered = reply.highOffered
+      if (high && !reply.highOffered) {
+        high = false
+        return@LaunchedEffect
+      }
       all = list
       if (list.none { it.code == to }) to = phoneLanguage().takeIf { p -> list.any { it.code == p } } ?: ""
     } catch (e: ReaderException) {
@@ -92,8 +102,8 @@ internal fun TranslateSheet(c: ReaderController, session: ReaderSession, onClose
       }
     }
     try {
-      withContext(Dispatchers.IO) { ReaderNative.translateDownload(from, to) }
-      c.showIn(to)
+      withContext(Dispatchers.IO) { ReaderNative.translateDownload(from, to, high) }
+      c.showIn(to, high)
       onClose()
     } catch (e: CancellationException) {
       throw e
@@ -113,7 +123,7 @@ internal fun TranslateSheet(c: ReaderController, session: ReaderSession, onClose
         to = it
         picking = false
         error = null
-        if (on && all?.find { l -> l.code == it }?.here == true) c.showIn(it)
+        if (on && all?.find { l -> l.code == it }?.here == true) c.showIn(it, high)
       }
       return@Panel
     }
@@ -128,15 +138,28 @@ internal fun TranslateSheet(c: ReaderController, session: ReaderSession, onClose
           box.background(MaterialTheme.colorScheme.surfaceContainerHighest).clickable(enabled = all != null && !downloading) { picking = true },
         )
       }
+      if (highOffered) Row(
+        Modifier.fillMaxWidth().padding(bottom = 16.dp).clip(RoundedCornerShape(22.dp)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(22.dp)),
+      ) {
+        for ((value, label) in listOf(false to "Fast", true to "High quality")) {
+          val here = value == high
+          Text(
+            label, textAlign = TextAlign.Center, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+            color = if (here) MaterialTheme.colorScheme.onSecondaryContainer else Faint,
+            modifier = Modifier.weight(1f).background(if (here) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+              .clickable(enabled = !downloading) { high = value; error = null }.padding(vertical = 12.dp),
+          )
+        }
+      }
       val wide = Modifier.fillMaxWidth().height(48.dp)
-      if (on && to == session.translateTo && picked?.here != false) {
+      if (on && to == session.translateTo && high == session.translateHigh && picked?.here != false) {
         FilledTonalButton({ c.showIn(""); onClose() }, wide) { Text("Show original") }
       } else {
         Button({
           error = null
           percent = 0
           if (picked?.here == true) {
-            c.showIn(to)
+            c.showIn(to, high)
             onClose()
           } else downloading = true
         }, wide, enabled = picked != null && !downloading) { Text(if (downloading) "Downloading… $percent%" else "Translate this title") }
@@ -145,10 +168,10 @@ internal fun TranslateSheet(c: ReaderController, session: ReaderSession, onClose
       val said = error
       if (said != null) Text(said, note, color = MaterialTheme.colorScheme.error, fontSize = 13.sp, textAlign = TextAlign.Center)
       else if (picked != null && !picked.here) {
-        Text("Downloads once, ${(picked.size + 500_000) / 1_000_000} MB, then works offline.", note, color = Faint, fontSize = 13.sp, textAlign = TextAlign.Center)
+        Text("Downloads once, ${sizeOf(picked.size)}, then works offline.", note, color = Faint, fontSize = 13.sp, textAlign = TextAlign.Center)
       }
       Text(
-        "Read and translated on your phone. Names and jokes can come out wrong, and text drawn over the art stays as it is.",
+        (if (high) "More accurate, but slower, and it uses more battery. " else "Read and translated on your phone. ") + "Names and jokes can come out wrong, and text drawn over the art stays as it is.",
         note, color = Faint, fontSize = 13.sp, textAlign = TextAlign.Center,
       )
     }
@@ -187,7 +210,7 @@ private fun Languages(all: List<ReaderNative.Language>, picked: String, onPick: 
           Arrangement.SpaceBetween, Alignment.CenterVertically,
         ) {
           Text(name, color = ink, fontSize = 16.sp)
-          if (!l.here) Text("${(l.size + 500_000) / 1_000_000} MB", color = Faint, fontSize = 13.sp)
+          if (!l.here) Text(sizeOf(l.size), color = Faint, fontSize = 13.sp)
         }
       }
     }

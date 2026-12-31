@@ -20,6 +20,7 @@ import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.security.MessageDigest
+import kotlin.concurrent.thread
 
 /**
  * Translates page files: a WebView nobody sees runs the app's own translator
@@ -32,19 +33,20 @@ class PageTranslator(private val context: Context, private val title: String, pr
   private val folder = File(context.cacheDir, "translated-pages")
   private var web: WebView? = null
   private var pair = ""
+  @Volatile private var target = ""
   private var opened = CompletableDeferred<Unit>()
   private var ready = CompletableDeferred<Unit>()
   private var result: CompletableDeferred<ByteArray?>? = null
   @Volatile private var page: File? = null
 
   /** The file to show for the page at [path], or null when it has nothing to translate. */
-  suspend fun translate(path: String, from: String, to: String): String? {
+  suspend fun translate(path: String, from: String, to: String, high: Boolean): String? {
     val source = File(path)
-    val kept = withContext(Dispatchers.IO) { File(folder, name(source, from, to)) }
+    val kept = withContext(Dispatchers.IO) { File(folder, name(source, from, if (high) "$to+" else to)) }
     kept(kept)?.let { return it.ifEmpty { null } }
     return turn.withLock {
       kept(kept)?.let { return it.ifEmpty { null } } // the page ahead was this one
-      start(from, to)
+      start(from, to, high)
       val wait = CompletableDeferred<ByteArray?>()
       result = wait
       page = source
@@ -75,12 +77,14 @@ class PageTranslator(private val context: Context, private val title: String, pr
     if (all.size > KEEP) all.sortedBy { it.lastModified() }.take(all.size - KEEP).forEach { it.delete() }
   }
 
-  private suspend fun start(from: String, to: String) {
-    if (web != null && pair == "$from>$to" && !ready.isCancelled) return ready.await()
+  private suspend fun start(from: String, to: String, high: Boolean) {
+    val wanted = "$from>$to $high"
+    if (web != null && pair == wanted && !ready.isCancelled) return ready.await()
     // The series' name: its logo on a page is left as it is.
-    val plan = withContext(Dispatchers.IO) { JSONObject(ReaderNative.translatePlan(from, to)).put("title", title) }
+    val plan = withContext(Dispatchers.IO) { JSONObject(ReaderNative.translatePlan(from, to, high)).put("title", title) }
     if (web == null) open()
-    pair = "$from>$to"
+    pair = wanted
+    target = to
     ready = CompletableDeferred()
     opened.await()
     web?.evaluateJavascript("load($plan)", null)
@@ -134,6 +138,7 @@ class PageTranslator(private val context: Context, private val title: String, pr
 
   /** Frees its memory; the next page starts it again. */
   fun close() {
+    if (pair.endsWith("true")) thread { ReaderNative.translateStop() }
     fail("closed")
     web?.destroy()
     web = null
@@ -142,6 +147,13 @@ class PageTranslator(private val context: Context, private val title: String, pr
 
   private inner class Host {
     @JavascriptInterface fun loaded() { main.post { opened.complete(Unit) } }
+    /** High quality takes seconds: on its own thread, or the page's script would stand still. */
+    @JavascriptInterface fun high(texts: String) {
+      thread {
+        val reply = ReaderNative.translateHigh(texts, target)
+        main.post { web?.evaluateJavascript("answer($reply)", null) }
+      }
+    }
     @JavascriptInterface fun ready() { main.post { ready.complete(Unit) } }
     @JavascriptInterface fun broken(why: String) { main.post { fail(why); close() } }
     @JavascriptInterface fun failed(id: Int, why: String) { main.post { result?.completeExceptionally(ReaderException(why)) } }

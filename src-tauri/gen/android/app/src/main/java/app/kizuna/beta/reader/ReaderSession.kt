@@ -108,6 +108,10 @@ class ReaderSession(json: String) {
     val to = text("translateTo", "")
     return if (to.isEmpty() || to == sourceLanguage || !translated) "" else to
   }
+  /** Translated by the big model. */
+  val translateHigh: Boolean get() = text("translateQuality", "fast") == "high"
+  /** What a translated page is marked with, so that a change of language or quality shows. */
+  val translateMark: String get() = translateTo.let { if (it.isNotEmpty() && translateHigh) "$it+" else it }
   private val translated: Boolean get() = s.optJSONArray("translateNovels")?.let { a -> (0 until a.length()).any { a.optLong(it) == novelId } } == true
   /** Shows this title's pages translated, or as they are; returns the setting to save. */
   fun translateThis(on: Boolean): JSONArray {
