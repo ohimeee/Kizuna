@@ -31,7 +31,7 @@
       }
       const [detect, lines, read] = await Promise.all(["detect", "lines", plan.read].map((n) => file("/model/pages/" + n)));
       const letters = await (await fetch(`/translate/letters-${plan.read}.json`)).json();
-      await ask({ load: { detect, lines, read, letters, from: plan.from, to: plan.to, steps } }, [detect, lines, read]);
+      await ask({ load: { detect, lines, read, letters, from: plan.from, to: plan.to, title: plan.title, steps } }, [detect, lines, read]);
       host.ready();
     } catch (e) {
       host.broken(String(e?.message ?? e));

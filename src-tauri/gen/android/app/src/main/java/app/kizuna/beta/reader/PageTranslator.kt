@@ -26,7 +26,7 @@ import java.security.MessageDigest
  * (static/translate/pages.html), so it works the same on every phone. Results are kept in the cache.
  * Main thread only, apart from what WebView calls.
  */
-class PageTranslator(private val context: Context, private val log: (String) -> Unit) {
+class PageTranslator(private val context: Context, private val title: String, private val log: (String) -> Unit) {
   private val main = Handler(Looper.getMainLooper())
   private val turn = Mutex() // the models read one page at a time
   private val folder = File(context.cacheDir, "translated-pages")
@@ -77,7 +77,8 @@ class PageTranslator(private val context: Context, private val log: (String) -> 
 
   private suspend fun start(from: String, to: String) {
     if (web != null && pair == "$from>$to" && !ready.isCancelled) return ready.await()
-    val plan = withContext(Dispatchers.IO) { ReaderNative.translatePlan(from, to) }
+    // The series' name: its logo on a page is left as it is.
+    val plan = withContext(Dispatchers.IO) { JSONObject(ReaderNative.translatePlan(from, to)).put("title", title) }
     if (web == null) open()
     pair = "$from>$to"
     ready = CompletableDeferred()

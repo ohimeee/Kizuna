@@ -68,7 +68,7 @@ class ReaderActivity : ComponentActivity() {
     // Until Compose draws its first frame.
     window.decorView.setBackgroundColor(Color.parseColor(when (session.background) { "white" -> "#FFFFFF"; "gray" -> "#6B6B6B"; else -> "#000000" }))
     turn(session.orientation)
-    val translator = PageTranslator(this) { Log.i("Kizuna", it) }
+    val translator = PageTranslator(this, session.title) { Log.i("Kizuna", it) }
     this.translator = translator
     val c = ReaderController(session, lifecycleScope, resources.displayMetrics.density, { what, e ->
       Log.w("Kizuna", "reader: $what", e)
