@@ -52,6 +52,32 @@ class MainActivity : TauriActivity() {
       Toast.makeText(this, "Kizuna restarted after its page stopped", Toast.LENGTH_LONG).show()
     }
     if (BuildConfig.DEBUG) DebugHooks.run(this, intent)
+    askForNewerWebView()
+  }
+
+  /** The pages need Chromium 111 (color-mix, newer JavaScript). On an older WebView they never come
+   *  up and the splash would stay forever, so say what to do. Phones without Play updates, mostly
+   *  old 32-bit ones. Other makers' WebViews count their versions differently: left alone. */
+  private fun askForNewerWebView() {
+    val pkg = WebView.getCurrentWebViewPackage() ?: return
+    if (!pkg.packageName.startsWith("com.google.android.") && !pkg.packageName.startsWith("com.android.")) return
+    val major = pkg.versionName?.substringBefore('.')?.toIntOrNull() ?: return
+    if (major >= MIN_WEBVIEW) return
+    AppLog.error(this, "webview", "${pkg.packageName} ${pkg.versionName} is too old")
+    pageDrawn = true // lets the splash go
+    val name = if (pkg.packageName == "com.android.chrome") "Chrome" else "Android System WebView"
+    androidx.appcompat.app.AlertDialog.Builder(this)
+      .setTitle("Update $name")
+      .setMessage("Kizuna uses $name to show its pages, and version $major on this phone is too old. Update it, then open Kizuna again.")
+      .setCancelable(false)
+      .setPositiveButton("Update") { _, _ ->
+        val id = pkg.packageName
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=$id"))) }
+          .recoverCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://play.google.com/store/apps/details?id=$id"))) }
+        finish()
+      }
+      .setNegativeButton("Close") { _, _ -> finish() }
+      .show()
   }
 
   /** Starting the web engine and its separate page process takes a few hundred ms, and the app's own
@@ -243,6 +269,7 @@ class MainActivity : TauriActivity() {
 
   companion object {
     private const val SPLASH_TIMEOUT_MS = 6000L
+    private const val MIN_WEBVIEW = 111
     private const val EXTRA_RESUME_ROUTE = "app.kizuna.RESUME_ROUTE"
     private const val EXTRA_RENDERER_RESTART = "app.kizuna.RENDERER_RESTART"
     @Volatile @JvmStatic var alive = false
