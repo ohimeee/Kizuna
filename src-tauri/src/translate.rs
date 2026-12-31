@@ -367,6 +367,58 @@ pub async fn translate_file(app: tauri::AppHandle, from: String, to: String, kin
     .map(tauri::ipc::Response::new)
 }
 
+/// The High quality translator (translate_llm.rs): whether to offer it here, whether it's downloaded.
+#[derive(Serialize)]
+pub struct High {
+    offered: bool,
+    here: bool,
+    size: u64,
+    languages: Vec<String>,
+}
+
+#[tauri::command]
+pub async fn translate_high_status(app: tauri::AppHandle) -> CmdResult<High> {
+    use crate::translate_llm as llm;
+    off_thread(&app, |d| {
+        let mut languages: Vec<String> = list(d)?.into_iter().map(|r| r.target_language).filter(|l| llm::language(l).is_some()).collect();
+        languages.sort();
+        languages.dedup();
+        Ok(High { offered: llm::offered(), here: llm::file(d).is_file(), size: llm::SIZE, languages })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn translate_high_download(app: tauri::AppHandle) -> CmdResult<()> {
+    let out = app.clone();
+    off_thread(&app, move |d| {
+        let last = std::cell::Cell::new(0);
+        crate::translate_llm::download(d, |done, total| {
+            if done - last.get() > 4 << 20 || done == total {
+                last.set(done);
+                let _ = out.emit("translate-progress", (done, total));
+            }
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn translate_high_delete(app: tauri::AppHandle) -> CmdResult<()> {
+    crate::translate_llm::stop();
+    off_thread(&app, |d| Ok(std::fs::remove_file(crate::translate_llm::file(d))?)).await
+}
+
+#[tauri::command]
+pub async fn translate_high(app: tauri::AppHandle, to: String, texts: Vec<String>) -> CmdResult<Vec<String>> {
+    off_thread(&app, move |d| crate::translate_llm::translate(d, &to, &texts)).await
+}
+
+#[tauri::command]
+pub fn translate_high_stop() {
+    crate::translate_llm::stop();
+}
+
 fn save(dir: &Path, chapter_id: i64, to: &str, body: &str) -> Result<()> {
     let path = dir.join(format!("{chapter_id}-{}.json", plain(to)?));
     std::fs::create_dir_all(dir)?;

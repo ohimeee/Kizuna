@@ -36,7 +36,7 @@ describe("translate", () => {
 
   it("stops when the reader moves on, carries on later, and saves the finished chapter", async () => {
     const paragraphs = Array.from({ length: 20 }, (_, i) => `P${i}`);
-    const o = { chapterId: 1, source: "en", to: "es", paragraphs, from: () => 0 };
+    const o = { chapterId: 1, source: "en", to: "es", high: false, paragraphs, from: () => 0 };
     let calls = 0;
     await translateRest({ ...o, wanted: () => calls++ < 1 });
     expect(saved.size).toBe(0);

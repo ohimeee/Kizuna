@@ -190,6 +190,12 @@ export const api = {
   translateDownload: (from: string, to: string) => invoke<void>("translate_download", { from, to }),
   translateDelete: (from: string, to: string) => invoke<void>("translate_delete", { from, to }),
   translateFile: (from: string, to: string, kind: string) => invoke<ArrayBuffer>("translate_file", { from, to, kind }),
+  /** High quality: one big model for every language (translate_llm.rs), on strong phones only. */
+  translateHighStatus: () => invoke<{ offered: boolean; here: boolean; size: number; languages: string[] }>("translate_high_status"),
+  translateHighDownload: () => invoke<void>("translate_high_download"),
+  translateHighDelete: () => invoke<void>("translate_high_delete"),
+  translateHigh: (to: string, texts: string[]) => invoke<string[]>("translate_high", { to, texts }),
+  translateHighStop: () => invoke<void>("translate_high_stop"),
   translationGet: (chapterId: number, to: string) => invoke<string | null>("translation_get", { chapterId, to }),
   translationPut: (chapterId: number, to: string, body: string) => invoke<void>("translation_put", { chapterId, to, body }),
   syncNow: () => invoke<SyncOutcome | null>("sync_now"),

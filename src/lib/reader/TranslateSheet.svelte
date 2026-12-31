@@ -27,19 +27,20 @@
     const own = baseLanguage(navigator.language);
     return [settings.values.translateTo, own].find((l) => languages.get(l)) ?? "";
   });
-  const here = $derived(!!languages.get(to)?.here);
+  const high = $derived(settings.values.translateQuality === "high" && languages.highFor(to));
+  const here = $derived(high ? !!languages.high?.here : !!languages.get(to)?.here);
   const megabytes = (l: string) => Math.round((languages.get(l)?.size ?? 0) / 1e6);
 
   async function start() {
     error = null;
     const target = to;
     try {
-      if (!here) await languages.download(target);
+      if (!here) await languages.download(high ? "high" : target);
       await settings.set("translateTo", target);
       onturn(true);
       open = false;
     } catch (e) {
-      error = `Couldn't download ${languageName(target)}: ${errorText(e)}`;
+      error = `Couldn't download it: ${errorText(e)}`;
     }
   }
 
@@ -48,7 +49,12 @@
     find = "";
     await settings.set("translateTo", l);
     // While it's on, a language that still has to be downloaded waits for the button.
-    if (on && !languages.get(l)?.here) onturn(false);
+    if (on && !here) onturn(false);
+  }
+
+  async function pickQuality(q: "fast" | "high") {
+    await settings.set("translateQuality", q);
+    if (on && !here) onturn(false);
   }
 
   async function remove(l: string) {
@@ -105,6 +111,13 @@
       </button>
     </div>
 
+    {#if languages.highFor(to)}
+      <div class="quality" role="radiogroup" aria-label="Quality">
+        {#each [["fast", "Fast"], ["high", "High quality"]] as const as [q, label] (q)}
+          <button role="radio" aria-checked={(q === "high") === high} class:on={(q === "high") === high} disabled={!!languages.downloading} onclick={() => pickQuality(q)}>{label}</button>
+        {/each}
+      </div>
+    {/if}
     {#if on && here}
       <button class="btn tonal main" onclick={() => { onturn(false); open = false; }}>Show original</button>
     {:else}
@@ -113,9 +126,12 @@
       </button>
     {/if}
     {#if error}<p class="note err" role="alert">{error}</p>
+    {:else if high}
+      <p class="note">{here ? "" : `Downloads once, ${((languages.high?.size ?? 0) / 1e9).toFixed(1)} GB, for every language. `}More accurate but slow: a chapter can take several minutes, and it uses more battery.</p>
+      {#if here && !on}<button class="btn text remove" onclick={() => remove("high")}>Delete High quality ({((languages.high?.size ?? 0) / 1e9).toFixed(1)} GB)</button>{/if}
     {:else if to && !here}<p class="note">{languageName(to)} downloads once, {megabytes(to)} MB, then works offline.</p>
     {/if}
-    <p class="note">Translated on your phone by Mozilla's open-source translator. Names and jokes can come out wrong.</p>
+    <p class="note">Translated on your phone, by {high ? "Tencent's Hy-MT3" : "Mozilla's translator"}. Names and jokes can come out wrong.</p>
   {/if}
 </Dialog>
 
@@ -145,6 +161,10 @@
   /* The side that can be changed is the filled one. */
   .to { border-color: transparent; background: var(--surface-container-highest); }
   .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .quality { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 16px; border: 1px solid var(--outline-variant); border-radius: 22px; overflow: hidden; }
+  .quality button { height: 44px; border: none; background: none; color: var(--on-surface-variant); font-weight: 500; }
+  .quality button.on { background: var(--secondary-container); color: var(--on-secondary-container); }
+  .remove { display: block; margin: 4px auto 0; }
   .main { width: 100%; height: 48px; justify-content: center; border-radius: 24px; }
   .note { margin: 12px 0 0; font-size: 13px; line-height: 1.45; text-align: center; }
   .note + .note { margin-top: 4px; }

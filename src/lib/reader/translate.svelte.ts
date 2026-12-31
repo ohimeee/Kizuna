@@ -8,6 +8,8 @@ import { translateTexts } from "./translateEngine";
 
 /** Paragraphs per call: small enough to show up quickly, and to stop when the reader moves on. */
 const BATCH = 6;
+/** High quality takes seconds per paragraph: show each as it's done. */
+const HIGH_BATCH = 1;
 /** Chapters whose work so far is remembered (the open one, the next, and a couple left halfway). */
 const MAX_JOBS = 4;
 
@@ -66,7 +68,10 @@ function jobFor(chapterId: number, to: string, paragraphs: string[]): Job {
   return job;
 }
 
-/** What's already translated of a chapter: all of it when it was finished before. */
+/** The name a language's translations are kept under: the two translators don't share. */
+export const keptAs = (to: string, high: boolean) => (high ? `${to}-hq` : to);
+
+/** What's already translated of a chapter (`to` from `keptAs`): all of it when it was finished before. */
 export async function translationSoFar(chapterId: number, to: string, paragraphs: string[]): Promise<(string | undefined)[]> {
   const job = jobFor(chapterId, to, paragraphs);
   if (job.out.every((t) => t !== undefined)) return job.out;
@@ -85,17 +90,18 @@ export async function translationSoFar(chapterId: number, to: string, paragraphs
  * batch, so scrolling on moves the work along. `wanted` false stops it (what's done is kept).
  */
 export async function translateRest(
-  o: { chapterId: number; source: string; to: string; paragraphs: string[]; from: () => number; wanted: () => boolean; onDone?: (i: number, text: string) => void },
+  o: { chapterId: number; source: string; to: string; high: boolean; paragraphs: string[]; from: () => number; wanted: () => boolean; onDone?: (i: number, text: string) => void },
 ): Promise<void> {
-  const job = jobFor(o.chapterId, o.to, o.paragraphs);
+  const kind = keptAs(o.to, o.high), run = (texts: string[]) => (o.high ? api.translateHigh(o.to, texts) : translateTexts(o.source, o.to, texts));
+  const job = jobFor(o.chapterId, kind, o.paragraphs);
   let worked = false;
   while (o.wanted()) {
-    const batch = workOrder(o.paragraphs.length, o.from(), (i) => job.out[i] !== undefined).slice(0, BATCH);
+    const batch = workOrder(o.paragraphs.length, o.from(), (i) => job.out[i] !== undefined).slice(0, o.high ? HIGH_BATCH : BATCH);
     if (!batch.length) {
-      if (worked) await api.translationPut(o.chapterId, o.to, JSON.stringify({ print: job.print, out: job.out })).catch(() => {});
+      if (worked) await api.translationPut(o.chapterId, kind, JSON.stringify({ print: job.print, out: job.out })).catch(() => {});
       return;
     }
-    const done = await translateBatch(batch.map((i) => o.paragraphs[i]), (texts) => translateTexts(o.source, o.to, texts));
+    const done = await translateBatch(batch.map((i) => o.paragraphs[i]), run);
     worked = true;
     batch.forEach((i, n) => {
       job.out[i] = done[n];
@@ -111,23 +117,32 @@ class Languages {
   downloading = $state<string | null>(null);
   /** 0..1 */
   progress = $state(0);
+  high = $state<Awaited<ReturnType<typeof api.translateHighStatus>> | null>(null);
 
   async refresh(from: string) {
     const all = await api.translateLanguages(from);
     this.from = from;
     this.all = all;
+    this.high = await api.translateHighStatus().catch(() => null);
   }
 
   get(code: string) {
     return this.all?.find((l) => l.code === code);
   }
 
+  /** Whether High quality can be picked for a language. */
+  highFor(code: string) {
+    return !!this.high?.offered && this.high.languages.includes(code);
+  }
+
+  /** A language's small translator, or with "high" the big one. */
   async download(to: string) {
     this.downloading = to;
     this.progress = 0;
     const stop = await listen<[number, number]>("translate-progress", (e) => (this.progress = e.payload[0] / Math.max(1, e.payload[1])));
     try {
-      await api.translateDownload(this.from, to);
+      if (to === "high") await api.translateHighDownload();
+      else await api.translateDownload(this.from, to);
       await this.refresh(this.from);
     } finally {
       stop();
@@ -136,7 +151,8 @@ class Languages {
   }
 
   async remove(to: string) {
-    await api.translateDelete(this.from, to);
+    if (to === "high") await api.translateHighDelete();
+    else await api.translateDelete(this.from, to);
     await this.refresh(this.from);
   }
 }

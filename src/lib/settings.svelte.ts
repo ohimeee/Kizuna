@@ -197,6 +197,8 @@ export const defaults = {
   /** Android: the language novels are translated to ("es"), and the novels that open translated. */
   translateTo: "",
   translateNovels: [] as number[],
+  /** The small translator of each language, or the big one (strong phones). */
+  translateQuality: "fast" as "fast" | "high",
 };
 
 export type Settings = typeof defaults;

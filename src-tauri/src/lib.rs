@@ -24,6 +24,7 @@ pub mod plugins;
 pub mod schedule;
 pub mod sync;
 pub mod translate;
+pub mod translate_llm;
 pub mod widget;
 mod smoke;
 
@@ -282,6 +283,11 @@ pub fn run() {
             translate::translate_download,
             translate::translate_delete,
             translate::translate_file,
+            translate::translate_high,
+            translate::translate_high_delete,
+            translate::translate_high_download,
+            translate::translate_high_status,
+            translate::translate_high_stop,
             translate::translation_get,
             translate::translation_put,
             commands::battery_allow,

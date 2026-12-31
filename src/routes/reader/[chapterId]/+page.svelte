@@ -21,7 +21,7 @@
   import { progressPercent, splitNovelParagraphs, withChapterTitle } from "$lib/reader/paragraphs";
   import { chapterText, prefetchChapterText } from "$lib/reader/chapterText";
   import TranslateSheet from "$lib/reader/TranslateSheet.svelte";
-  import { baseLanguage, languageName, RTL, translateRest, translationSoFar } from "$lib/reader/translate.svelte";
+  import { baseLanguage, keptAs, languageName, RTL, translateRest, translationSoFar } from "$lib/reader/translate.svelte";
   import { stopTranslator } from "$lib/reader/translateEngine";
   import { toast } from "$lib/components/Toasts.svelte";
   import { paragraphHtml, paragraphText, type TextHighlight } from "$lib/reader/richtext";
@@ -101,6 +101,8 @@
   let translating = $state(false);
   const translateOn = $derived(isAndroid && !!chapter && !!s.translateTo && s.translateTo !== sourceLang && s.translateNovels.includes(chapter.novelId));
   let translateGen = 0;
+  const high = $derived(s.translateQuality === "high");
+  const kept = $derived(keptAs(s.translateTo, high));
 
   async function translateOpenChapter() {
     if (!chapter) return;
@@ -109,9 +111,9 @@
     const id = chapter.id, to = s.translateTo, text = original;
     translating = true;
     try {
-      await translateRest({ chapterId: id, source: sourceLang, to, paragraphs: text, from: () => firstVisible, wanted, onDone: (i, t) => (paragraphs[i] = t) });
+      await translateRest({ chapterId: id, source: sourceLang, to, high, paragraphs: text, from: () => firstVisible, wanted, onDone: (i, t) => (paragraphs[i] = t) });
     } catch (e) {
-      if (gen === translateGen) toast(`Couldn't translate to ${languageName(to)}: ${errorText(e)}`);
+      if (gen === translateGen && isAndroid) toast(`Couldn't translate to ${languageName(to)}: ${errorText(e)}`);
     } finally {
       if (gen === translateGen) translating = false;
     }
@@ -131,7 +133,7 @@
     const at = firstVisible;
     const gen = ++translateGen;
     translating = false;
-    const done = translateOn ? await translationSoFar(chapter.id, s.translateTo, original) : [];
+    const done = translateOn ? await translationSoFar(chapter.id, kept, original) : [];
     if (gen !== translateGen) return;
     paragraphs = original.map((p, i) => done[i] ?? p);
     await tick();
@@ -141,11 +143,12 @@
   onMount(() => () => {
     translateGen++;
     stopTranslator();
+    if (high) api.translateHighStop().catch(() => {});
   });
   // Another language picked in the sheet while it's on.
   let shownIn = "";
   $effect(() => {
-    const now = translateOn ? s.translateTo : "";
+    const now = translateOn ? kept : "";
     untrack(() => {
       const changed = shownIn && now && now !== shownIn;
       shownIn = now;
@@ -159,9 +162,9 @@
     const wanted = () => translateOn && !translating && !loading && chapter?.id === from;
     try {
       const text = withChapterTitle(c.name, splitNovelParagraphs(await chapterText(c.id)));
-      await translationSoFar(c.id, s.translateTo, text);
+      await translationSoFar(c.id, kept, text);
       while (translating && chapter?.id === from) await new Promise((r) => setTimeout(r, 500));
-      await translateRest({ chapterId: c.id, source: sourceLang, to: s.translateTo, paragraphs: text, from: () => 0, wanted });
+      await translateRest({ chapterId: c.id, source: sourceLang, to: s.translateTo, high, paragraphs: text, from: () => 0, wanted });
     } catch { /* it's translated when it opens */ }
   }
 
@@ -224,7 +227,7 @@
       await font;
       if (gen !== loadGen) return;
       original = withChapterTitle(ch.name, splitNovelParagraphs(text));
-      const done = translateOn ? await translationSoFar(ch.id, s.translateTo, original) : [];
+      const done = translateOn ? await translationSoFar(ch.id, kept, original) : [];
       if (gen !== loadGen) return;
       paragraphs = original.map((p, i) => done[i] ?? p);
       loading = false;

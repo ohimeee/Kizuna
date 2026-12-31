@@ -150,6 +150,7 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
   translate_languages: () => ["es", "fr", "tl", "ar", "ko"].map((code) => ({ code, size: 24_100_000, here: languages.has(code) })),
   translate_download: (a) => new Promise((r) => setTimeout(() => { languages.add(a.to as string); r(null); }, 800)),
   // Real models, when something serves them there (else the reader shows its error).
+  translate_high_status: () => ({ offered: true, here: false, size: 1_348_432_160, languages: ["es", "fr", "tl", "ar", "ko"] }),
   translate_file: (a) => fetch(`/dev-models/${a.from}-${a.to}.${a.kind}`).then((r) => (r.ok && !r.headers.get("content-type")?.includes("html") ? r.arrayBuffer() : new ArrayBuffer(0))),
   translate_delete: (a) => { languages.delete(a.to as string); return null; },
   source_uninstall: (a) => {
