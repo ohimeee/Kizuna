@@ -39,6 +39,7 @@ class ReaderActivity : ComponentActivity() {
   private var session: ReaderSession? = null
   private var controller: ReaderController? = null
   private var step: Step? = null
+  private var translator: PageTranslator? = null
   private var controls by mutableStateOf(false)
   private var reported = false
   private var stoppedAt = 0L
@@ -67,10 +68,12 @@ class ReaderActivity : ComponentActivity() {
     // Until Compose draws its first frame.
     window.decorView.setBackgroundColor(Color.parseColor(when (session.background) { "white" -> "#FFFFFF"; "gray" -> "#6B6B6B"; else -> "#000000" }))
     turn(session.orientation)
-    val c = ReaderController(session, lifecycleScope, resources.displayMetrics.density) { what, e ->
+    val translator = PageTranslator(this) { Log.i("Kizuna", it) }
+    this.translator = translator
+    val c = ReaderController(session, lifecycleScope, resources.displayMetrics.density, { what, e ->
       Log.w("Kizuna", "reader: $what", e)
       AppLog.error(this, "reader", "$what: ${e.message ?: e}")
-    }
+    }, translator)
     controller = c
     c.open(session.start)
     val colours = readerColours(session.dark, session.theme)
@@ -182,6 +185,7 @@ class ReaderActivity : ComponentActivity() {
 
   override fun onDestroy() {
     report(if (lockDue()) "locked" else "cleared")
+    translator?.close()
     super.onDestroy()
   }
 

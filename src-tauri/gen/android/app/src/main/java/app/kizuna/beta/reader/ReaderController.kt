@@ -28,6 +28,9 @@ class ReaderPage(val index: Int) {
   var image by mutableStateOf<PageImage?>(null)
   /** Whether [image] was asked for with dark panel gaps; the page is fetched again when that changes. */
   var dark = false
+  /** The file [image] was asked for as, before translation, and the language it's shown in ("" = its own). */
+  var file = ""
+  var language = ""
   var error by mutableStateOf<String?>(null)
   /** Crop borders: the page inside its margins, once measured. */
   var inside by mutableStateOf<Rect?>(null)
@@ -71,7 +74,12 @@ class ReaderController(
   private val scope: CoroutineScope,
   private val density: Float,
   private val onError: (String, Throwable) -> Unit,
+  private val translator: PageTranslator,
 ) {
+  /** A page is being translated; and why the last try failed (shown once, until it's turned on again). */
+  var translating by mutableStateOf(false)
+    private set
+  var translateError by mutableStateOf<String?>(null)
   var chapter by mutableStateOf<LoadedChapter?>(null)
     private set
   var error by mutableStateOf<String?>(null)
@@ -158,6 +166,19 @@ class ReaderController(
       preparedFor = -1 // the next chapter's first pages too
       pump()
     }
+  }
+
+  /** Translate sheet: this title's pages in `to`, or as they are ("" = off). */
+  fun showIn(to: String) {
+    translateError = null
+    if (to.isNotEmpty() && to != session.text("translateTo", "")) {
+      session.put("translateTo", to)
+      change(JSONObject().put("setting", "translateTo").put("value", to))
+    }
+    change(JSONObject().put("setting", "translateNovels").put("value", session.translateThis(to.isNotEmpty())))
+    if (to.isEmpty()) translator.close()
+    preparedFor = -1
+    pump()
   }
 
   fun setMode(mode: String) {
@@ -387,11 +408,41 @@ class ReaderController(
     for (i in order) {
       if (fetching >= MAX_FETCHES) break
       val p = ch.pages[i]
-      if (p.fetching || (p.image != null && p.dark == session.darkPanels) || p.error != null) continue
+      // Shown in another language than wanted: its own page first, which the translator then takes.
+      val right = p.dark == session.darkPanels && (p.language.isEmpty() || p.language == session.translateTo)
+      if (p.fetching || (p.image != null && right) || p.error != null) continue
       fetching++
       fetch(ch, p)
     }
     if (view.width > 0) start(ch, if (session.paged) wantedPages(ch) else wantedStrips(ch))
+    translateNext(ch)
+  }
+
+  /** One page at a time: the one on screen, the next few, then the one before. */
+  private fun translateNext(ch: LoadedChapter) {
+    val to = session.translateTo
+    if (to.isEmpty() || translating || translateError != null) return
+    val order = (current..minOf(ch.pages.lastIndex, current + TRANSLATE_AHEAD)) + listOf(current - 1).filter { it >= 0 }
+    val p = order.map { ch.pages[it] }.firstOrNull { it.image != null && !it.fetching && it.error == null && it.language != to } ?: return
+    val file = p.file
+    translating = true
+    launchInChapter {
+      try {
+        val out = translator.translate(file, session.sourceLanguage, to)
+        if (p.file == file && session.translateTo == to) {
+          if (out != null) swap(p, withContext(Dispatchers.IO) { PageImage(out) })
+          p.language = to
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        onError("translating page ${p.index + 1} of chapter ${ch.id}", e)
+        if (session.translateTo == to) translateError = e.message ?: "Couldn't translate this page"
+      } finally {
+        translating = false
+      }
+      pump()
+    }
   }
 
   private fun fetch(ch: LoadedChapter, p: ReaderPage) {
@@ -400,17 +451,19 @@ class ReaderController(
     val refetch = p.refetched && p.image == null
     launchInChapter {
       try {
-        val img = withContext(Dispatchers.IO) {
+        val (file, img) = withContext(Dispatchers.IO) {
           try {
-            PageImage(ReaderNative.pagePath(ch.id, p.index, dark, refetch))
+            ReaderNative.pagePath(ch.id, p.index, dark, refetch).let { it to PageImage(it) }
           } catch (e: CancellationException) {
             throw e
           } catch (_: Exception) {
             delay(800) // one more try: a timeout, a reset, or a damaged cached file
-            PageImage(ReaderNative.pagePath(ch.id, p.index, dark, true))
+            ReaderNative.pagePath(ch.id, p.index, dark, true).let { it to PageImage(it) }
           }
         }
         p.dark = dark
+        p.file = file
+        p.language = ""
         swap(p, img)
       } catch (e: CancellationException) {
         throw e
@@ -645,6 +698,7 @@ class ReaderController(
     const val MAX_FETCHES = 3
     const val MAX_DECODES = 2
     const val FETCH_AHEAD = 8
+    const val TRANSLATE_AHEAD = 4
     const val NEXT_PRELOAD_PAGES = 3
     /** Source rows per strip in paged modes: most pages are one strip. */
     const val PAGED_ROWS = 4096

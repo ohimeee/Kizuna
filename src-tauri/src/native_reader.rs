@@ -337,6 +337,25 @@ pub extern "system" fn Java_app_kizuna_beta_reader_ReaderNative_change<'l>(mut e
     }
 }
 
+/// ReaderNative.translate: see `translate::pages`. Blocks (a download as long as it takes).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_kizuna_beta_reader_ReaderNative_translate<'l>(mut env: JNIEnv<'l>, _c: JClass<'l>, ask: JString<'l>) -> jstring {
+    let ask: String = env.get_string(&ask).map(Into::into).unwrap_or_default();
+    let r = serde_json::from_str(&ask).map_err(Into::into).and_then(|v| crate::translate::pages(app()?, &v));
+    reply(&mut env, r)
+}
+
+/// ReaderNative.asset: a file for the hidden page that translates (`translate::page_asset`), or null.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_kizuna_beta_reader_ReaderNative_asset<'l>(mut env: JNIEnv<'l>, _c: JClass<'l>, path: JString<'l>) -> jni::sys::jbyteArray {
+    let path: String = env.get_string(&path).map(Into::into).unwrap_or_default();
+    app()
+        .ok()
+        .and_then(|a| crate::translate::page_asset(a, &path))
+        .and_then(|b| env.byte_array_from_slice(&b).ok())
+        .map_or(std::ptr::null_mut(), |a| a.into_raw())
+}
+
 /// ReaderNative.closed: the reader is done; `result` goes back to the waiting web side.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_kizuna_beta_reader_ReaderNative_closed<'l>(mut env: JNIEnv<'l>, _c: JClass<'l>, result: JString<'l>) {

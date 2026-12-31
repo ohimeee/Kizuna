@@ -112,6 +112,7 @@ object ReaderIcons {
   val Previous by lazy { icon("M6 6h2v12H6zm3.5 6l8.5 6V6z") }
   val Next by lazy { icon("M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z") }
   val ToTop by lazy { symbol("M190-780q-13 0-21.5-8.5T160-810q0-13 8.5-21.5T190-840h580q13 0 21.5 8.5T800-810q0 13-8.5 21.5T770-780H190Zm268.5 651.5Q450-137 450-150v-454L350-504q-9 9-21.5 9t-21.5-9q-9-9-9-21.5t9-21.5l152-152q5-5 10-7t11-2q6 0 11 2t10 7l147 147q9 9 9 21.5t-9 21.5q-9 9-21 9.5t-21-8.5l-96-96v454q0 13-8.5 21.5T480-120q-13 0-21.5-8.5Z") }
+  val Translate by lazy { symbol("m584-197-38 98q-3 8-10.5 13.5T519-80q-16 0-25-13t-3-28l160-415q4-11 13.5-17.5T685-560h29q11 0 20.5 6.5T748-536l160 415q6 15-3 28t-25 13q-10 0-17.5-5.5T852-100l-38-97H584ZM363-401 183-222q-9 8-21 8.5t-21-8.5q-9-9-9-21t9-21l180-180q-51-53-85.5-107.5T183-660h65q16 43 43.5 85t72.5 88q46-48 85-117.5T505-740H70q-13 0-21.5-8.5T40-770q0-13 8.5-21.5T70-800h260v-50q0-13 8.5-21.5T360-880q13 0 21.5 8.5T390-850v50h260q13 0 21.5 8.5T680-770q0 13-8.5 21.5T650-740h-83q-17 78-61.5 159.5T406-443l102 104-24 63-121-125Zm242 149h188l-94-248-94 248Z") }
   val Here by lazy { symbol("M450-72v-45q-137-14-228-105T117-450H72q-13 0-21.5-8.5T42-480q0-13 8.5-21.5T72-510h45q14-137 105-228t228-105v-45q0-13 8.5-21.5T480-918q13 0 21.5 8.5T510-888v45q137 14 228 105t105 228h45q13 0 21.5 8.5T918-480q0 13-8.5 21.5T888-450h-45q-14 137-105 228T510-117v45q0 13-8.5 21.5T480-42q-13 0-21.5-8.5T450-72Zm244.5-193.5Q784-355 784-480t-89.5-214.5Q605-784 480-784t-214.5 89.5Q176-605 176-480t89.5 214.5Q355-176 480-176t214.5-89.5Zm-321-108Q330-417 330-480t43.5-106.5Q417-630 480-630t106.5 43.5Q630-543 630-480t-43.5 106.5Q543-330 480-330t-106.5-43.5ZM544-416q26-26 26-64t-26-64q-26-26-64-26t-64 26q-26 26-26 64t26 64q26 26 64 26t64-26Zm-64-64Z") }
 }
 
@@ -132,7 +133,7 @@ private class SheetDrag {
  * bottom ones have a handle and can be dragged down to close.
  */
 @Composable
-private fun Panel(onClose: () -> Unit, size: Modifier, side: Boolean = false, shade: Color = Color(0x99000000), content: @Composable ColumnScope.() -> Unit) {
+internal fun Panel(onClose: () -> Unit, size: Modifier, side: Boolean = false, shade: Color = Color(0x99000000), content: @Composable ColumnScope.() -> Unit) {
   BackHandler(onBack = onClose)
   val shown = remember { Animatable(0f) }
   LaunchedEffect(Unit) { shown.animateTo(1f, tween(200)) }

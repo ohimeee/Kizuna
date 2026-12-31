@@ -54,6 +54,7 @@
   let title = $state("");
   let sourceId = $state("");
   let baseUrl = $state<string | null>(null); // manga plugins store site paths
+  let sourceLang: string | null = null; // Translate reads the pages in it
   let pages = $state<MangaPageRef[]>([]);
   let loading = $state(true);
   let error = $state<string | null>(null);
@@ -132,6 +133,8 @@
         favorite = view.novel.favorite;
         sourceId = view.novel.sourceId;
         baseUrl = view.source?.baseUrl ?? null;
+        sourceLang = view.source?.lang ?? (isAndroid ? ((await mangaApi.sourcesCached().catch(() => null))?.[sourceId]?.lang ?? null) : null);
+        if (gen !== loadGen) return;
       }
       if (native) return void readNatively(ch);
       // Fetched ahead while the previous chapter was ending (see prepareNext), or now.
@@ -174,7 +177,7 @@
     appLock.nativeReaderOpened();
     let result;
     try {
-      result = await openNativeReader(nativeSession(title, ch, order, skipRules, isHidden, s, mode, { baseUrl, favorite }));
+      result = await openNativeReader(nativeSession(title, ch, order, skipRules, isHidden, s, mode, { baseUrl, favorite, lang: sourceLang }));
     } catch (e) {
       console.warn("native reader", e);
       appLock.nativeReaderClosed(false);

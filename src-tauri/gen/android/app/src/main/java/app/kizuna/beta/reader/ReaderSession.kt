@@ -3,6 +3,7 @@ package app.kizuna.beta.reader
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** What the web side worked out before opening the reader (src/lib/reader/nativeReader.ts). */
@@ -100,6 +101,20 @@ class ReaderSession(json: String) {
   val background: String get() = text("mangaBackground", "black")
   /** The white space around and between the panels turned dark; never tied to the app's theme. */
   val darkPanels: Boolean get() = text("mangaPanels", "light") == "dark"
+  /** The language this title's pages are in. */
+  val sourceLanguage: String = o.optString("sourceLanguage", "en")
+  /** The language its pages are shown in; "" = as they are. */
+  val translateTo: String get() {
+    val to = text("translateTo", "")
+    return if (to.isEmpty() || to == sourceLanguage || !translated) "" else to
+  }
+  private val translated: Boolean get() = s.optJSONArray("translateNovels")?.let { a -> (0 until a.length()).any { a.optLong(it) == novelId } } == true
+  /** Shows this title's pages translated, or as they are; returns the setting to save. */
+  fun translateThis(on: Boolean): JSONArray {
+    val old = s.optJSONArray("translateNovels") ?: JSONArray()
+    val ids = (0 until old.length()).map { old.optLong(it) }.filter { it != novelId } + if (on) listOf(novelId) else emptyList()
+    return JSONArray(ids).also { put("translateNovels", it) }
+  }
   val pageGap: Boolean get() = on("mangaPageGap")
   val maxWidth: Int get() = number("mangaMaxWidth", 900)
   val orientation: String get() = text("mangaOrientation", "free")

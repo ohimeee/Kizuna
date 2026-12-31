@@ -12,6 +12,8 @@ object ReaderNative {
   @JvmStatic private external fun pageAction(id: Long, index: Int, action: String, stem: String): String
   /** Saves a change made in the reader (native_reader.rs `change`). */
   @JvmStatic external fun change(what: String)
+  @JvmStatic private external fun translate(ask: String): String
+  @JvmStatic private external fun asset(path: String): ByteArray?
   /** Ends the web side's wait: call once, after the last progress save. */
   @JvmStatic external fun closed(result: String)
 
@@ -30,6 +32,26 @@ object ReaderNative {
 
   /** "save", "share" or "cover"; returns what to tell the user ("" = nothing). */
   fun doWithPage(id: Long, index: Int, action: String, stem: String): String = answer(pageAction(id, index, action, stem)).getString("message")
+
+  /** `size`: bytes still to download, page models included. */
+  class Language(val code: String, val size: Long, val here: Boolean)
+
+  fun translateLanguages(from: String): List<Language> {
+    val all = answer(translate(JSONObject().put("do", "languages").put("from", from).toString())).getJSONArray("languages")
+    return List(all.length()) { i -> all.getJSONObject(i).let { Language(it.getString("code"), it.getLong("size"), it.getBoolean("here")) } }
+  }
+
+  /** Answers when everything is on the phone; [translateProgress] says how far it is. */
+  fun translateDownload(from: String, to: String) {
+    answer(translate(JSONObject().put("do", "download").put("from", from).put("to", to).toString()))
+  }
+
+  fun translateProgress(): Int = answer(translate("{\"do\":\"progress\"}")).getInt("percent")
+
+  fun translatePlan(from: String, to: String): String =
+    answer(translate(JSONObject().put("do", "plan").put("from", from).put("to", to).toString())).toString()
+
+  fun assetOrNull(path: String): ByteArray? = asset(path)
 
   private fun answer(json: String): JSONObject {
     val o = JSONObject(json)

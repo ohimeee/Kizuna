@@ -1,0 +1,54 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Page translator</title>
+<script>
+  // Runs in a hidden WebView of Android's native manga reader (PageTranslator.kt), which answers
+  // /model/... and /page/... itself. `host` is its JavaScript interface.
+  const worker = new Worker("/translate/manga-worker.js");
+  const waiting = new Map();
+  let next = 1;
+  worker.onmessage = ({ data }) => { waiting.get(data.id)?.(data); waiting.delete(data.id); };
+  worker.onerror = (e) => host.broken(e.message || "The translator stopped");
+  const ask = (m, move = []) => new Promise((ok, no) => {
+    const id = next++;
+    waiting.set(id, (r) => (r.error ? no(new Error(r.error)) : ok(r)));
+    worker.postMessage({ id, ...m }, move);
+  });
+  const file = async (path) => {
+    const r = await fetch(path);
+    if (!r.ok) throw new Error("Missing: " + path);
+    return r.arrayBuffer();
+  };
+
+  /** `plan`: translate.rs `pages`, "plan". */
+  async function load(plan) {
+    try {
+      const steps = [];
+      for (const s of plan.steps) {
+        const at = `/model/${s.from}_${s.to}/`;
+        const [model, lex, ...vocabs] = await Promise.all(["model", "lex", ...s.vocabs].map((n) => file(at + n)));
+        steps.push({ from: s.from, to: s.to, model, lex, vocabs });
+      }
+      const [detect, lines, read] = await Promise.all(["detect", "lines", plan.read].map((n) => file("/model/pages/" + n)));
+      const letters = await (await fetch(`/translate/letters-${plan.read}.json`)).json();
+      await ask({ load: { detect, lines, read, letters, from: plan.from, to: plan.to, steps } }, [detect, lines, read]);
+      host.ready();
+    } catch (e) {
+      host.broken(String(e?.message ?? e));
+    }
+  }
+
+  async function translate(id) {
+    try {
+      const page = await file("/page/" + id);
+      const r = await ask({ page }, [page]);
+      if (!r.page) return host.done(id, "", JSON.stringify(r.ms));
+      const reader = new FileReader();
+      reader.onload = () => host.done(id, reader.result.slice(reader.result.indexOf(",") + 1), JSON.stringify(r.ms));
+      reader.readAsDataURL(new Blob([r.page]));
+    } catch (e) {
+      host.failed(id, String(e?.message ?? e));
+    }
+  }
+  host.loaded();
+</script>

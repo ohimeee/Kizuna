@@ -5,6 +5,7 @@ import { api, type Chapter } from "$lib/api";
 import { missingBetween, neighbour, type SkipRules } from "./chapterNav";
 import { relativeDay } from "$lib/format";
 import { webUrl } from "$lib/webUrl";
+import { baseLanguage } from "./language";
 import { dayKey } from "$lib/stats";
 import type { settings } from "$lib/settings.svelte";
 
@@ -17,7 +18,7 @@ const READER_SETTINGS = [
   "mangaTapWebtoon", "mangaTapPaged", "mangaTapInvert", "mangaBackground", "mangaPanels", "mangaPageGap", "mangaMaxWidth",
   "mangaDim", "mangaGrayscale", "mangaInvert", "mangaFlash", "mangaColorFilter", "mangaFilterColor",
   "mangaFilterAlpha", "mangaFilterBlend", "mangaOrientation", "volumeKeys", "volumeKeysInverted",
-  "readerSkipRead", "readerSkipFiltered", "readerSkipDuplicates",
+  "readerSkipRead", "readerSkipFiltered", "readerSkipDuplicates", "translateTo", "translateNovels",
 ] as const satisfies readonly (keyof Settings)[];
 
 type Row = { id: number; read: boolean; chapterNumber: number };
@@ -53,7 +54,7 @@ export function nativeSession(
   hidden: (c: Chapter) => boolean,
   s: Settings,
   mode: NativeMode,
-  { baseUrl, favorite }: { baseUrl: string | null; favorite: boolean },
+  { baseUrl, favorite, lang }: { baseUrl: string | null; favorite: boolean; lang?: string | null },
 ) {
   const { trail, start } = chapterTrail(order, chapter.id, rules, hidden);
   const list = trail.length ? trail : [chapter];
@@ -73,6 +74,8 @@ export function nativeSession(
     /** Minutes in the background before the app lock applies; -1 = app lock off. */
     lockAfterMinutes: s.appLock ? s.appLockAfter : -1,
     mode,
+    /** For Translate; an "all languages" source counts as English. */
+    sourceLanguage: baseLanguage(lang),
     settings: Object.fromEntries(READER_SETTINGS.map((k) => [k, s[k]])),
   };
 }

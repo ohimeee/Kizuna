@@ -65,6 +65,174 @@ fn files_for(list: &[Record], from: &str, to: &str) -> Vec<Record> {
     if has("model") && has("lex") && (has("vocab") || (has("srcvocab") && has("trgvocab"))) { files } else { vec![] }
 }
 
+/// What reading a comic page takes besides the translation: the bubble finder, the line finder and a
+/// reader for the language's letters. Fixed versions (all Apache 2.0), checked against their hashes.
+struct PageFile {
+    name: &'static str,
+    url: &'static str,
+    hash: &'static str,
+    size: u64,
+}
+const DETECT: PageFile = PageFile {
+    name: "detect",
+    url: "https://huggingface.co/ogkalu/comic-text-and-bubble-detector/resolve/16e8a622f91fabc6b5b65c96d32d1183f8843546/detector-v4-s_int8.onnx",
+    hash: "5fe9e4f576e49d4e7e8b0e029d6d3cdc252abd4694113e1cae120e62c931ea79",
+    size: 11_120_765,
+};
+const LINES: PageFile = PageFile {
+    name: "lines",
+    url: "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx/resolve/e6f4fa85f00e168c862bc462aebca69eef9b3d3d/inference.onnx",
+    hash: "a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d",
+    size: 4_826_518,
+};
+const LATIN: PageFile = PageFile {
+    name: "latin",
+    url: "https://huggingface.co/PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx/resolve/89d3a50e2c27e2e7cceeab0e944c25c807d5db4f/inference.onnx",
+    hash: "7888113072263cb471b93f66dd5e2ad70548dc526fa1ace760d0d973dd121498",
+    size: 8_042_023,
+};
+const KOREAN: PageFile = PageFile {
+    name: "korean",
+    url: "https://huggingface.co/PaddlePaddle/korean_PP-OCRv5_mobile_rec_onnx/resolve/5c6f574b8e2230adf4287b33e736d71b9fabd28e/inference.onnx",
+    hash: "92f0b7785e64fc9090106a241cf4c1eb97472824558272751b88a2a4476d3a08",
+    size: 13_418_787,
+};
+const CJK: PageFile = PageFile {
+    name: "cjk",
+    url: "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/resolve/ed152b8b495f84de93cda5709d768548a9127622/inference.onnx",
+    hash: "da72dc72ca4dc220df0dfde68c1dedc31c58d3e76a25871122e5056227d50092",
+    size: 16_534_782,
+};
+/// Written with the letters LATIN knows.
+const LATIN_LANGUAGES: [&str; 31] = [
+    "af", "az", "bs", "ca", "cs", "da", "de", "en", "es", "et", "eu", "fi", "fr", "gl", "hr", "hu", "id", "is", "it", "lt", "lv", "ms", "nb",
+    "nl", "pl", "pt", "ro", "sk", "sl", "sv", "tl",
+];
+
+/// The reader for pages in `lang`; None when there's none.
+fn page_reader(lang: &str) -> Option<PageFile> {
+    match lang {
+        "ja" | "zh-Hans" | "zh-Hant" => Some(CJK),
+        "ko" => Some(KOREAN),
+        "tr" | "sq" | "vi" => Some(LATIN),
+        l if LATIN_LANGUAGES.contains(&l) => Some(LATIN),
+        _ => None,
+    }
+}
+
+/// The models a translation goes through: straight, or by way of English.
+fn steps<'a>(list: &[Record], from: &'a str, to: &'a str) -> Vec<(&'a str, &'a str)> {
+    let have = |a: &str, b: &str| !files_for(list, a, b).is_empty();
+    if have(from, to) {
+        vec![(from, to)]
+    } else if from != "en" && to != "en" && have(from, "en") && have("en", to) {
+        vec![(from, "en"), ("en", to)]
+    } else {
+        vec![]
+    }
+}
+
+/// Everything comic pages can be translated to, with what's still to download.
+fn page_languages(dir: &Path, from: &str) -> Result<Vec<Language>> {
+    let reader = page_reader(from).context("Pages in this language can't be read yet")?;
+    let list = list(dir)?;
+    let missing: u64 = [&DETECT, &LINES, &reader].iter().filter(|f| !dir.join("pages").join(f.name).is_file()).map(|f| f.size).sum();
+    let mut codes: Vec<&str> = list.iter().map(|r| r.target_language.as_str()).filter(|t| *t != from).collect();
+    codes.sort();
+    codes.dedup();
+    let mut out = vec![];
+    for to in codes {
+        let way = steps(&list, from, to);
+        if way.is_empty() {
+            continue;
+        }
+        let mut size = missing;
+        for (a, b) in way {
+            if !pair_dir(dir, a, b)?.is_dir() {
+                size += files_for(&list, a, b).iter().map(|r| r.attachment.size).sum::<u64>();
+            }
+        }
+        out.push(Language { code: to.into(), size, here: size == 0 });
+    }
+    Ok(out)
+}
+
+fn download_pages(dir: &Path, from: &str, to: &str, progress: impl Fn(u64, u64)) -> Result<()> {
+    let reader = page_reader(from).context("Pages in this language can't be read yet")?;
+    let total = page_languages(dir, from)?.iter().find(|l| l.code == to).context("there's no translation for this language")?.size;
+    let mut before = 0;
+    for (a, b) in steps(&list(dir)?, from, to) {
+        if !pair_dir(dir, a, b)?.is_dir() {
+            let size: u64 = files_for(&list(dir)?, a, b).iter().map(|r| r.attachment.size).sum();
+            download(dir, a, b, |done, _| progress(before + done, total))?;
+            before += size;
+        }
+    }
+    let folder = dir.join("pages");
+    std::fs::create_dir_all(&folder)?;
+    let client = client()?;
+    for f in [&DETECT, &LINES, &reader] {
+        let path = folder.join(f.name);
+        if path.is_file() {
+            continue;
+        }
+        let data = fetch(&client, f.url, f.hash, f.size, |done| progress(before + done, total))?;
+        let part = path.with_extension("part");
+        std::fs::write(&part, data)?;
+        std::fs::rename(&part, &path)?;
+        before += f.size;
+    }
+    Ok(())
+}
+
+/// The manga reader's Translate, asked over JNI (native_reader.rs): `{do: "languages" | "download" |
+/// "progress" | "plan", from, to}`.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn pages(app: &tauri::AppHandle, ask: &serde_json::Value) -> Result<serde_json::Value> {
+    use serde_json::json;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static PROGRESS: AtomicU32 = AtomicU32::new(0);
+    let dir = app.path().app_data_dir()?.join("translate");
+    let (from, to) = (ask["from"].as_str().unwrap_or("en"), ask["to"].as_str().unwrap_or(""));
+    Ok(match ask["do"].as_str().unwrap_or("") {
+        "languages" => json!({ "languages": page_languages(&dir, from)? }),
+        "progress" => json!({ "percent": PROGRESS.load(Ordering::Relaxed) }),
+        "download" => {
+            PROGRESS.store(0, Ordering::Relaxed);
+            download_pages(&dir, from, to, |done, total| PROGRESS.store((done * 100 / total.max(1)) as u32, Ordering::Relaxed))?;
+            json!({})
+        }
+        // What the page's worker has to load.
+        "plan" => {
+            let reader = page_reader(from).context("Pages in this language can't be read yet")?;
+            let steps: Vec<_> = steps(&list(&dir)?, from, to)
+                .into_iter()
+                .map(|(a, b)| {
+                    let vocabs: Vec<&str> = ["vocab", "srcvocab", "trgvocab"].into_iter().filter(|v| dir.join(format!("{a}_{b}")).join(v).is_file()).collect();
+                    json!({ "from": a, "to": b, "vocabs": vocabs })
+                })
+                .collect();
+            json!({ "from": from, "to": to, "read": reader.name, "steps": steps })
+        }
+        other => anyhow::bail!("unknown request {other}"),
+    })
+}
+
+/// A file for the reader's hidden page: the app's own `/translate/...` and `/fonts/...`, or
+/// `/model/<pair or "pages">/<name>` from the downloaded models.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn page_asset(app: &tauri::AppHandle, path: &str) -> Option<Vec<u8>> {
+    if let Some(rest) = path.strip_prefix("/model/") {
+        let (folder, name) = rest.split_once('/')?;
+        let ok = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+        return (ok(folder) && ok(name)).then(|| std::fs::read(app.path().app_data_dir().ok()?.join("translate").join(folder).join(name)).ok())?;
+    }
+    if !path.starts_with("/translate/") && !path.starts_with("/fonts/") {
+        return None;
+    }
+    app.asset_resolver().get(path.to_string()).map(|a| a.bytes)
+}
+
 fn client() -> Result<reqwest::blocking::Client> {
     Ok(reqwest::blocking::Client::builder().connect_timeout(Duration::from_secs(20)).timeout(Duration::from_secs(600)).build()?)
 }
@@ -114,8 +282,27 @@ fn languages(dir: &Path, from: &str) -> Result<Vec<Language>> {
         .collect()
 }
 
-fn download(dir: &Path, from: &str, to: &str, progress: impl Fn(u64, u64)) -> Result<()> {
+/// Downloads a file whose size and hash are known; `progress` gets the bytes so far.
+fn fetch(client: &reqwest::blocking::Client, url: &str, hash: &str, size: u64, progress: impl Fn(u64)) -> Result<Vec<u8>> {
     use std::io::Read;
+    let mut response = client.get(url).send().and_then(|r| r.error_for_status()).context("the download failed")?;
+    let mut data = Vec::with_capacity(size as usize);
+    let mut buf = vec![0u8; 256 * 1024];
+    loop {
+        let n = response.read(&mut buf).context("the download was interrupted")?;
+        if n == 0 {
+            break;
+        }
+        data.extend_from_slice(&buf[..n]);
+        ensure!(data.len() as u64 <= size, "the download isn't what was expected");
+        progress(data.len() as u64);
+    }
+    let got: String = Sha256::digest(&data).iter().map(|b| format!("{b:02x}")).collect();
+    ensure!(got == hash, "the download was damaged; try again");
+    Ok(data)
+}
+
+fn download(dir: &Path, from: &str, to: &str, progress: impl Fn(u64, u64)) -> Result<()> {
     let files = files_for(&list(dir)?, from, to);
     ensure!(!files.is_empty(), "there's no translation for this language");
     let total: u64 = files.iter().map(|f| f.attachment.size).sum();
@@ -125,21 +312,9 @@ fn download(dir: &Path, from: &str, to: &str, progress: impl Fn(u64, u64)) -> Re
     let client = client()?;
     let mut done = 0;
     for f in &files {
-        let mut response = client.get(format!("{FILES}{}", f.attachment.location)).send().and_then(|r| r.error_for_status()).context("the download failed")?;
-        let mut data = Vec::with_capacity(f.attachment.size as usize);
-        let mut buf = vec![0u8; 256 * 1024];
-        loop {
-            let n = response.read(&mut buf).context("the download was interrupted")?;
-            if n == 0 {
-                break;
-            }
-            data.extend_from_slice(&buf[..n]);
-            ensure!(data.len() as u64 <= f.attachment.size, "the download doesn't match Mozilla's list");
-            done += n as u64;
-            progress(done, total);
-        }
-        let hash: String = Sha256::digest(&data).iter().map(|b| format!("{b:02x}")).collect();
-        ensure!(hash == f.attachment.hash, "the download was damaged; try again");
+        let a = &f.attachment;
+        let mut data = fetch(&client, &format!("{FILES}{}", a.location), &a.hash, a.size, |n| progress(done + n, total))?;
+        done += a.size;
         if f.attachment.location.ends_with(".zst") {
             data = zstd::stream::decode_all(&data[..])?;
         }
@@ -261,6 +436,37 @@ mod tests {
         assert_eq!(got.len(), 4);
         assert!(got.iter().all(|f| f.version == "3.1"));
         assert!(files_for(&list[..3], "en", "ko").is_empty()); // not all of its files
+    }
+
+    #[test]
+    fn goes_through_english_when_it_must() {
+        let r = |a: &str, b: &str| {
+            ["model", "lex", "vocab"].map(|t| Record {
+                source_language: a.into(),
+                target_language: b.into(),
+                version: "3.0".into(),
+                file_type: t.into(),
+                filter: String::new(),
+                attachment: Attachment { location: String::new(), hash: String::new(), size: 1 },
+            })
+        };
+        let list: Vec<Record> = [r("ja", "en"), r("en", "es")].into_iter().flatten().collect();
+        assert_eq!(steps(&list, "en", "es"), [("en", "es")]);
+        assert_eq!(steps(&list, "ja", "es"), [("ja", "en"), ("en", "es")]);
+        assert!(steps(&list, "es", "ja").is_empty());
+        assert!(page_reader("ja").is_some_and(|f| f.name == "cjk") && page_reader("en").is_some_and(|f| f.name == "latin") && page_reader("ar").is_none());
+    }
+
+    /// The page models: `cargo test --lib pages_live -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn pages_live() {
+        let dir = temp("pages-live");
+        let size = |d: &Path| page_languages(d, "en").unwrap().into_iter().find(|l| l.code == "es").unwrap();
+        println!("English to Spanish: {:.0} MB", size(&dir).size as f64 / 1e6);
+        download_pages(&dir, "en", "es", |_, _| {}).unwrap();
+        assert!(size(&dir).here);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Downloads Filipino from Mozilla: `cargo test --lib translate_live -- --ignored --nocapture`.

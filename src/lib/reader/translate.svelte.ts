@@ -22,15 +22,7 @@ export function languageName(code: string): string {
   }
 }
 
-/** A source's language as the models name it ("en-US" -> "en"); English when it isn't one. */
-export function baseLanguage(lang: string | null | undefined): string {
-  const l = (lang ?? "").toLowerCase();
-  if (/^zh/.test(l)) return /hant|tw|hk|mo/.test(l) ? "zh-Hant" : "zh-Hans";
-  const base = l.split(/[-_]/)[0];
-  if (base === "fil") return "tl";
-  if (base === "no") return "nb";
-  return /^[a-z]{2,3}$/.test(base) && base !== "all" ? base : "en";
-}
+export { baseLanguage } from "./language";
 
 /** Whether a saved translation belongs to this text (the site may have edited the chapter). */
 export function fingerprint(paragraphs: string[]): string {

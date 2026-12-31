@@ -71,6 +71,10 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
+import android.widget.Toast
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -84,7 +88,7 @@ import kotlin.math.roundToInt
 /** What the volume keys and tap zones do: 1 = later in the chapter, -1 = earlier. */
 typealias Step = (Int) -> Unit
 
-private enum class Sheet { Chapters, Settings }
+private enum class Sheet { Chapters, Settings, Translate }
 
 /** The page images' colours: grayscale and invert. */
 private fun pagePaint(grayscale: Boolean, invert: Boolean) = Paint(Paint.FILTER_BITMAP_FLAG).apply {
@@ -238,6 +242,7 @@ fun ReaderScreen(
       TopBar(
         session.title, c.entry.name, Modifier.align(Alignment.TopCenter),
         { onLeave("back", c.entry.id) }, { scope.launch { openWebPage(context, c.entry.id, session) } }, { sheet = Sheet.Settings },
+        session.translateTo.isNotEmpty(), { sheet = Sheet.Translate },
       )
     }
     when (sheet) {
@@ -248,8 +253,12 @@ fun ReaderScreen(
         if (at >= 0) c.open(at) else onLeave("reopen", id)
       }) { sheet = null }
       Sheet.Settings -> SettingsSheet(c, session, { onLeave("reopen", c.entry.id) }) { sheet = null }
+      Sheet.Translate -> TranslateSheet(c, session) { sheet = null }
       null -> {}
     }
+    // Said once; turning Translate on again tries again.
+    val failed = c.translateError
+    LaunchedEffect(failed) { if (failed != null) Toast.makeText(context, "Couldn't translate: $failed", Toast.LENGTH_LONG).show() }
     val page = held
     if (page != null && ch != null) PageMenu(c, session, ch, page) { held = null }
   }
@@ -497,7 +506,7 @@ private fun EndCard(c: ReaderController, ch: LoadedChapter, ink: Color) {
 }
 
 @Composable
-private fun TopBar(title: String, chapter: String, modifier: Modifier, onBack: () -> Unit, onWebView: () -> Unit, onSettings: () -> Unit) {
+private fun TopBar(title: String, chapter: String, modifier: Modifier, onBack: () -> Unit, onWebView: () -> Unit, onSettings: () -> Unit, translated: Boolean, onTranslate: () -> Unit) {
   Row(
     modifier.fillMaxWidth().background(Bar).pointerInput(Unit) { detectTapGestures { } }.statusBarsPadding().padding(4.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -507,6 +516,7 @@ private fun TopBar(title: String, chapter: String, modifier: Modifier, onBack: (
       Text(title, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp)
       Text(chapter, color = Faint, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
     }
+    IconButton(onTranslate) { Icon(ReaderIcons.Translate, "Translate", tint = if (translated) MaterialTheme.colorScheme.primary else Ink) }
     IconAction(ReaderIcons.Browser, "Open in WebView", onClick = onWebView)
     IconAction(ReaderIcons.Settings, "Reader settings", onClick = onSettings)
   }
@@ -520,7 +530,7 @@ private fun BottomBar(c: ReaderController, session: ReaderSession, ch: LoadedCha
       .navigationBarsPadding().padding(horizontal = 12.dp, vertical = 4.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    Text("${c.current + 1} / ${ch.pages.size}", color = Ink, fontSize = 13.sp)
+    Text("${c.current + 1} / ${ch.pages.size}${if (c.translating) " · Translating…" else ""}", color = Ink, fontSize = 13.sp)
     if (ch.pages.size > 1) {
       // Right to left: the slider runs the way the pages do.
       CompositionLocalProvider(LocalLayoutDirection provides if (session.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
