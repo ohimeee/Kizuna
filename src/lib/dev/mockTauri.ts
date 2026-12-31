@@ -150,6 +150,8 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
   translate_languages: () => ["es", "fr", "tl", "ar", "ko"].map((code) => ({ code, size: 24_100_000, here: languages.has(code) })),
   translate_download: (a) => new Promise((r) => setTimeout(() => { languages.add(a.to as string); r(null); }, 800)),
   // Real models, when something serves them there (else the reader shows its error).
+  translate_storage: () => [...[...languages].map((l) => ({ name: `en_${l}`, kind: "fast", size: 36_400_000 })), { name: "hy-mt3-q4.gguf", kind: "high", size: 1_348_432_160 }, { name: "pages", kind: "pages", size: 23_989_306 }],
+  translate_storage_delete: (a) => { languages.delete(String(a.name).slice(3)); return null; },
   translate_high_status: () => ({ offered: true, here: true, size: 1_348_432_160, languages: ["es", "fr", "tl", "ar", "ko"] }),
   // Slow, as the real one: a second a request.
   translate_high: (a) => new Promise((r) => setTimeout(() => r((a.texts as string[]).map((t) => `[HQ] ${t}`)), 1000)),

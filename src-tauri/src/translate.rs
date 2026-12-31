@@ -388,6 +388,63 @@ pub async fn translate_file(app: tauri::AppHandle, from: String, to: String, kin
     .map(tauri::ipc::Response::new)
 }
 
+/// Something of the translators on the phone.
+#[derive(Serialize)]
+pub struct Stored {
+    /// Its file or folder: "en_es", "pages", "hy-mt3-q4.gguf".
+    name: String,
+    /// "fast" (a language), "high", "pages" (what reads comic pages) or "part" (an unfinished download).
+    kind: &'static str,
+    size: u64,
+}
+
+fn stored(dir: &Path) -> Vec<Stored> {
+    let mut out: Vec<Stored> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let folder = e.path().is_dir();
+            let kind = match name.as_str() {
+                "pages" if folder => "pages",
+                "part" | "hy-mt3.part" => "part",
+                n if !folder && Some(n) == llm::file(dir).file_name().and_then(|f| f.to_str()) => "high",
+                n if folder && n.contains('_') => "fast",
+                _ => return None,
+            };
+            let size = if folder {
+                std::fs::read_dir(e.path()).ok()?.flatten().filter_map(|f| f.metadata().ok()).map(|m| m.len()).sum()
+            } else {
+                e.metadata().ok()?.len()
+            };
+            Some(Stored { name, kind, size })
+        })
+        .collect();
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    out
+}
+
+/// More, Data and storage: what the translators take up.
+#[tauri::command]
+pub async fn translate_storage(app: tauri::AppHandle) -> CmdResult<Vec<Stored>> {
+    off_thread(&app, |d| Ok(stored(d))).await
+}
+
+#[tauri::command]
+pub async fn translate_storage_delete(app: tauri::AppHandle, name: String) -> CmdResult<()> {
+    off_thread(&app, move |d| {
+        // Only what the list shows, never a path.
+        let it = stored(d).into_iter().find(|s| s.name == name).context("it's already gone")?;
+        if it.kind == "high" {
+            llm::stop();
+        }
+        let path = d.join(&it.name);
+        Ok(if path.is_dir() { std::fs::remove_dir_all(path)? } else { std::fs::remove_file(path)? })
+    })
+    .await
+}
+
 /// The High quality translator (translate_llm.rs): whether to offer it here, whether it's downloaded.
 #[derive(Serialize)]
 pub struct High {
@@ -515,6 +572,18 @@ mod tests {
         assert_eq!(got.len(), 4);
         assert!(got.iter().all(|f| f.version == "3.1"));
         assert!(files_for(&list[..3], "en", "ko").is_empty()); // not all of its files
+    }
+
+    #[test]
+    fn lists_what_is_stored() {
+        let dir = temp("translate-stored");
+        std::fs::create_dir_all(dir.join("en_es")).unwrap();
+        std::fs::write(dir.join("en_es/model"), "12345").unwrap();
+        std::fs::write(dir.join("models.json"), "{}").unwrap();
+        std::fs::write(llm::file(&dir), "123").unwrap();
+        let all: Vec<_> = stored(&dir).into_iter().map(|s| (s.name, s.kind, s.size)).collect();
+        assert_eq!(all, [("en_es".into(), "fast", 5), ("hy-mt3-q4.gguf".into(), "high", 3)]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

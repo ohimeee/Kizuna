@@ -69,7 +69,8 @@ private fun phoneLanguage(): String {
 internal fun TranslateSheet(c: ReaderController, session: ReaderSession, onClose: () -> Unit) {
   val from = session.sourceLanguage
   val on = session.translateTo.isNotEmpty()
-  var all by remember { mutableStateOf<List<ReaderNative.Language>?>(null) }
+  var allFast by remember { mutableStateOf<List<ReaderNative.Language>?>(null) }
+  var allHigh by remember { mutableStateOf<List<ReaderNative.Language>?>(null) }
   var error by remember { mutableStateOf<String?>(null) }
   var to by remember { mutableStateOf(session.text("translateTo", "")) }
   var picking by remember { mutableStateOf(false) }
@@ -79,17 +80,14 @@ internal fun TranslateSheet(c: ReaderController, session: ReaderSession, onClose
   var highOffered by remember { mutableStateOf(false) }
   var info by remember { mutableStateOf(false) }
 
-  LaunchedEffect(high) {
+  LaunchedEffect(Unit) {
     try {
-      val reply = withContext(Dispatchers.IO) { ReaderNative.translateLanguages(from, high) }
-      val list = reply.all
+      val reply = withContext(Dispatchers.IO) { ReaderNative.translateLanguages(from, false) }
       highOffered = reply.highOffered
-      if (high && !reply.highOffered) {
-        high = false
-        return@LaunchedEffect
-      }
-      all = list
-      if (list.none { it.code == to }) to = phoneLanguage().takeIf { p -> list.any { it.code == p } } ?: ""
+      if (!reply.highOffered) high = false
+      if (reply.highOffered) allHigh = withContext(Dispatchers.IO) { ReaderNative.translateLanguages(from, true) }.all
+      allFast = reply.all
+      if (reply.all.none { it.code == to }) to = phoneLanguage().takeIf { p -> reply.all.any { it.code == p } } ?: ""
     } catch (e: ReaderException) {
       error = e.message
     }
@@ -117,6 +115,7 @@ internal fun TranslateSheet(c: ReaderController, session: ReaderSession, onClose
     }
   }
 
+  val all = if (high) allHigh else allFast
   val picked = all?.find { it.code == to }
   Panel(onClose, Modifier.widthIn(max = 520.dp).fillMaxWidth().then(if (picking) Modifier.fillMaxHeight(0.75f) else Modifier)) {
     if (picking) {
@@ -149,16 +148,20 @@ internal fun TranslateSheet(c: ReaderController, session: ReaderSession, onClose
         )
       }
       if (highOffered) Row(
-        Modifier.fillMaxWidth().padding(bottom = 16.dp).clip(RoundedCornerShape(22.dp)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(22.dp)),
+        Modifier.fillMaxWidth().padding(bottom = 16.dp).clip(RoundedCornerShape(28.dp)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(28.dp)),
       ) {
         for ((value, label) in listOf(false to "Fast", true to "High quality")) {
           val here = value == high
-          Text(
-            label, textAlign = TextAlign.Center, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-            color = if (here) MaterialTheme.colorScheme.onSecondaryContainer else Faint,
-            modifier = Modifier.weight(1f).background(if (here) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-              .clickable(enabled = !downloading) { high = value; error = null }.padding(vertical = 12.dp),
-          )
+          val ink = if (here) MaterialTheme.colorScheme.onSecondaryContainer else Faint
+          val its = (if (value) allHigh else allFast)?.find { it.code == to }
+          Column(
+            Modifier.weight(1f).background(if (here) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+              .clickable(enabled = !downloading) { high = value; error = null }.padding(vertical = 9.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+          ) {
+            Text(label, color = ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            if (its != null) Text(if (its.here) "✓ On phone" else sizeOf(its.size), color = ink.copy(alpha = 0.8f), fontSize = 12.sp)
+          }
         }
       }
       val wide = Modifier.fillMaxWidth().height(48.dp)
@@ -172,7 +175,7 @@ internal fun TranslateSheet(c: ReaderController, session: ReaderSession, onClose
             c.showIn(to, high)
             onClose()
           } else downloading = true
-        }, wide, enabled = picked != null && !downloading) { Text(if (downloading) "Downloading… $percent%" else if (picked != null && !picked.here) "Download and translate · ${sizeOf(picked.size)}" else "Translate this title") }
+        }, wide, enabled = picked != null && !downloading) { Text(if (downloading) "Downloading… $percent%" else if (picked != null && !picked.here) "Download ${if (high) "High quality" else "Fast ${nameOf(to)}"} · ${sizeOf(picked.size)}" else if (high) "Translate with High quality" else "Translate with Fast") }
       }
       error?.let { Text(it, Modifier.fillMaxWidth().padding(top = 12.dp), color = MaterialTheme.colorScheme.error, fontSize = 13.sp, textAlign = TextAlign.Center) }
     }
@@ -185,6 +188,7 @@ private fun About(high: Boolean) {
     "Fast" to "A page in seconds. Mozilla's translator, about 25 MB per language, plus about 24 MB once to read pages.",
     if (high) "High quality" to "More accurate, but slower, and it uses more battery. Tencent's Hy-MT3, 1.3 GB once for every language." else null,
     "What stays as it is" to "Sound effects and lettering that's part of the art, the title's logo and credits.",
+    "Downloads" to "See and delete them in More, Data and storage, Translation downloads.",
     "Private and offline" to "Everything is read and translated on your phone. Names and jokes can come out wrong.",
   )
   Column(Modifier.padding(top = 8.dp), Arrangement.spacedBy(14.dp)) {

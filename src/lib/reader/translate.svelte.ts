@@ -202,7 +202,7 @@ class Languages {
     try {
       if (to === "high") await api.translateHighDownload();
       // The small one too (some 25 MB): it shows the chapter while the big one works.
-      if (to === "high") await api.translateDownload(this.from, also);
+      if (to === "high" && also) await api.translateDownload(this.from, also);
       else await api.translateDownload(this.from, to);
       await this.refresh(this.from);
     } finally {

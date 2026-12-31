@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import Dialog from "$lib/components/Dialog.svelte";
   import Icon from "$lib/components/Icon.svelte";
+  import TranslationStorage from "$lib/components/TranslationStorage.svelte";
   import { errorText } from "$lib/api";
   import { settings } from "$lib/settings.svelte";
   import { baseLanguage, languageName, languages } from "./translate.svelte";
@@ -72,6 +73,7 @@
   // The language list replaces the sheet's content while picking; the ones on the phone come first.
   let picking = $state(false);
   let info = $state(false);
+  let storage = $state(false);
   const gigabytes = $derived(`${((languages.high?.size ?? 0) / 1e9).toFixed(1)} GB`);
   let find = $state("");
   const found = $derived(options.filter(([, n]) => n.toLowerCase().includes(find.trim().toLowerCase())));
@@ -122,7 +124,7 @@
       <dt>Private and offline</dt>
       <dd>Everything is translated on your phone. Names and jokes can come out wrong.</dd>
     </dl>
-    {#if languages.high?.here && !(on && high)}<button class="btn text remove" onclick={() => remove("high")}><Icon name="delete" size={18} />Delete High quality ({gigabytes})</button>{/if}
+    <button class="btn tonal remove" onclick={() => (storage = true)}><Icon name="storage" size={18} />Manage downloads</button>
   {:else}
     <div class="pair">
       <div class="side"><span class="label-medium">From</span><span class="title-medium">{languageName(source)}</span></div>
@@ -136,7 +138,10 @@
     {#if languages.highFor(to)}
       <div class="quality" role="radiogroup" aria-label="Quality">
         {#each [["fast", "Fast"], ["high", "High quality"]] as const as [q, label] (q)}
-          <button role="radio" aria-checked={(q === "high") === high} class:on={(q === "high") === high} disabled={!!languages.downloading} onclick={() => pickQuality(q)}>{label}</button>
+          <button role="radio" aria-checked={(q === "high") === high} class:on={(q === "high") === high} disabled={!!languages.downloading} onclick={() => pickQuality(q)}>
+            <span>{label}</span>
+            <span class="state">{#if q === "high" ? languages.high?.here : languages.get(to)?.here}<Icon name="check" size={14} />On phone{:else}{q === "high" ? gigabytes : `${megabytes(to)} MB`}{/if}</span>
+          </button>
         {/each}
       </div>
     {/if}
@@ -151,12 +156,14 @@
       <button class="btn tonal main" onclick={() => { onturn(false); open = false; }}>Show original</button>
     {:else}
       <button class="btn main" disabled={!to || !!languages.downloading} onclick={start}>
-        {#if languages.downloading}<div class="spinner small"></div>Downloading… {Math.round(languages.progress * 100)}%{:else if !here}<Icon name="download" size={18} />Download and translate · {high ? gigabytes : `${megabytes(to)} MB`}{:else}Translate this novel{/if}
+        {#if languages.downloading}<div class="spinner small"></div>Downloading… {Math.round(languages.progress * 100)}%{:else if !here}<Icon name="download" size={18} />Download {high ? `High quality · ${gigabytes}` : `Fast ${languageName(to)} · ${megabytes(to)} MB`}{:else}Translate with {high ? "High quality" : "Fast"}{/if}
       </button>
     {/if}
     {#if error}<p class="note err" role="alert">{error}</p>{/if}
   {/if}
 </Dialog>
+
+{#if storage}<TranslationStorage bind:open={storage} onchange={() => { if (on && !here) onturn(false); }} />{/if}
 
 <style>
   .pair {
@@ -184,8 +191,9 @@
   /* The side that can be changed is the filled one. */
   .to { border-color: transparent; background: var(--surface-container-highest); }
   .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .quality { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 16px; border: 1px solid var(--outline-variant); border-radius: 22px; overflow: hidden; }
-  .quality button { height: 44px; border: none; background: none; color: var(--on-surface-variant); font-weight: 500; }
+  .quality { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 16px; border: 1px solid var(--outline-variant); border-radius: 28px; overflow: hidden; }
+  .quality button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; height: 56px; border: none; background: none; color: var(--on-surface-variant); font-weight: 500; }
+  .state { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 400; opacity: 0.8; }
   .quality button.on { background: var(--secondary-container); color: var(--on-secondary-container); }
   .first-fast { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 48px; margin: -4px 4px 16px; color: var(--on-surface); }
   .first-fast input {

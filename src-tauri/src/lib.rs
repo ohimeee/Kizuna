@@ -288,6 +288,8 @@ pub fn run() {
             translate::translate_high_download,
             translate::translate_high_status,
             translate::translate_high_stop,
+            translate::translate_storage,
+            translate::translate_storage_delete,
             translate::translation_get,
             translate::translation_put,
             commands::battery_allow,

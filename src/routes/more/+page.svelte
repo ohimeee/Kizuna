@@ -7,6 +7,7 @@
   import { appLock } from "$lib/appLock.svelte";
   import { iosUpdate } from "$lib/iosUpdate.svelte";
   import Icon from "$lib/components/Icon.svelte";
+  import TranslationStorage from "$lib/components/TranslationStorage.svelte";
   import ThemePicker from "$lib/components/ThemePicker.svelte";
   import { DATE_FORMATS, formatDateWith } from "$lib/format";
   import { settings } from "$lib/settings.svelte";
@@ -131,8 +132,12 @@
 
   // Image cache, Clear database, per-series reset (More -> Data and storage).
   let cacheBytes = $state<number | null>(null);
+  let translationOpen = $state(false);
+  let translationBytes = $state(0);
+  const measureTranslation = () => api.translateStorage().then((s) => (translationBytes = s.reduce((n, x) => n + x.size, 0))).catch(() => {});
   $effect(() => {
     if (shows("data")) untrack(() => api.imageCacheSize().then((b) => (cacheBytes = b)).catch(() => {}));
+    if (isAndroid && shows("data")) untrack(() => void measureTranslation());
   });
   const sizeText = (b: number) => (b < 1048576 ? `${Math.max(0, Math.round(b / 1024))} KB` : `${(b / 1048576).toFixed(b < 10485760 ? 1 : 0)} MB`);
   async function clearImageCache() {
@@ -688,6 +693,10 @@
           <span class="two-line"><span>Clear database</span><span class="body-small muted">Forget titles you browsed but didn't add to your library</span></span>
         </button>
         {#if isAndroid}
+          <button class="row link btn-row" onclick={() => (translationOpen = true)}>
+            <Icon name="translate" />
+            <span class="two-line"><span>Translation downloads</span><span class="body-small muted">Languages for Fast and High quality{translationBytes ? ` · ${sizeText(translationBytes)}` : ""}</span></span>
+          </button>
           <button class="row link btn-row" disabled={clearingCookies} onclick={clearCookies}>
             <Icon name="cookie" />
             <span class="two-line"><span>Clear cookies</span><span class="body-small muted">Signs you out of sites; can help when a source keeps failing after a check</span></span>
@@ -909,6 +918,8 @@
     <button class="btn" onclick={removeEngine}>Remove</button>
   {/snippet}
 </Dialog>
+
+{#if translationOpen}<TranslationStorage bind:open={translationOpen} onchange={measureTranslation} />{/if}
 
 <style>
   .content { padding: 0 24px 32px; }
