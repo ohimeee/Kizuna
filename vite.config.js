@@ -31,6 +31,8 @@ const androidHover = {
 export default defineConfig(() => ({
   plugins: [sveltekit()],
   css: { postcss: { plugins: [androidHover] } },
+  // The translator's source (scripts/build-llm.sh) sits in src-tauri/target and brings its own tests.
+  test: { exclude: ["**/node_modules/**", "src-tauri/**"] },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //

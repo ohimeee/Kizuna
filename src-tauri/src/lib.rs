@@ -18,6 +18,7 @@ pub mod manga;
 pub mod migrate;
 #[cfg(target_os = "android")]
 mod native_reader;
+pub mod notices;
 pub mod open_url;
 pub mod autobackup;
 pub mod plugins;
@@ -172,6 +173,8 @@ pub fn run() {
             if smoke::enabled() {
                 smoke::start(state, data_dir.join("smoke.json"));
             }
+            #[cfg(target_os = "android")]
+            notices::watch(std::sync::Arc::clone(app.state::<std::sync::Arc<commands::AppState>>().inner()));
             downloads::Downloads::start(app.handle().clone());
             // The UI shows the (initially hidden) window once its splash is painted. Safety net in
             // case the frontend fails to load: show it anyway after a few seconds. Not on Android,

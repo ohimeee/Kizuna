@@ -20,6 +20,7 @@ static DOWNLOAD_SERVICE: OnceLock<GlobalRef> = OnceLock::new();
 static WIDGET: OnceLock<GlobalRef> = OnceLock::new();
 static BACKUP_JOB: OnceLock<GlobalRef> = OnceLock::new();
 static READER: OnceLock<GlobalRef> = OnceLock::new();
+static WORK_SERVICE: OnceLock<GlobalRef> = OnceLock::new();
 
 /// KizunaNative.initBridge: called from the main thread at startup, where app classes can be found
 /// (a Rust-spawned thread only sees the system class loader).
@@ -45,6 +46,8 @@ fn init_bridge(env: &mut JNIEnv) -> anyhow::Result<()> {
     let _ = WIDGET.set(env.new_global_ref(widget)?);
     let backup = env.find_class("app/kizuna/beta/BackupJob")?;
     let _ = BACKUP_JOB.set(env.new_global_ref(backup)?);
+    let work = env.find_class("app/kizuna/beta/WorkService")?;
+    let _ = WORK_SERVICE.set(env.new_global_ref(work)?);
     let reader = env.find_class("app/kizuna/beta/reader/ReaderActivity")?;
     let _ = READER.set(env.new_global_ref(reader)?);
     crate::manga::host::set_android_backend(Box::new(bridge_call));
@@ -144,6 +147,41 @@ pub fn notify_restore(title: &str, text: &str) {
     if let Err(e) = r {
         crate::log_warn!("backup", "restore notification: {e:#}");
     }
+}
+
+/// A notification from src/notices.rs, as JSON (WorkService.notice).
+pub fn notice(ask: &str) {
+    let Some((vm, class)) = JVM.get().zip(WORK_SERVICE.get()) else { return };
+    let Ok(mut env) = vm.attach_current_thread_permanently() else { return };
+    let r = (|| -> jni::errors::Result<()> {
+        let class = JClass::from(env.new_local_ref(class.as_obj())?);
+        let json = env.new_string(ask)?;
+        env.call_static_method(&class, "notice", "(Ljava/lang/String;)V", &[(&json).into()])?;
+        env.delete_local_ref(json)?;
+        env.delete_local_ref(class)
+    })();
+    if r.is_err() {
+        let _ = env.exception_describe();
+        let _ = env.exception_clear();
+    }
+}
+
+/// What the notification `id` counts, as JSON; empty when it's gone (WorkService.counted).
+pub fn notice_counted(id: i32) -> String {
+    let Some((vm, class)) = JVM.get().zip(WORK_SERVICE.get()) else { return String::new() };
+    let Ok(mut env) = vm.attach_current_thread_permanently() else { return String::new() };
+    let r = (|| -> jni::errors::Result<String> {
+        let class = JClass::from(env.new_local_ref(class.as_obj())?);
+        let out = JString::from(env.call_static_method(&class, "counted", "(I)Ljava/lang/String;", &[id.into()])?.l()?);
+        let text: String = env.get_string(&out)?.into();
+        env.delete_local_ref(out)?;
+        env.delete_local_ref(class)?;
+        Ok(text)
+    })();
+    r.unwrap_or_else(|_| {
+        let _ = env.exception_clear();
+        String::new()
+    })
 }
 
 /// Shows or updates (`show`) or removes the download notification, which keeps downloads running
@@ -278,7 +316,7 @@ pub extern "system" fn Java_app_kizuna_beta_LibraryUpdateJob_00024Updater_native
             items.clear();
         }
         for (i, item) in items.iter().enumerate() {
-            report(1, i, items.len(), &format!("{} · {}", item.chapter_name, item.novel_title));
+            report(1, i, items.len(), &if res.hide_content { String::new() } else { format!("{} · {}", item.chapter_name, item.novel_title) });
             match crate::downloads::fetch_and_save(&state, item, &|_, _| {}) {
                 Ok(()) => res.downloads += 1,
                 Err(e) => res.errors.push(format!("{} {}: {e:#}", item.novel_title, item.chapter_name)),
@@ -293,6 +331,9 @@ pub extern "system" fn Java_app_kizuna_beta_LibraryUpdateJob_00024Updater_native
         }
         for e in &res.errors {
             crate::log_warn!("update", "background: {e}");
+        }
+        if let Err(e) = crate::notices::check_updates(&state) {
+            crate::log_info!("update", "looking for updates: {e:#}");
         }
         Ok(serde_json::to_string(&res)?)
     })()

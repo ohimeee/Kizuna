@@ -254,14 +254,14 @@ fn reply(env: &mut JNIEnv, r: Result<Value>) -> jstring {
     env.new_string(v.to_string()).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
 }
 
-/// ReaderNative.chapter: `{name, read, lastPage, percent, pages}`; blocks while the source answers.
+/// ReaderNative.chapter: `{name, read, lastPage, percent, spot, pages}`; blocks while the source answers.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_kizuna_beta_reader_ReaderNative_chapter<'l>(mut env: JNIEnv<'l>, _c: JClass<'l>, id: jlong) -> jstring {
     let r = (|| {
         let s = state()?;
         let ch = s.db.chapter(id)?;
         let list = pages(s, id, None)?;
-        Ok(json!({ "name": ch.name, "read": ch.read, "lastPage": ch.last_paragraph, "percent": ch.progress, "pages": list.pages.len() }))
+        Ok(json!({ "name": ch.name, "read": ch.read, "lastPage": ch.last_paragraph, "percent": ch.progress, "spot": s.db.spot(id)?, "pages": list.pages.len() }))
     })();
     reply(&mut env, r)
 }
@@ -300,12 +300,13 @@ pub extern "system" fn Java_app_kizuna_beta_reader_ReaderNative_progress<'l>(
     page: jint,
     percent: jint,
     read: jboolean,
+    spot: jlong,
 ) {
     let r = state().and_then(|s| {
         if s.db.save_progress(id, page as i64, percent as i64, read != 0)? {
             crate::widget::schedule(s.clone());
         }
-        Ok(())
+        s.db.save_spot(id, spot)
     });
     if let Err(e) = r {
         crate::log_warn!("reader", "saving progress: {e:#}");

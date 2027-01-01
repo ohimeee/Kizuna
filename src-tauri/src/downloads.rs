@@ -81,6 +81,8 @@ struct Inner {
     waiting_wifi: bool,
     /// Pages saved / total of each active manga chapter (for the Android notification).
     pages: HashMap<i64, (usize, usize)>,
+    /// What was downloaded since the queue was last empty (for the Android notification).
+    finished: crate::notices::Finished,
     /// Active chapters the user cancelled: their worker stops at the next page and saves nothing.
     cancelled: HashSet<i64>,
 }
@@ -539,7 +541,11 @@ impl Downloads {
                 if !still_used {
                     inner.sources.remove(&novel_id);
                 }
-                inner.cancelled.remove(&chapter_id)
+                let cancelled = inner.cancelled.remove(&chapter_id);
+                if !cancelled {
+                    inner.finished.add(&item.novel_title, &item.chapter_name, result.is_ok());
+                }
+                cancelled
             };
             if cancelled && result.is_err() {
                 dl.wake.notify_all();
@@ -614,9 +620,13 @@ impl Downloads {
             // Read before taking the queue lock: page workers report progress under that lock,
             // and a database query held there would stall them whenever the database is busy.
             let hide = state.db.settings().ok().and_then(|s| s.get("hideNotificationContent").and_then(|v| v.as_bool())) == Some(true);
+            let mut finished = None;
             let now = {
-                let inner = state.downloads.inner.lock().unwrap();
+                let mut inner = state.downloads.inner.lock().unwrap();
                 let left = inner.queue.len() + inner.active.len();
+                if left == 0 && inner.finished.done + inner.finished.failed > 0 {
+                    finished = Some(std::mem::take(&mut inner.finished));
+                }
                 let show = !inner.paused && left > 0;
                 let first = inner.active.first();
                 let (done, total) = first.and_then(|a| inner.pages.get(&a.chapter_id).copied()).unwrap_or((0, 0));
@@ -631,6 +641,9 @@ impl Downloads {
                 let (show, title, text, done, total, left) = &now;
                 crate::android_bg::download_notification(*show, title, text, *done, *total, *left);
                 last = Some(now);
+            }
+            if let Some(f) = finished {
+                crate::notices::downloads_finished(f, hide);
             }
             std::thread::sleep(Duration::from_millis(500));
         }

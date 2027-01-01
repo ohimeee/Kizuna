@@ -9,7 +9,7 @@ object ReaderNative {
   @JvmStatic private external fun chapter(id: Long): String
   @JvmStatic private external fun page(id: Long, index: Int, refetch: Boolean, dark: Boolean): String
   @JvmStatic private external fun webUrl(id: Long): String
-  @JvmStatic external fun progress(id: Long, page: Int, percent: Int, read: Boolean)
+  @JvmStatic external fun progress(id: Long, page: Int, percent: Int, read: Boolean, spot: Long)
   @JvmStatic private external fun pageAction(id: Long, index: Int, action: String, stem: String): String
   /** Saves a change made in the reader (native_reader.rs `change`). */
   @JvmStatic external fun change(what: String)
@@ -18,10 +18,10 @@ object ReaderNative {
   /** Ends the web side's wait: call once, after the last progress save. */
   @JvmStatic external fun closed(result: String)
 
-  class ChapterInfo(val name: String, val read: Boolean, val lastPage: Int, val percent: Int, val pages: Int)
+  class ChapterInfo(val name: String, val read: Boolean, val lastPage: Int, val percent: Int, val spot: Long, val pages: Int)
 
   fun loadChapter(id: Long): ChapterInfo = answer(chapter(id)).let {
-    ChapterInfo(it.getString("name"), it.getBoolean("read"), it.getInt("lastPage"), it.getInt("percent"), it.getInt("pages"))
+    ChapterInfo(it.getString("name"), it.getBoolean("read"), it.getInt("lastPage"), it.getInt("percent"), it.getLong("spot"), it.getInt("pages"))
   }
 
   /** The file holding a page; `dark`: with the white space between its panels turned dark. `refetch`

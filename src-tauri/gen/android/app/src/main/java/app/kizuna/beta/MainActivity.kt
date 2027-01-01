@@ -135,7 +135,7 @@ class MainActivity : TauriActivity() {
     // can't end the JS string openPendingRoute puts it in.
     intent?.getStringExtra(EXTRA_RESUME_ROUTE)?.takeIf { it.length <= 300 && it.matches(Regex("^/[A-Za-z0-9/_.?=&%-]*$")) }?.let { return it }
     // A notification or the home-screen widget (UpdatesWidget: /novel/<id>).
-    return intent?.getStringExtra(LibraryUpdateJob.EXTRA_ROUTE)?.takeIf { it.matches(Regex("^/[a-z0-9/-]*$")) }
+    return intent?.getStringExtra(LibraryUpdateJob.EXTRA_ROUTE)?.takeIf { it.matches(Regex("^/[A-Za-z0-9/?=&_-]*$")) }
   }
 
   override fun onNewIntent(intent: Intent) {

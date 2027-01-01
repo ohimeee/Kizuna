@@ -77,7 +77,10 @@
         api.scheduleLibraryUpdates(v.libraryUpdateHours, v.updateOnlyWifi, v.updateOnlyCharging).catch(() => {});
         api.scheduleBackups(v.autoBackupHours).catch(() => {});
         // Notifications open a screen through this (MainActivity.openPendingRoute).
-        (window as Window & { __kizunaNavigate?: (r: string) => void }).__kizunaNavigate = (r) => goto(r);
+        (window as Window & { __kizunaNavigate?: (r: string) => void }).__kizunaNavigate = (r) => {
+          goto(r);
+          if (r.includes("update=1")) updater.check(true); // "Kizuna ... is available"
+        };
       }
       const splash = document.getElementById("splash");
       if (splash) {

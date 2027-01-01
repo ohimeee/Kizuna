@@ -89,6 +89,11 @@
             android:foregroundServiceType="dataSync"
             android:exported="false" />
 
+        <service
+            android:name=".WorkService"
+            android:foregroundServiceType="dataSync"
+            android:exported="false" />
+
         <!-- Home-screen widget: covers of titles with new chapters -->
         <receiver
             android:name=".UpdatesWidget"

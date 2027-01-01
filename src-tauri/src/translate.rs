@@ -234,7 +234,12 @@ pub fn pages(app: &tauri::AppHandle, ask: &serde_json::Value) -> Result<serde_js
         "progress" => json!({ "percent": PROGRESS.load(Ordering::Relaxed), "written": written().get(&ask["page"].as_u64().unwrap_or(0)) }),
         "download" => {
             PROGRESS.store(0, Ordering::Relaxed);
-            download_pages(&dir, from, to, high, |done, total| PROGRESS.store((done * 100 / total.max(1)) as u32, Ordering::Relaxed))?;
+            crate::notices::translator(high, |notice| {
+                download_pages(&dir, from, to, high, |done, total| {
+                    notice(done, total);
+                    PROGRESS.store((done * 100 / total.max(1)) as u32, Ordering::Relaxed)
+                })
+            })?;
             json!({})
         }
         // What the page's worker has to load.
@@ -397,8 +402,11 @@ pub async fn translate_languages(app: tauri::AppHandle, from: String) -> CmdResu
 pub async fn translate_download(app: tauri::AppHandle, from: String, to: String) -> CmdResult<()> {
     let out = app.clone();
     off_thread(&app, move |d| {
-        download(d, &from, &to, |done, total| {
-            let _ = out.emit("translate-progress", (done, total));
+        crate::notices::translator(false, |notice| {
+            download(d, &from, &to, |done, total| {
+                notice(done, total);
+                let _ = out.emit("translate-progress", (done, total));
+            })
         })
     })
     .await
@@ -505,11 +513,14 @@ pub async fn translate_high_download(app: tauri::AppHandle) -> CmdResult<()> {
     let out = app.clone();
     off_thread(&app, move |d| {
         let last = std::cell::Cell::new(0);
-        crate::translate_llm::download(d, |done, total| {
-            if done - last.get() > 4 << 20 || done == total {
-                last.set(done);
-                let _ = out.emit("translate-progress", (done, total));
-            }
+        crate::notices::translator(true, |notice| {
+            crate::translate_llm::download(d, |done, total| {
+                notice(done, total);
+                if done - last.get() > 4 << 20 || done == total {
+                    last.set(done);
+                    let _ = out.emit("translate-progress", (done, total));
+                }
+            })
         })
     })
     .await

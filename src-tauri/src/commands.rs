@@ -800,7 +800,7 @@ pub fn update_library(
         }
         drop(tx);
         for (k, title) in rx {
-            progress(k, total, &title);
+            progress(k, total, if res.hide_content { "" } else { &title }); // shown in a notification
         }
     });
     let mut outcomes = outcomes.into_inner().unwrap();
@@ -962,7 +962,7 @@ pub async fn library_update(
     category: Option<i64>,
 ) -> CmdResult<LibraryUpdateResult> {
     blocking_widget(&state, move |s| {
-        let mut res = update_library(s, category, |_, _, _| {})?;
+        let mut res = crate::notices::library_update(s, category)?;
         let items = auto_download_items(s, &res)?;
         res.downloads = items.len();
         if !items.is_empty() {

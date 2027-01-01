@@ -2,28 +2,30 @@ package app.kizuna.beta.reader
 
 import android.graphics.Bitmap
 import android.graphics.Rect
+import android.os.SystemClock
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import java.util.concurrent.Executors
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.concurrent.Executors
-import kotlin.math.roundToInt
 
 /** A page of the strip. Its composable reads this state; everything changes on the main thread. */
 class ReaderPage(val index: Int) {
@@ -50,7 +52,10 @@ class ReaderPage(val index: Int) {
 
 /** `toEnd`: opened at its very end; the strip stays there while its pages get their real heights, until
  *  the reader is touched. */
-class LoadedChapter(val id: Long, val name: String, val pages: List<ReaderPage>, var read: Boolean, var toEnd: Boolean = false)
+/** `resume`: the webtoon's spot to go back to once that page is loaded, in pages (2.4 = 40% down the third). */
+class LoadedChapter(val id: Long, val name: String, val pages: List<ReaderPage>, var read: Boolean, var toEnd: Boolean = false, resume: Double? = null) {
+  var resume by mutableStateOf(resume)
+}
 
 /** What one step of the paged modes shows: a page, or one half of a split wide page (0 = read first). */
 data class Leaf(val page: Int, val half: Int) {
@@ -132,6 +137,9 @@ class ReaderController(
   private var preparedFor = -1L
   private var translatedFor = -1L
   private var pendingSave: Job? = null
+  /** Webtoon: where the screen begins, in pages, and when it last moved. */
+  private var spot = 0.0
+  private var movedAt = 0L
   private var view = View(0, 0, 0, 0)
 
   /** What's on screen: the strip's width, the screen's height, the first page and how far it's scrolled off. */
@@ -159,8 +167,10 @@ class ReaderController(
         val toEnd = info.read && back && info.percent !in 1..99
         val start = if (toEnd) info.pages - 1 else if (info.read && !back) 0 else info.lastPage.coerceIn(0, info.pages - 1)
         current = start
-        view = view.copy(first = start, offset = 0)
-        chapter = LoadedChapter(entry.id, info.name, List(info.pages) { ReaderPage(it) }, info.read, toEnd)
+        val resume = if (toEnd || start != info.lastPage || session.paged) null else spotOf(info)
+        spot = resume ?: start.toDouble()
+        view = view.copy(first = spot.toInt(), offset = 0)
+        chapter = LoadedChapter(entry.id, info.name, List(info.pages) { ReaderPage(it) }, info.read, toEnd, resume)
         pump()
         val ahead = session.ahead(entry.id)
         if (ahead.isNotEmpty()) change(JSONObject().put("download", JSONArray(ahead)))
@@ -172,6 +182,15 @@ class ReaderController(
       }
     }
   }
+
+  /** The saved spot, if it's what the saved percent was made from: a sync, a backup, "Mark as unread" or
+   *  the paged modes may have moved the position since. */
+  private fun spotOf(info: ReaderNative.ChapterInfo): Double? {
+    val at = info.spot / 10_000.0
+    return at.takeIf { it > 0 && it < info.pages && !info.read && stripPercent(it, info.pages) == info.percent }
+  }
+
+  private fun stripPercent(at: Double, pages: Int) = (at * 100 / pages).toInt().coerceIn(0, 99)
 
   // ---- changes made in the reader ----------------------------------------------------------
   private fun change(what: JSONObject) {
@@ -237,6 +256,7 @@ class ReaderController(
       dropTiles(p) { true }
       p.sharp = false
     }
+    chapter?.resume = null
     view = View(0, 0, current, 0)
     layout++
   }
@@ -261,7 +281,7 @@ class ReaderController(
       ch.read = true
       pendingSave?.cancel()
       pendingSave = null
-      save(ch.id, ch.pages.lastIndex, 100, true)
+      save(ch.id, ch.pages.lastIndex, 100, true, 0)
     }
     if (next != null) open(position + 1)
   }
@@ -406,9 +426,14 @@ class ReaderController(
     // The bottom only counts once the pages from here on have their real height: placeholders are
     // shorter than most pages, so a fling could reach it without reading them.
     val end = bottom && (page..ch.pages.lastIndex).all { ch.pages[it].image != null || ch.pages[it].error != null }
-    if (page != current || end != atEnd) {
+    val top0 = ch.pages.getOrNull(first)
+    val at = if (top0 == null) ch.pages.size.toDouble() // the end card
+      else first + if (top0.image == null) 0.0 else (offset.toDouble() / heightOf(top0, width, height)).coerceIn(0.0, 0.9999)
+    // Not while it's still on its way to the saved spot.
+    if (ch.resume == null && (page != current || end != atEnd || abs(at - spot) > 0.0003)) {
       current = page
       atEnd = end
+      spot = at
       scheduleSave()
     }
     pump()
@@ -755,9 +780,15 @@ class ReaderController(
 
   // ---- progress ---------------------------------------------------------------------------
   private fun scheduleSave() {
-    pendingSave?.cancel()
+    movedAt = SystemClock.uptimeMillis()
+    if (pendingSave?.isActive == true) return
     pendingSave = scope.launch {
-      delay(500)
+      // Once it has been still for half a second.
+      while (true) {
+        val left = movedAt + 500 - SystemClock.uptimeMillis()
+        if (left <= 0) break
+        delay(left)
+      }
       saveNow()
     }
   }
@@ -770,15 +801,21 @@ class ReaderController(
     val ch = chapter ?: return
     if (atEnd) ch.read = true
     val total = ch.pages.size
-    // Same formula as the web reader (paragraphs.ts progressPercent).
-    val percent = if (total <= 1 || atEnd) 100 else (current * 100 / (total - 1)).coerceIn(0, 100)
-    save(ch.id, current, percent, ch.read)
+    // Page by page: the web reader's formula (paragraphs.ts progressPercent). A webtoon's pages can be many
+    // screens high, so there it's how far down the whole strip the screen is.
+    val percent = when {
+      atEnd -> 100
+      !session.paged -> stripPercent(spot, total)
+      total <= 1 -> 100
+      else -> (current * 100 / (total - 1)).coerceIn(0, 100)
+    }
+    save(ch.id, current, percent, ch.read, if (session.paged || atEnd) 0 else (spot * 10_000).toLong())
   }
 
-  private fun save(id: Long, page: Int, percent: Int, read: Boolean) {
+  private fun save(id: Long, page: Int, percent: Int, read: Boolean, spot: Long) {
     if (session.incognito || saver.isShutdown) return
     if (read) session.item(id)?.read = true
-    saver.execute { ReaderNative.progress(id, page, percent, read) }
+    saver.execute { ReaderNative.progress(id, page, percent, read, spot) }
   }
 
   private companion object {

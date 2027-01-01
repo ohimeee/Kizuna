@@ -34,6 +34,7 @@ object KizunaNative {
       LibraryUpdateJob.appContext = context.applicationContext
       DownloadService.createChannel(context.applicationContext)
       BackupJob.createChannel(context.applicationContext)
+      WorkService.createChannels(context.applicationContext)
       initBridge()
       ready = true
     }

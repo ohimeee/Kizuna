@@ -206,16 +206,18 @@ fun ReaderScreen(
             }
             Pages(c, ch, pager, session, ink, paint, hold) { x, y, zoomed -> tap(x, y, zoomed, step) }
           } else {
-            val list = remember(ch, session.mode) { LazyListState(if (ch.toEnd) ch.pages.size else start, 0) }
+            val list = remember(ch, session.mode) { LazyListState(if (ch.toEnd) ch.pages.size else ch.resume?.toInt() ?: start, 0) }
             // Zoomed out stays so in the next chapter; zoomed in starts over.
             val zoom = remember(list) { StripZoom(list, minOf(1f, stripScale[0])) }
             DisposableEffect(zoom) { onDispose { stripScale[0] = zoom.s } }
             seek = { i ->
               ch.toEnd = false
+              ch.resume = null
               scope.launch { list.scrollToItem(i) }
             }
             step = { d ->
               ch.toEnd = false
+              ch.resume = null
               scope.launch { list.animateScrollBy(d * list.layoutInfo.viewportSize.height * 0.75f / zoom.s) }
             }
             Strip(c, ch, list, zoom, session, ink, paint, hold) { x, y -> tap(x, y, false, step) }
@@ -359,6 +361,18 @@ private fun Strip(c: ReaderController, ch: LoadedChapter, list: LazyListState, z
       }.collect { c.onViewport(width, screen, it.first, it.offset, it.bottom) }
     }
 
+    // Opened where it was left: how far down that is only shows once the page has its real height.
+    LaunchedEffect(list, width, screen) {
+      val to = ch.resume ?: return@LaunchedEffect
+      val page = ch.pages[to.toInt()]
+      snapshotFlow {
+        val laidOut = list.layoutInfo.visibleItemsInfo.find { it.index == page.index }
+        page.error != null || (page.image != null && laidOut?.size == c.heightOf(page, width, screen))
+      }.first { it }
+      if (ch.resume != null && page.error == null) list.scrollToItem(page.index, ((to - page.index) * c.heightOf(page, width, screen)).roundToInt())
+      ch.resume = null
+    }
+
     // Opened at the end: pages there grow from their placeholders as they load, which would push the
     // end off the screen.
     LaunchedEffect(list, width, screen) {
@@ -394,6 +408,7 @@ private fun Strip(c: ReaderController, ch: LoadedChapter, list: LazyListState, z
           awaitEachGesture {
             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             ch.toEnd = false
+            ch.resume = null
             var pinching = false
             var moved = Offset.Zero
             dragged[0] = false

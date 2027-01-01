@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::plugins::{ChapterItem, NovelDetails};
 
-const SCHEMA_VERSION: i64 = 6;
+const SCHEMA_VERSION: i64 = 7;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS novels (
@@ -363,6 +363,11 @@ impl Db {
             if !has {
                 conn.execute_batch(&format!("ALTER TABLE novels ADD COLUMN {col} TEXT;"))?;
             }
+        }
+        // v7: how far down a page a webtoon was left (`save_spot`).
+        let has_spot: bool = conn.prepare("SELECT 1 FROM pragma_table_info('chapters') WHERE name = 'spot'")?.exists([])?;
+        if !has_spot {
+            conn.execute_batch("ALTER TABLE chapters ADD COLUMN spot INTEGER NOT NULL DEFAULT 0;")?;
         }
         // Sync between devices (sync.rs). iOS: not yet, until it's ported there.
         if cfg!(not(target_os = "ios")) {
@@ -800,6 +805,18 @@ impl Db {
             params![chapter_id, now_ms()],
         )?;
         Ok(mark_read && !was_read)
+    }
+
+    /// Where a webtoon's screen began: the page * 10,000 plus how far down it, in 1/10,000. Only this
+    /// device's: sync and backups carry the page. The reader uses it if it fits the saved percent, so
+    /// whatever else moves the position needs no change here.
+    pub fn save_spot(&self, chapter_id: i64, spot: i64) -> Result<()> {
+        self.conn().execute("UPDATE chapters SET spot = ?2 WHERE id = ?1", params![chapter_id, spot])?;
+        Ok(())
+    }
+
+    pub fn spot(&self, chapter_id: i64) -> Result<i64> {
+        Ok(self.conn().query_row("SELECT spot FROM chapters WHERE id = ?1", params![chapter_id], |r| r.get(0))?)
     }
 
     // ---- library -----------------------------------------------------------------------
@@ -1333,6 +1350,9 @@ mod tests {
         db.sync_chapters(id, &[ch("a")]).unwrap();
         let a = db.chapters(id).unwrap()[0].id;
         assert!(!db.save_progress(a, 1, 10, false).unwrap(), "progress only");
+        assert_eq!(db.spot(a).unwrap(), 0);
+        db.save_spot(a, 14_200).unwrap();
+        assert_eq!(db.spot(a).unwrap(), 14_200);
         assert!(db.save_progress(a, 9, 100, true).unwrap(), "just finished");
         assert!(!db.save_progress(a, 3, 30, true).unwrap(), "already read: rereading saves don't count");
         drop(db);

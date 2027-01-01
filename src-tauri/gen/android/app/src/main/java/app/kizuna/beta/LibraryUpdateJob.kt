@@ -104,7 +104,11 @@ class LibraryUpdateJob : JobService() {
                 .build()
 
         /** `hideContent` (More -> Hide notification content): counts only, no titles. */
-        private fun notifyNewChapters(updated: JSONArray, downloaded: Int, hideContent: Boolean) {
+        fun notifyNewChapters(found: JSONArray, downloadedNow: Int, hideContent: Boolean) {
+            // Added to what the last one said, if it's still there: it takes that one's place.
+            val before = WorkService.stateOf(ctx, RESULT_ID)
+            val updated = addUp(before?.optJSONArray("updated"), found)
+            val downloaded = downloadedNow + (before?.optInt("downloaded") ?: 0)
             val titles = (0 until updated.length()).map { updated.getJSONObject(it) }
             val total = titles.sumOf { it.optInt("newChapters") }
             val style = NotificationCompat.InboxStyle()
@@ -130,10 +134,22 @@ class LibraryUpdateJob : JobService() {
                         else titles.joinToString(", ") { it.optString("title") },
                     )
                     .apply { if (!hideContent) setStyle(style) }
+                    .addExtras(WorkService.state(JSONObject().put("updated", updated).put("downloaded", downloaded)))
                     .setContentIntent(open)
                     .setAutoCancel(true)
                     .build(),
             )
+        }
+
+        /** The titles of both, the newest first, each once with its chapters counted together. */
+        private fun addUp(before: JSONArray?, found: JSONArray): JSONArray {
+            val all = LinkedHashMap<Long, JSONObject>()
+            for (list in listOfNotNull(found, before)) for (i in 0 until list.length()) {
+                val t = list.getJSONObject(i)
+                val same = all[t.getLong("id")]
+                all[t.getLong("id")] = JSONObject(t.toString()).put("newChapters", t.optInt("newChapters") + (same?.optInt("newChapters") ?: 0))
+            }
+            return JSONArray(all.values)
         }
 
         @SuppressLint("MissingPermission")
@@ -151,7 +167,7 @@ class LibraryUpdateJob : JobService() {
         private const val TAG = "KizunaBg"
         private const val CHANNEL_PROGRESS = "library"
         private const val CHANNEL_NEW = "new_chapters"
-        private const val PROGRESS_ID = 1
+        const val PROGRESS_ID = 1
         private const val RESULT_ID = 2
         private const val PERIODIC_JOB = 1001
         private const val ONE_SHOT_JOB = 1002
