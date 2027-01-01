@@ -54,7 +54,7 @@ class ReaderActivity : ComponentActivity() {
       // Android ended the process while the reader was in Recents: start at the app's front door
       // (app lock included); the saved page is where reading resumes.
       reported = true
-      startActivity(Intent(this, MainActivity::class.java))
+      startActivity(MainActivity.intent(this))
       finish()
       return
     }
@@ -106,7 +106,7 @@ class ReaderActivity : ComponentActivity() {
 
   /** `reason`: "back", "reopen" (open
    *  `chapter` with the chapter order worked out again), "locked" (app lock) or "cleared" (Android
-   *  closed it, e.g. the app was opened again from its icon, which clears what's above MainActivity). */
+   *  closed it, e.g. a notification opened MainActivity, which clears what's above it). */
   private fun close(reason: String, chapter: Long? = null) {
     report(reason, chapter)
     finish()

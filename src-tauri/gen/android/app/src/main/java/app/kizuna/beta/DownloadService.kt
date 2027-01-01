@@ -70,8 +70,7 @@ class DownloadService : Service() {
         private fun build(ctx: Context, title: String, text: String, done: Int, total: Int, left: Int): Notification {
             val open = PendingIntent.getActivity(
                 ctx, 3,
-                Intent(ctx, MainActivity::class.java)
-                    .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                MainActivity.intent(ctx)
                     .putExtra(LibraryUpdateJob.EXTRA_ROUTE, "/more/downloads"),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )

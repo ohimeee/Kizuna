@@ -69,6 +69,9 @@
       (window as Window & { __kizunaReady?: boolean }).__kizunaReady = true;
       (window as Window & { KizunaStart?: { ready(): void } }).KizunaStart?.ready();
       if (isAndroid) {
+        // The splash is over: no pink (app.html) behind the page, which shows through for a moment
+        // when the app comes back from the background.
+        document.documentElement.style.background = "var(--background)";
         // Background library update (LibraryWorker); keeps an existing schedule's timing.
         const v = settings.values;
         api.scheduleLibraryUpdates(v.libraryUpdateHours, v.updateOnlyWifi, v.updateOnlyCharging).catch(() => {});

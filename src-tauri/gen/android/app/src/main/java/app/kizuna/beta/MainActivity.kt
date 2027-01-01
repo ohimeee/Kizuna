@@ -1,8 +1,11 @@
 package app.kizuna.beta
 
 import android.Manifest
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -25,10 +28,21 @@ class MainActivity : TauriActivity() {
   // The system splash is the app's only splash: it stays up until the UI is ready (with a
   // timeout in case the page never says so).
   @Volatile private var pageDrawn = false
+  /** This is a second MainActivity, on its way out (onCreate). */
+  private var extra = false
   private val startedAt = SystemClock.uptimeMillis()
   private val main = Handler(Looper.getMainLooper())
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    if (alive) {
+      // A second one over the first: an older Android opening the app from its icon after the
+      // installer's "Open" did. The app goes on in the first one, as it was left.
+      extra = true
+      installSplashScreen()
+      super.onCreate(null)
+      finish()
+      return
+    }
     // The Rust core loads beside the web engine: one after the other cost ~0.1 s of the start.
     val native = KizunaNative.startForScreen(this)
     val splash = installSplashScreen()
@@ -102,8 +116,8 @@ class MainActivity : TauriActivity() {
   private fun routeOf(intent: Intent?): String? {
     // Text shared to Kizuna from another app searches every source for it (Mihon does the same).
     // URL-encoded, so it can't break out of the JS string openPendingRoute puts it in.
-    if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
-      val raw = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+    intent?.getStringExtra(EXTRA_SHARED_TEXT)?.let { shared ->
+      val raw = shared.trim()
       // A page shared from a browser (some apps send "Title https://..."): just the link, which the
       // search page opens through the source on that site.
       val link = Regex("""https?://\S+""").findAll(raw).map { it.value }.toList().singleOrNull()?.take(500)
@@ -112,8 +126,8 @@ class MainActivity : TauriActivity() {
     }
     // An extension repo site's "Add to Mihon" link (tachiyomi:// or mihon://add-repo?url=...): opens
     // Browse -> Manga -> Extensions with the link filled in; the user still taps Add.
-    val data = intent?.data
-    if (intent?.action == Intent.ACTION_VIEW && data != null && data.host == "add-repo") {
+    val data = intent?.getStringExtra(EXTRA_LINK)?.let(android.net.Uri::parse)
+    if (data != null && data.isHierarchical && data.host == "add-repo") {
       val url = data.getQueryParameter("url")?.trim()?.take(500)?.takeIf { it.startsWith("https://") } ?: return null
       return "/browse?kind=manga&addRepo=" + java.net.URLEncoder.encode(url, "UTF-8").replace("+", "%20")
     }
@@ -202,8 +216,8 @@ class MainActivity : TauriActivity() {
   private var restartRoute: String? = null
 
   private fun restartOn(route: String?) = startActivity(
-    Intent(this, MainActivity::class.java)
-      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+    intent(this)
+      .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
       .putExtra(EXTRA_RESUME_ROUTE, route)
       .putExtra(EXTRA_RENDERER_RESTART, true),
   )
@@ -235,6 +249,7 @@ class MainActivity : TauriActivity() {
         webView.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
           override fun onComplete(requestId: Long) {
             pageDrawn = true
+            matchBackground()
             window.decorView.invalidate() // the splash checks pageDrawn when a frame is drawn
             openPendingRoute()
             main.postDelayed({ dropWarmWebView() }, 1000)
@@ -256,13 +271,23 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  /** The window behind the page gets the page's own colour once the splash is gone. It shows for a
+   *  moment when the app comes back from the background, and splash pink looked like a new start. */
+  private fun matchBackground() {
+    if (!pageDrawn) return
+    webView?.evaluateJavascript(PAGE_COLOUR) { found ->
+      found?.trim('"')?.toIntOrNull()?.let { window.setBackgroundDrawable(ColorDrawable(0xFF000000.toInt() or it)) }
+    }
+  }
+
   override fun onPause() {
     resumed = false
+    matchBackground()
     super.onPause()
   }
 
   override fun onDestroy() {
-    alive = false
+    if (!extra) alive = false
     dropWarmWebView()
     super.onDestroy()
   }
@@ -272,6 +297,27 @@ class MainActivity : TauriActivity() {
     private const val MIN_WEBVIEW = 111
     private const val EXTRA_RESUME_ROUTE = "app.kizuna.RESUME_ROUTE"
     private const val EXTRA_RENDERER_RESTART = "app.kizuna.RENDERER_RESTART"
+    const val EXTRA_SHARED_TEXT = "app.kizuna.SHARED_TEXT"
+    const val EXTRA_LINK = "app.kizuna.LINK"
+
+    /** What's behind the left edge of the page, as one number (a canvas reads any kind of CSS colour). */
+    private const val PAGE_COLOUR = """(() => {
+      const c = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+      for (let e = document.elementFromPoint(1, innerHeight / 2); e; e = e.parentElement) {
+        c.clearRect(0, 0, 1, 1);
+        c.fillStyle = getComputedStyle(e).backgroundColor;
+        c.fillRect(0, 0, 1, 1);
+        const [r, g, b, a] = c.getImageData(0, 0, 1, 1).data;
+        if (a === 255) return r * 65536 + g * 256 + b;
+      }
+      return null;
+    })()"""
+
+    /** Opens this screen from anywhere (notifications, the widget, other screens), closing what's over it.
+     *  The same kind of intent as the app icon's: Android compares the two, and a different one
+     *  made it start a second MainActivity when the icon was tapped later. */
+    fun intent(ctx: Context): Intent = Intent.makeMainActivity(ComponentName(ctx, MainActivity::class.java))
+      .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     @Volatile @JvmStatic var alive = false
     /** In front right now (BackupJob.notifyRestore skips its notification then). */
     @Volatile @JvmStatic var resumed = false

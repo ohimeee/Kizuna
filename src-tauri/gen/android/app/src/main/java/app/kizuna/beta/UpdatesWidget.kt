@@ -141,8 +141,7 @@ class UpdatesWidget : AppWidgetProvider() {
       }
     }
 
-    private fun openApp(ctx: Context) =
-      Intent(ctx, MainActivity::class.java).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+    private fun openApp(ctx: Context) = MainActivity.intent(ctx)
   }
 }
 

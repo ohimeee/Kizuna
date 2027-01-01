@@ -62,7 +62,10 @@ class WebActivity : AppCompatActivity() {
     if (look == null || url == null) {
       // Android ended the process while this was in Recents: start at the app's front door, app
       // lock included.
-      packageManager.getLaunchIntentForPackage(packageName)?.let { startActivity(it) }
+      packageManager.getLaunchIntentForPackage(packageName)?.let {
+        // Back to the app's screen below this one, not a second one over it.
+        startActivity(it.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+      }
       finish()
       return
     }

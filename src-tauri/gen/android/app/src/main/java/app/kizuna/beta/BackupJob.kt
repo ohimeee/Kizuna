@@ -84,8 +84,7 @@ class BackupJob : JobService() {
             createChannel(ctx)
             val open = PendingIntent.getActivity(
                 ctx, FAILED_ID,
-                Intent(ctx, MainActivity::class.java)
-                    .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                MainActivity.intent(ctx)
                     .putExtra(LibraryUpdateJob.EXTRA_ROUTE, "/more?section=data"),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
@@ -117,7 +116,7 @@ class BackupJob : JobService() {
             createChannel(ctx)
             val open = PendingIntent.getActivity(
                 ctx, RESTORE_ID,
-                Intent(ctx, MainActivity::class.java).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                MainActivity.intent(ctx),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
             ctx.getSystemService(NotificationManager::class.java).notify(

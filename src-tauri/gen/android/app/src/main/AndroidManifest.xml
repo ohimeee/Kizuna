@@ -24,9 +24,12 @@
             android:name="android.webkit.WebView.MetricsOptOut"
             android:value="true" />
 
+        <!-- singleTop, not Tauri's singleTask: that one closed the manga reader each time the app was opened
+             from its icon, with the pink splash over it. Anything that opens this screen goes through
+             MainActivity.intent, so there is never a second one. -->
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
-            android:launchMode="singleTask"
+            android:launchMode="singleTop"
             android:label="@string/app_name"
             android:name=".MainActivity"
             android:theme="@style/Theme.kizuna_splash"
@@ -37,6 +40,16 @@
                 <!-- AndroidTV support -->
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+        </activity>
+
+        <!-- What other apps send: passed on to MainActivity, in Kizuna's own task -->
+        <activity
+            android:name=".OpenActivity"
+            android:theme="@android:style/Theme.NoDisplay"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:exported="true">
             <!-- "Share" text from another app: search every source for it -->
             <intent-filter android:label="Search in Kizuna">
                 <action android:name="android.intent.action.SEND" />
