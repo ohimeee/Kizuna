@@ -68,6 +68,10 @@ android {
             optimization {
                enable = true
             }
+            // Packed: the download is half the size (33 instead of 61 MB), for some 26 MB more once installed.
+            packaging {
+                jniLibs.useLegacyPackaging = true
+            }
             proguardFiles(
                 *fileTree(".") {
                   include("**/*.pro")

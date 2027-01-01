@@ -92,14 +92,42 @@ class PageTranslator(private val context: Context, val title: String, private va
     kept(lasting(at, to, high))?.let { return it.ifEmpty { null } }
     val source = File(path)
     val kept = withContext(Dispatchers.IO) { File(folder, name(source, from, if (high) "$to+" else to)) }
-    kept(kept)?.let { return it.ifEmpty { null } }
+    kept(kept)?.let {
+      note(at, kept.name, to, high)
+      return it.ifEmpty { null }
+    }
     // Once, whoever asks, and to its end even if the chapter is left: it's most likely the next one's.
     return underWay.getOrPut(kept.path) {
-      scope.async { make(source, kept, from, to, high, both) }.also { job -> job.invokeOnCompletion { main.post { underWay.remove(kept.path, job) } } }
+      scope.async { make(source, kept, from, to, high, both).also { note(at, kept.name, to, high) } }.also { job -> job.invokeOnCompletion { main.post { underWay.remove(kept.path, job) } } }
     }.await()
   }
 
   private val underWay = HashMap<String, Deferred<String?>>()
+
+  /** Which pages of a chapter are in the cache, as "page name" lines: a page's name there comes from its
+   *  file, which isn't known before the page is loaded again. */
+  private fun list(chapter: Long, to: String, high: Boolean, dark: Boolean) = File(context.cacheDir, "translated-lists/$chapter-$to${if (high) "-hq" else ""}${if (dark) "-dark" else ""}")
+  private val noted = mutableSetOf<String>()
+
+  private suspend fun note(at: At, name: String, to: String, high: Boolean) {
+    if (!noted.add("${at.chapter} $name")) return
+    withContext(Dispatchers.IO) {
+      synchronized(noted) {
+        val list = list(at.chapter, to, high, at.dark)
+        val line = "${at.page} $name"
+        if (list.isFile && line in list.readLines()) return@synchronized
+        list.parentFile?.mkdirs()
+        list.appendText("$line\n")
+      }
+    }
+  }
+
+  /** The pages of a chapter that are translated already, in the cache or for good. */
+  suspend fun known(chapter: Long, pages: Int, to: String, high: Boolean, dark: Boolean): List<Int> = withContext(Dispatchers.IO) {
+    val names = synchronized(noted) { list(chapter, to, high, dark).takeIf { it.isFile }?.readLines().orEmpty() }
+    val cached = names.mapNotNull { l -> l.substringBefore(' ').toIntOrNull()?.takeIf { File(folder, l.substringAfter(' ')).isFile } }
+    (cached + (0 until pages).filter { lasting(At(chapter, it, dark), to, high).isFile }).distinct()
+  }
 
   private suspend fun make(source: File, kept: File, from: String, to: String, high: Boolean, both: Boolean): String? {
     return turns.getValue(high).withPermit {

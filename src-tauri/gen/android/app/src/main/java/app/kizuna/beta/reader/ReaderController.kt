@@ -774,6 +774,8 @@ class ReaderController(
           }
         }
       }
+      // What was translated the last time counts from the start.
+      for (i in translator.known(ch.id, ch.pages.size, to, high, dark)) translated.getOrPut("${ch.id} $mark") { mutableStateMapOf() }[i] = true
       try {
         val taken = mutableSetOf<Int>()
         through(ch.id) {

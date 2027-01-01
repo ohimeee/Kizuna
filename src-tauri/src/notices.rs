@@ -186,6 +186,10 @@ impl Finished {
 
 /// Takes the place of the last one and, if that is still there, counts on from it.
 pub fn downloads_finished(f: Finished, hide: bool) {
+    // Chapters downloaded one by one for the translation queue: its own notification is enough.
+    if f.failed == 0 && TRANSLATING.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+        return;
+    }
     #[cfg(target_os = "android")]
     let f = match serde_json::from_str(&crate::android_bg::notice_counted(DOWNLOADS_ID)) {
         Ok(before) => f.after(before),
