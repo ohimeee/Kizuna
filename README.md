@@ -62,8 +62,10 @@ them together: one library, one set of categories, one history, one update check
   The next chapter is fetched while you read, so moving on is instant.
 * **Manga reader:** built natively for Android. Left to right, right to left, vertical or long strip, with
   zoom, border cropping and colour filters. Pages load ahead of you, and the next chapter's first pages
-  are ready before you get there. The white space between panels can turn dark, while the
-  art and the speech bubbles stay as drawn.
+  are ready before you get there.
+* **Dark panels:** the white space between panels can turn dark for reading at night, while the art and the
+  speech bubbles stay as drawn. It works best on pages with clear frames; bubbles and skies without an
+  outline can turn dark with it, so it's a switch in the reader.
 * Pull up at the end of a chapter for the next one; pull down at the top for the previous one.
 * Incognito mode keeps what you read out of your history.
 
@@ -123,6 +125,10 @@ them together: one library, one set of categories, one history, one update check
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="./docs/art/divider-dark.png"><img src="./docs/art/divider.png" width="560" alt=""></picture></p>
 
+<p align="center"><img src="./docs/art/plate-translate.jpg" width="100%" alt="Four screens of the same comic: as published on white, with dark space between the panels, translated into French, and the Translate sheet"/></p>
+
+<p align="center"><sub>Comic: <a href="https://www.peppercarrot.com">Pepper&amp;Carrot</a> by David Revoy, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. The French was made by Kizuna.</sub></p>
+
 ## Translation
 
 Tap the translate icon in the reader, pick a language, and keep reading. Everything happens on your
@@ -141,9 +147,16 @@ phone: no account, no key, no limit, and no page or chapter is sent anywhere.
 * **Manga pages too.** Kizuna finds the speech bubbles, reads them, and letters the translation back
   inside, following the size, colour, slant and glow of the original where it can. Pages can be in
   Latin letters, Korean, Japanese or Chinese. This needs another 24 MB or so, once.
+* **Ready before you are.** While you read manga, the rest of the chapter and the next ones are translated
+  too, as many as you choose. Or hold chapters in a title's list and translate them for later: they're
+  downloaded, worked through in a queue while you use other apps, and open translated without internet.
+* **New chapters by themselves,** if you like: downloaded and translated for the titles you read translated.
 * **Left as drawn.** Sound effects, title logos and credits stay the way the artist made them.
 * **You decide what stays.** Each translator's downloads are listed with their size under
   **More → Data and storage**, to delete one by one or all at once.
+
+High quality is hard work for a phone: a chapter with a lot of text can take several minutes, and the
+phone gets warm. Long queues are best left to run while it charges.
 
 It's a machine translation: names and jokes can come out wrong. When there's an official release in
 your language, that's the better read.
