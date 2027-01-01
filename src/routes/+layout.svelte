@@ -13,6 +13,7 @@
   import * as haptics from "$lib/haptics";
   import { settings } from "$lib/settings.svelte";
   import { downloads } from "$lib/downloads.svelte";
+  import { translations } from "$lib/translations.svelte";
   import UpdateDialog from "$lib/components/UpdateDialog.svelte";
   import IosUpdateDialog from "$lib/components/IosUpdateDialog.svelte";
   import { iosUpdate } from "$lib/iosUpdate.svelte";
@@ -76,6 +77,7 @@
         const v = settings.values;
         api.scheduleLibraryUpdates(v.libraryUpdateHours, v.updateOnlyWifi, v.updateOnlyCharging).catch(() => {});
         api.scheduleBackups(v.autoBackupHours).catch(() => {});
+        translations.start().catch(console.error); // goes on where it was
         // Notifications open a screen through this (MainActivity.openPendingRoute).
         (window as Window & { __kizunaNavigate?: (r: string) => void }).__kizunaNavigate = (r) => {
           goto(r);

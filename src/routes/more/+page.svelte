@@ -287,6 +287,7 @@
     if (!found) toast(updater.lastError ? "Couldn't check for updates" : "You're on the latest version");
   }
   import { onMount, untrack } from "svelte";
+  import { translations } from "$lib/translations.svelte";
 
   let version = $state("");
   onMount(async () => (version = await getVersion()));
@@ -392,6 +393,10 @@
             <Icon name="download" />
             <span class="two-line"><span>Download queue</span>{#if queueText}<span class="body-small muted">{queueText}</span>{/if}</span>
           </a>
+          {#if isAndroid}<a class="row link" href="/more/translations">
+            <Icon name="translate" />
+            <span class="two-line"><span>Translation queue</span>{#if translations.queue.length}<span class="body-small muted">{translations.paused ? "Paused" : "Translating"} • {translations.queue.length} left</span>{/if}</span>
+          </a>{/if}
           <a class="row link" href="/more/categories"><Icon name="label" /><span>Categories</span></a>
           <a class="row link" href="/more/stats">
             <Icon name="query_stats" />

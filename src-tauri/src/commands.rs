@@ -35,6 +35,7 @@ impl AppState {
         let db = Db::open(&data_dir.join("kizuna.db"))?;
         let verbose = db.settings().ok().and_then(|s| s.get(crate::applog::VERBOSE_SETTING).and_then(|v| v.as_bool())) == Some(true);
         crate::applog::init(data_dir, verbose);
+        crate::translate::init_kept(data_dir);
         let doh = db.settings().ok().and_then(|s| s.get(crate::doh::SETTING).and_then(|v| v.as_str().map(String::from))).unwrap_or_default();
         crate::doh::init(data_dir, &doh);
         let plugins = PluginStore::new(data_dir.join("sources"))?;
@@ -452,6 +453,7 @@ fn delete_read_downloads(s: &AppState, ids: &[i64]) -> anyhow::Result<usize> {
         }
     }
     s.downloads.delete(&s.db, &gone)?;
+    crate::translate::forget(&gone);
     Ok(gone.len())
 }
 

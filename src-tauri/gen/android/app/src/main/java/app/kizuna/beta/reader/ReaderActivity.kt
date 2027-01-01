@@ -174,6 +174,7 @@ class ReaderActivity : ComponentActivity() {
 
   override fun onStop() {
     controller?.inFront = false
+    translating = false
     if (stoppedAt == 0L) stoppedAt = SystemClock.elapsedRealtime()
     super.onStop()
   }
@@ -181,6 +182,7 @@ class ReaderActivity : ComponentActivity() {
   override fun onStart() {
     super.onStart()
     controller?.inFront = true
+    translating = session?.translateTo?.isNotEmpty() == true
     if (lockDue()) close("locked")
     stoppedAt = 0
   }
@@ -194,6 +196,8 @@ class ReaderActivity : ComponentActivity() {
   companion object {
     private const val IDLE_MS = 15 * 60_000L
     @Volatile private var pending: ReaderSession? = null
+    /** The open chapter is being translated: the queue waits ([ChapterTranslator]). */
+    @Volatile var translating = false
     /** The title being read while the reader is open (MainActivity.onRendererGone). */
     @Volatile var openNovelId: Long? = null
       private set

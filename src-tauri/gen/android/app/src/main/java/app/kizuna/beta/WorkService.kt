@@ -18,6 +18,8 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import app.kizuna.beta.reader.ReaderNative
+import kotlin.concurrent.thread
 import org.json.JSONObject
 
 /**
@@ -29,6 +31,10 @@ class WorkService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == PAUSE) {
+            thread { ReaderNative.pauseTranslating() }
+            return START_NOT_STICKY
+        }
         starting = false
         service = this
         // Android wants a notification even if the work ended before the service was up.
@@ -76,6 +82,8 @@ class WorkService : Service() {
         private const val LIBRARY = "library"
         private const val MODELS = "models"
         private const val UPDATES = "updates"
+        private const val TRANSLATING = "translating"
+        private const val PAUSE = "app.kizuna.beta.PAUSE_TRANSLATING"
         private val main = Handler(Looper.getMainLooper())
 
         // Main thread only.
@@ -86,12 +94,17 @@ class WorkService : Service() {
         private var refused = false
         private var shown: String? = null
 
-        private fun id(key: String) = if (key == MODELS) 21 else LibraryUpdateJob.PROGRESS_ID
+        private fun id(key: String) = when (key) {
+            MODELS -> 21
+            TRANSLATING -> 27
+            else -> LibraryUpdateJob.PROGRESS_ID
+        }
 
         fun createChannels(context: Context) {
             LibraryUpdateJob.createChannels(context)
             val nm = context.getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(NotificationChannel(MODELS, "Translation downloads", NotificationManager.IMPORTANCE_LOW))
+            nm.createNotificationChannel(NotificationChannel(TRANSLATING, "Translating chapters", NotificationManager.IMPORTANCE_LOW))
             nm.createNotificationChannel(NotificationChannel(UPDATES, "App and extension updates", NotificationManager.IMPORTANCE_DEFAULT))
         }
 
@@ -177,6 +190,10 @@ class WorkService : Service() {
                         setProgress(total, done, total == 0).setOngoing(true).setSilent(true).setCategory(NotificationCompat.CATEGORY_PROGRESS)
                         // Android may hold a service's notification back for 10 s: most updates are over by then.
                         setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+                        if (ask.optString("channel") == TRANSLATING) addAction(
+                            0, "Pause",
+                            PendingIntent.getService(ctx, 5, Intent(ctx, WorkService::class.java).setAction(PAUSE), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
+                        )
                     } else {
                         setAutoCancel(true).setStyle(NotificationCompat.BigTextStyle().bigText(text))
                     }

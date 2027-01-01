@@ -264,6 +264,7 @@ impl Downloads {
 
     pub fn delete_novel(&self, db: &Db, novel_id: i64) -> Result<()> {
         let ids: Vec<i64> = db.download_paths(novel_id)?.into_iter().map(|(id, _)| id).collect();
+        crate::translate::forget(&ids);
         self.delete(db, &ids)
     }
 

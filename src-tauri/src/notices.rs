@@ -12,6 +12,7 @@ const DOWNLOADS_ID: i32 = 22;
 const MODEL_ID: i32 = 23;
 const APP_ID: i32 = 24;
 const EXTENSIONS_ID: i32 = 25;
+const TRANSLATED_ID: i32 = 26;
 const CHECK_EVERY_MS: i64 = 12 * 3_600_000;
 const CHECKED_KEY: &str = "updateNoticesAt";
 /// The extension updates already told about ("package version"), so each is told once.
@@ -109,6 +110,23 @@ pub fn translator<T>(high: bool, download: impl FnOnce(&dyn Fn(u64, u64)) -> any
     };
     send(json!({ "do": "post", "id": MODEL_ID, "channel": "models", "title": title, "text": text, "route": if res.is_ok() { "" } else { "/more?section=data" } }));
     res
+}
+
+static TRANSLATING: Mutex<Option<Work>> = Mutex::new(None);
+
+/// The translation queue (translations.svelte.ts) at work; an empty title ends it.
+pub fn translating(title: &str, text: &str, percent: u64) {
+    let mut work = TRANSLATING.lock().unwrap_or_else(|e| e.into_inner());
+    if title.is_empty() {
+        *work = None;
+    } else {
+        work.get_or_insert_with(|| Work::new("translating")).show(title, text, percent, 100, "");
+    }
+}
+
+pub fn translated(title: &str, text: &str) {
+    translating("", "", 0);
+    send(json!({ "do": "post", "id": TRANSLATED_ID, "channel": "translating", "title": title, "text": text, "route": "" }));
 }
 
 fn size(bytes: u64) -> String {

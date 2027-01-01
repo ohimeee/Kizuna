@@ -1,0 +1,174 @@
+// Android: chapters picked in a title's chapter list are translated one after another, novels and manga,
+// also while the app is in the background (the notification keeps it going). Downloaded first if they
+// aren't yet. The queue is a setting, so it goes on after a restart.
+import { listen } from "@tauri-apps/api/event";
+import { api, errorText, type Chapter, type Novel } from "./api";
+import { toast } from "./components/Toasts.svelte";
+import { downloads } from "./downloads.svelte";
+import { isAndroid } from "./platform";
+import { chapterText } from "./reader/chapterText";
+import { splitNovelParagraphs, withChapterTitle } from "./reader/paragraphs";
+import { keptAs, keptBody, languageName, translateRest, translationSoFar } from "./reader/translate.svelte";
+import { settings, type QueuedTranslation } from "./settings.svelte";
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+class Translations {
+  queue = $state<QueuedTranslation[]>([]);
+  /** The chapter being worked on, and how far it is. */
+  current = $state<number | null>(null);
+  percent = $state(0);
+  paused = $state(false);
+  /** What each translated chapter was translated to (`keptAs`). */
+  done = $state<Record<number, string[]>>({});
+  failed = $state<Record<number, string>>({});
+  private running = false;
+  private started = false;
+
+  async start() {
+    if (this.started || !isAndroid) return;
+    this.started = true;
+    await this.refresh();
+    await listen<number>("translate-chapter", (e) => this.show(e.payload));
+    await listen("translate-paused", () => this.pause(true));
+    this.queue = settings.values.translateQueue;
+    void this.run();
+  }
+
+  async refresh() {
+    this.done = await api.translatedChapters().catch(() => ({}));
+  }
+
+  /** What a chapter's row says about it. */
+  state(id: number): string {
+    if (this.current === id) return `Translating ${this.percent}%`;
+    if (this.has(id)) return this.paused ? "Translation paused" : "Waiting to be translated";
+    return this.failed[id] ? "Couldn't be translated" : this.done[id] ? `In ${[...new Set(this.done[id].map((k) => languageName(k.replace(/-hq$/, ""))))].join(", ")}` : "";
+  }
+
+  has(id: number) {
+    return this.queue.some((q) => q.chapterId === id);
+  }
+
+  add(novel: Pick<Novel, "id" | "title" | "kind" | "sourceId">, chapters: Chapter[], from: string) {
+    const { translateTo: to, translateQuality } = settings.values, high = translateQuality === "high";
+    const fresh = chapters.filter((c) => !this.has(c.id) && !this.done[c.id]?.includes(keptAs(to, high)));
+    for (const c of fresh) delete this.failed[c.id];
+    this.save([...this.queue, ...fresh.map((c) => ({ chapterId: c.id, name: c.name, novelId: novel.id, title: novel.title, manga: novel.kind === "manga", local: novel.sourceId === "0", from, to, high }))]);
+    this.paused = false;
+    void this.run();
+    return fresh.length;
+  }
+
+  /** Right after the chapter that's being worked on. */
+  next(id: number) {
+    const q = this.queue.find((x) => x.chapterId === id);
+    if (!q) return;
+    const rest = this.queue.filter((x) => x !== q);
+    rest.splice(this.current === null ? 0 : 1, 0, q);
+    this.save(rest);
+  }
+
+  cancel(ids: number[]) {
+    const stop = this.current !== null && ids.includes(this.current);
+    this.save(this.queue.filter((q) => !ids.includes(q.chapterId)));
+    if (stop) api.mangaTranslateStop(false).catch(() => {});
+  }
+
+  pause(on: boolean) {
+    this.paused = on;
+    if (on) {
+      api.mangaTranslateStop(true).catch(() => {});
+      if (this.queue.length) toast("Translating is paused. Go on in More → Translation queue.");
+    } else void this.run();
+  }
+
+  private save(queue: QueuedTranslation[]) {
+    this.queue = queue;
+    void settings.set("translateQueue", queue);
+  }
+
+  private show(percent: number) {
+    this.percent = percent;
+    const q = this.queue[0];
+    if (!q || this.paused) return;
+    const left = this.queue.length - 1;
+    const hide = settings.values.hideNotificationContent;
+    api.translateNotice(`Translating to ${languageName(q.to)} (${percent}%)`, [hide ? "" : `${q.name} · ${q.title}`, left ? `${left} more` : ""].filter(Boolean).join(" · "), percent).catch(() => {});
+  }
+
+  private async run() {
+    if (this.running) return;
+    this.running = true;
+    let did = 0, missed = 0, last: QueuedTranslation | undefined;
+    try {
+      while (this.queue.length && !this.paused) {
+        const q = (last = this.queue[0]);
+        this.current = q.chapterId;
+        this.show(0);
+        const wanted = () => !this.paused && this.queue[0]?.chapterId === q.chapterId;
+        try {
+          if (!q.local) await this.download(q, wanted);
+          if (wanted() && (await (q.manga ? this.manga(q, wanted) : this.novel(q, wanted)))) {
+            const kind = keptAs(q.to, q.high);
+            await api.translatedMark(q.chapterId, kind);
+            this.done[q.chapterId] = [...(this.done[q.chapterId] ?? []), kind];
+            did++;
+          }
+        } catch (e) {
+          if (wanted()) {
+            this.failed[q.chapterId] = errorText(e);
+            missed++;
+          }
+        }
+        if (wanted()) this.save(this.queue.slice(1));
+      }
+    } finally {
+      this.running = false;
+      this.current = null;
+      api.translateNotice("", "", 0).catch(() => {});
+      if (!this.queue.length) api.mangaTranslateStop(true).catch(() => {});
+    }
+    if (did + missed && !this.queue.length) {
+      const chapters = (n: number) => `${n} chapter${n === 1 ? "" : "s"}`;
+      const title = missed ? `${chapters(did)} translated, ${missed} failed` : `${chapters(did)} translated`;
+      api.translateFinished(title, settings.values.hideNotificationContent ? "" : (last?.title ?? "")).catch(() => {});
+    }
+  }
+
+  /** The chapter on the phone: downloaded now if it isn't yet. */
+  private async download(q: QueuedTranslation, wanted: () => boolean) {
+    await api.downloadsEnqueue([q.chapterId]); // nothing happens if it's there
+    for (;;) {
+      const s = await api.downloadsState();
+      if (![...s.active, ...s.queue].some((d) => d.chapterId === q.chapterId)) break;
+      if (!wanted()) return;
+      await wait(700);
+    }
+    if (downloads.status[q.chapterId] === "failed") throw new Error(downloads.errors[q.chapterId] ?? "Couldn't download it");
+  }
+
+  private async manga(q: QueuedTranslation, wanted: () => boolean) {
+    const stopped = await api.mangaTranslateChapter({
+      chapterId: q.chapterId, title: q.title, from: q.from, to: q.to, high: q.high,
+      several: settings.values.translateSeveral, dark: settings.values.mangaPanels === "dark",
+    });
+    return !stopped && wanted();
+  }
+
+  private async novel(q: QueuedTranslation, wanted: () => boolean) {
+    const paragraphs = withChapterTitle(q.name, splitNovelParagraphs(await chapterText(q.chapterId)));
+    const kind = keptAs(q.to, q.high);
+    await translationSoFar(q.chapterId, kind, paragraphs);
+    await translateRest({
+      chapterId: q.chapterId, source: q.from, to: q.to, high: q.high, several: () => settings.values.translateSeveral,
+      paragraphs, from: () => 0, wanted, onProgress: (p) => this.show(p),
+    });
+    const out = await translationSoFar(q.chapterId, kind, paragraphs);
+    if (out.some((t) => t === undefined)) return false;
+    await api.translationPut(q.chapterId, kind, keptBody(paragraphs, out as string[]), true);
+    return true;
+  }
+}
+
+export const translations = new Translations();

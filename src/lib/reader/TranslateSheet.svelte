@@ -9,17 +9,20 @@
   import { settings } from "$lib/settings.svelte";
   import { baseLanguage, languageName, languages } from "./translate.svelte";
 
-  let { open = $bindable(false), source, on, onturn }: {
+  let { open = $bindable(false), source, on, onturn, chapters = 0, manga = false }: {
     open: boolean;
     /** The language the novel is written in. */
     source: string;
     on: boolean;
     onturn: (on: boolean) => void;
+    /** From the chapter list: how many chapters are to be translated now. */
+    chapters?: number;
+    manga?: boolean;
   } = $props();
 
   let error = $state<string | null>(null);
   onMount(() => {
-    languages.refresh(source).catch((e) => (error = errorText(e)));
+    languages.refresh(source, manga).catch((e) => (error = errorText(e)));
   });
 
   const options = $derived((languages.all ?? []).map((l) => [l.code, languageName(l.code)] as const).sort((a, b) => a[1].localeCompare(b[1])));
@@ -29,9 +32,9 @@
     return [settings.values.translateTo, own].find((l) => languages.get(l)) ?? "";
   });
   const high = $derived(settings.values.translateQuality === "high" && languages.highFor(to));
-  const here = $derived(high ? !!languages.high?.here : !!languages.get(to)?.here);
+  const here = $derived(languages.here(to, high));
   /** High quality is here but not the small translator that's shown first. */
-  const smallMissing = $derived(high && here && settings.values.translateFastFirst && !languages.get(to)?.here);
+  const smallMissing = $derived(!chapters && high && here && settings.values.translateFastFirst && !languages.get(to)?.here);
   const megabytes = (l: string) => Math.round((languages.get(l)?.size ?? 0) / 1e6);
 
   async function start() {
@@ -39,8 +42,9 @@
     const target = to;
     try {
       // High quality with Fast first needs the language's small translator as well.
-      const small = high && settings.values.translateFastFirst && !languages.get(target)?.here;
-      if (!here || small) await (high ? languages.download("high", target) : languages.download(target));
+      const small = !chapters && high && settings.values.translateFastFirst && !languages.get(target)?.here;
+      if (manga) await (here || languages.downloadPages(target, high));
+      else if (!here || small) await (high ? languages.download("high", target) : languages.download(target));
       await settings.set("translateTo", target);
       onturn(true);
       open = false;
@@ -96,7 +100,7 @@
   <button class="icon-btn" title={info ? "Back" : "About translation"} aria-pressed={info} onclick={() => (info = !info)}><Icon name={info ? "close" : "info"} /></button>
 {/snippet}
 
-<Dialog bind:open title={picking ? "Translate to" : info ? "About translation" : "Translate"} header={picking ? search : undefined} corner={picking ? undefined : about}>
+<Dialog bind:open title={picking ? "Translate to" : info ? "About translation" : chapters ? `Translate ${chapters} chapter${chapters === 1 ? "" : "s"}` : "Translate"} header={picking ? search : undefined} corner={picking ? undefined : about}>
   {#if picking}
     <div class="langs">
       {#each groups as g (g.title)}
@@ -142,7 +146,7 @@
     {#if languages.highFor(to)}
       <div class="quality" role="radiogroup" aria-label="Quality">
         {#each [["fast", "Fast", "Ready in seconds"], ["high", "High quality", "More accurate"]] as const as [q, label, note] (q)}
-          {@const here = q === "high" ? languages.high?.here : languages.get(to)?.here}
+          {@const here = languages.here(to, q === "high")}
           <button role="radio" aria-checked={(q === "high") === high} class:on={(q === "high") === high} disabled={!!languages.downloading} onclick={() => pickQuality(q)}>
             <span class="q-name">{label}</span>
             {#if here}<span class="q-state here" title="On this phone"><Icon name="check_circle" size={18} fill /></span>
@@ -152,19 +156,22 @@
         {/each}
       </div>
     {/if}
-    {#if high}
+    {#if high && !chapters}
       <label class="first-fast">
         <span class="body-large">Show Fast first</span>
         <input type="checkbox" role="switch" checked={settings.values.translateFastFirst} onchange={(e) => settings.set("translateFastFirst", e.currentTarget.checked)} />
         <span class="switch"></span>
       </label>
+    {/if}
+    {#if high}
       <label class="first-fast">
         <span class="two"><span class="body-large">Several at once</span><span class="body-small">Faster, but can slow down or heat up weaker phones</span></span>
         <input type="checkbox" role="switch" checked={settings.values.translateSeveral} onchange={(e) => settings.set("translateSeveral", e.currentTarget.checked)} />
         <span class="switch"></span>
       </label>
     {/if}
-    {#if on && here}
+    {#if chapters}<p class="batch">Chapters that aren't on your phone are downloaded too. Your phone can get warm: many chapters are best translated while it charges.</p>{/if}
+    {#if on && here && !chapters}
       <button class="btn tonal main" onclick={() => { onturn(false); open = false; }}>Show original</button>
     {:else}
       {@const percent = Math.round(languages.progress * 100)}
@@ -185,6 +192,7 @@
 {#if storage}<TranslationStorage bind:open={storage} onchange={() => { if (on && !here) onturn(false); }} />{/if}
 
 <style>
+  .batch { margin: 0 0 16px; color: var(--on-surface-variant); font-size: 13px; }
   .pair {
     display: grid;
     grid-template-columns: 1fr auto 1fr;

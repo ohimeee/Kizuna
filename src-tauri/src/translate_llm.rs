@@ -352,9 +352,15 @@ impl Job<'_> {
     pub fn run(&self, on_line: OnLine) -> Result<Vec<Option<String>>> {
         let name = language(self.to).context("High quality doesn't know this language")?;
         let mut out = vec![None; self.texts.len()];
+        // A page that shouts the same thing ten times: written once. The model merges lines that are the
+        // same, which had them asked for again and again (88 s for one page), and worded them differently.
+        let first: Vec<usize> = self.texts.iter().map(|t| self.texts.iter().position(|o| o.trim() == t.trim()).unwrap_or(0)).collect();
         let mut groups: Vec<Vec<usize>> = vec![];
         let mut size = TOGETHER;
         for (i, t) in self.texts.iter().enumerate() {
+            if first[i] != i {
+                continue;
+            }
             if !t.chars().any(char::is_alphabetic) {
                 out[i] = Some(t.clone()); // "...", "!!!": the model would drop or merge them
                 continue;
@@ -389,6 +395,11 @@ impl Job<'_> {
         };
         for (i, text) in done.into_iter().flatten() {
             out[i] = text;
+        }
+        for (i, &f) in first.iter().enumerate() {
+            if f != i {
+                out[i] = out[f].clone();
+            }
         }
         Ok(out)
     }

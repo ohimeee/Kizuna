@@ -22,7 +22,7 @@
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
   import { api, errorText, readerHref, type Category, type Chapter, type NovelCustom, type NovelView, type ScheduleView } from "$lib/api";
-  import { coverSrc } from "$lib/manga";
+  import { coverSrc, mangaApi } from "$lib/manga";
   import Dialog from "$lib/components/Dialog.svelte";
   import DownloadCircle from "$lib/components/DownloadCircle.svelte";
   import VirtualList from "$lib/components/VirtualList.svelte";
@@ -38,6 +38,9 @@
   import type { Snapshot } from "./$types";
   import { navState, restoreScrollTop } from "$lib/scrollRestore";
   import { downloads } from "$lib/downloads.svelte";
+  import { translations } from "$lib/translations.svelte";
+  import { baseLanguage } from "$lib/reader/language";
+  import TranslateSheet from "$lib/reader/TranslateSheet.svelte";
   import { settings } from "$lib/settings.svelte";
   import { DOWNLOADS_DELETED } from "$lib/reader/device";
   import { isAndroid, isIOS, isMobile } from "$lib/platform";
@@ -93,16 +96,53 @@
     toast(`Downloading ${todo.length} chapter${todo.length === 1 ? "" : "s"}`);
   }
 
-  // Android: deleting downloads asks first (the chapter ids waiting for "Delete").
+  // Android: the selected chapters are translated one after another (translations.svelte.ts).
+  let translateOpen = $state(false);
+  let sourceLang = $state("en");
+  async function askTranslate() {
+    if (!view) return;
+    const { kind, sourceId } = view.novel;
+    const lang = view.source?.lang ?? (kind === "manga" ? (await mangaApi.sourcesCached().catch(() => null))?.[sourceId]?.lang : null);
+    sourceLang = baseLanguage(lang);
+    translateOpen = true;
+  }
+  async function translateSelected() {
+    if (!view) return;
+    const { id, title, kind, sourceId } = view.novel, on = settings.values.translateNovels;
+    const order = new Map(view.chapters.map((c, i) => [c.id, i]));
+    const picked = [...selectedList].sort((a, b) => a.chapterNumber - b.chapterNumber || order.get(a.id)! - order.get(b.id)!);
+    // They open translated.
+    if (!on.includes(id)) await settings.set("translateNovels", [...on, id]);
+    const n = translations.add({ id, title, kind, sourceId }, picked, sourceLang);
+    selected = new Set();
+    toast(n ? `Translating ${n} chapter${n === 1 ? "" : "s"}` : "Already translated");
+  }
+
+  // Android: deleting asks first, and what: the downloads, the translations or both.
   let confirmDeleteOpen = $state(false);
-  let confirmDelete = $state<number[]>([]);
+  let confirmDelete = $state<{ downloads: number[]; translations: number[] }>({ downloads: [], translations: [] });
+  let alsoDownloads = $state(true), alsoTranslations = $state(true);
+  const nothingPicked = $derived(!(alsoDownloads && confirmDelete.downloads.length) && !(alsoTranslations && confirmDelete.translations.length));
+  const many = (n: number) => `${n} chapter${n === 1 ? "" : "s"}`;
   function askDeleteDownloads(ids: number[]) {
     const have = ids.filter((i) => downloaded.has(i));
-    if (!have.length) return;
+    const translated = isAndroid ? ids.filter((i) => translations.done[i]) : [];
+    if (!have.length && !translated.length) return;
     if (isAndroid) {
-      confirmDelete = have;
+      confirmDelete = { downloads: have, translations: translated };
+      alsoDownloads = alsoTranslations = true;
       confirmDeleteOpen = true;
     } else deleteDownloads(have);
+  }
+  async function deletePicked() {
+    confirmDeleteOpen = false;
+    const { downloads: d, translations: t } = confirmDelete;
+    if (t.length && alsoTranslations) {
+      await api.translatedForget(t);
+      await translations.refresh();
+    }
+    if (d.length && alsoDownloads) await deleteDownloads(d);
+    selected = new Set();
   }
 
   async function deleteDownloads(ids: number[]) {
@@ -705,6 +745,7 @@
                     <div class="body-small muted">
                       {relativeDay(c.dateUpload)}{#if c.scanlator}{c.dateUpload ? " • " : ""}{c.scanlator}{/if}
                       {#if !c.read && c.progress > 0 && c.progress < 100}{c.dateUpload ? " • " : ""}Progress {c.progress}%{/if}
+                      {#if isAndroid}{@const tr = translations.state(c.id)}{#if tr}{c.dateUpload ? " • " : ""}{tr}{/if}{/if}
                     </div>
                   </div>
                 </a>
@@ -753,19 +794,34 @@
 
 {#snippet selActions()}
   <button class="icon-btn" title="Download" onclick={() => download([...selected])}><Icon name="download" /></button>
-  {#if selectedList.some((c) => downloaded.has(c.id))}
-    <button class="icon-btn" title="Delete downloads" onclick={() => askDeleteDownloads([...selected])}><Icon name="delete" /></button>
+  {#if selectedList.some((c) => downloaded.has(c.id) || (isAndroid && translations.done[c.id]))}
+    <button class="icon-btn" title={isAndroid ? "Delete" : "Delete downloads"} onclick={() => askDeleteDownloads([...selected])}><Icon name="delete" /></button>
+  {/if}
+  {#if isAndroid}
+    {#if selectedList.some((c) => translations.has(c.id))}
+      <button class="icon-btn" title="Stop translating" onclick={() => { translations.cancel([...selected]); selected = new Set(); }}><Icon name="close" /></button>
+    {:else}<button class="icon-btn" title="Translate" onclick={askTranslate}><Icon name="translate" /></button>{/if}
   {/if}
   <button class="icon-btn" title="Bookmark" onclick={() => setBookmark([...selected], !selectedList.every((c) => c.bookmark))}><Icon name="bookmark" /></button>
   <button class="icon-btn" title="Mark as read" onclick={() => setRead([...selected], true)}><Icon name="done_all" /></button>
   <button class="icon-btn" title="Mark as unread" onclick={() => setRead([...selected], false)}><Icon name="remove_done" /></button>
 {/snippet}
 
-<Dialog bind:open={confirmDeleteOpen} title="Delete downloads?" width={340}>
-  {confirmDelete.length === 1 ? "The downloaded copy of this chapter" : `The downloaded copies of ${confirmDelete.length} chapters`} will be removed from this device. Read marks and progress are kept.
+{#if translateOpen}<TranslateSheet bind:open={translateOpen} source={sourceLang} on={false} manga={view?.novel.kind === "manga"} chapters={selected.size} onturn={(on) => { if (on) void translateSelected(); }} />{/if}
+
+<Dialog bind:open={confirmDeleteOpen} title={confirmDelete.translations.length ? (confirmDelete.downloads.length ? "Delete from this device?" : "Delete translations?") : "Delete downloads?"} width={340}>
+  {#if confirmDelete.downloads.length && confirmDelete.translations.length}
+    <label class="check"><input type="checkbox" bind:checked={alsoDownloads} /><span><span class="body-large">Downloads</span><span class="body-small muted">{many(confirmDelete.downloads.length)}</span></span></label>
+    <label class="check"><input type="checkbox" bind:checked={alsoTranslations} /><span><span class="body-large">Translations</span><span class="body-small muted">{many(confirmDelete.translations.length)}. They'd have to be translated again.</span></span></label>
+    <p class="body-small muted">{alsoDownloads && !alsoTranslations ? "Without the download, a translated chapter needs the internet to open." : "Read marks and progress are kept."}</p>
+  {:else if confirmDelete.translations.length}
+    The translation of {many(confirmDelete.translations.length)} will be removed from this device, and would have to be made again. Read marks and progress are kept.
+  {:else}
+    {confirmDelete.downloads.length === 1 ? "The downloaded copy of this chapter" : `The downloaded copies of ${confirmDelete.downloads.length} chapters`} will be removed from this device. Read marks and progress are kept.
+  {/if}
   {#snippet actions()}
     <button class="btn text" onclick={() => (confirmDeleteOpen = false)}>Cancel</button>
-    <button class="btn" onclick={() => { confirmDeleteOpen = false; deleteDownloads(confirmDelete); }}>Delete</button>
+    <button class="btn" disabled={nothingPicked} onclick={deletePicked}>Delete</button>
   {/snippet}
 </Dialog>
 
@@ -908,6 +964,9 @@
 </Dialog>
 
 <style>
+  .check { display: flex; align-items: center; gap: 16px; min-height: 56px; }
+  .check input { width: 20px; height: 20px; accent-color: var(--primary); }
+  .check > span { display: flex; flex-direction: column; }
   .count { white-space: nowrap; }
   .detail { position: relative; isolation: isolate; }
   .detail > :not(.backdrop) { position: relative; z-index: 1; }

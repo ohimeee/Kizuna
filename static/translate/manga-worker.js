@@ -586,7 +586,8 @@ async function drawPage(bytes, texts, out) {
   const good = texts.filter((t) => t.out && !stuck(t.said, t.out) && bare(t.out) !== bare(t.said));
   if (!good.length) return { page: null, bubbles: [] };
   await lettering.redraw(g, good, texts, to);
-  const blob = await c.convertToBlob({ type: "image/jpeg", quality: 0.92 });
+  // WebP at the same look takes less than half of JPEG; it ends at 16,383 px.
+  const blob = await c.convertToBlob(Math.max(c.width, c.height) < 16384 ? { type: "image/webp", quality: 0.9 } : { type: "image/jpeg", quality: 0.92 });
   return { page: await blob.arrayBuffer(), bubbles: texts.filter((t) => good.includes(t) || bare(t.out) === bare(t.said)).map((t) => ({ said: t.said, out: t.out })) };
 }
 

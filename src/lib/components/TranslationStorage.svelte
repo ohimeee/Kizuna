@@ -6,6 +6,7 @@
   import Icon from "./Icon.svelte";
   import { api, errorText } from "$lib/api";
   import { languageName, languages } from "$lib/reader/translate.svelte";
+  import { translations } from "$lib/translations.svelte";
 
   let { open = $bindable(false), onchange }: { open: boolean; onchange?: () => void } = $props();
 
@@ -15,7 +16,7 @@
   const of = (kind: string) => (stored ?? []).filter((s) => s.kind === kind);
   const text = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`);
   const pair = (name: string) => name.split("_") as [string, string];
-  const total = $derived((stored ?? []).reduce((n, s) => n + s.size, 0));
+  const total = $derived((stored ?? []).filter((s) => s.kind !== "chapters").reduce((n, s) => n + s.size, 0));
   const missing = $derived((languages.all ?? []).filter((l) => !l.here).map((l) => ({ ...l, name: languageName(l.code) })).sort((a, b) => a.name.localeCompare(b.name)));
 
   async function refresh() {
@@ -26,6 +27,7 @@
       error = errorText(e);
     }
     onchange?.();
+    void translations.refresh();
   }
   onMount(() => void refresh());
 
@@ -43,7 +45,7 @@
   function deleteAll() {
     sure = false;
     return act(async () => {
-      for (const s of stored ?? []) await api.translateStorageDelete(s.name);
+      for (const s of (stored ?? []).filter((x) => x.kind !== "chapters")) await api.translateStorageDelete(s.name);
     });
   }
   const percent = $derived(`${Math.round(languages.progress * 100)}%`);
@@ -65,6 +67,10 @@
     </div>
     <button class="btn text" onclick={() => (adding = false)}>Back</button>
   {:else if stored}
+    {#each of("chapters") as s (s.name)}
+      <h3 class="label-large">Translated chapters</h3>
+      {@render row("All chapters", "Their downloads stay", s.size, s.name)}
+    {/each}
     {#if languages.high?.offered || of("high").length}
       <h3 class="label-large">High quality</h3>
       {#each of("high") as s (s.name)}{@render row("Hy-MT3", "Every language", s.size, s.name)}

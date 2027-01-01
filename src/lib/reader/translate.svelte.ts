@@ -134,6 +134,9 @@ async function highTexts(source: string, to: string, texts: string[], terms: str
 /** The name a language's translations are kept under: the two translators don't share. */
 export const keptAs = (to: string, high: boolean) => (high ? `${to}-hq` : to);
 
+/** A finished translation as it's saved. */
+export const keptBody = (paragraphs: string[], out: string[]) => JSON.stringify({ print: fingerprint(paragraphs), out });
+
 /** What's already translated of a chapter (`to` from `keptAs`): all of it when it was finished before. */
 export async function translationSoFar(chapterId: number, to: string, paragraphs: string[]): Promise<(string | undefined)[]> {
   const job = jobFor(chapterId, to, paragraphs);
@@ -217,12 +220,38 @@ class Languages {
   /** 0..1 */
   progress = $state(0);
   high = $state<Awaited<ReturnType<typeof api.translateHighStatus>> | null>(null);
+  /** For a manga's pages: what reads them counts too, and High quality has sizes of its own. */
+  manga = $state(false);
+  private allHigh = $state<{ code: string; size: number; here: boolean }[]>([]);
 
-  async refresh(from: string) {
-    const all = await api.translateLanguages(from);
+  async refresh(from: string, manga = this.manga) {
+    const pages = (high: boolean) => api.translatePages<{ languages: { code: string; size: number; here: boolean }[] }>({ do: "languages", from, high }).then((r) => r.languages);
+    const all = manga ? await pages(false) : await api.translateLanguages(from);
     this.from = from;
+    this.manga = manga;
     this.all = all;
     this.high = await api.translateHighStatus().catch(() => null);
+    this.allHigh = manga && this.high?.offered ? await pages(true) : [];
+  }
+
+  /** Whether everything for a language is on the phone. */
+  here(code: string, high: boolean) {
+    if (!high) return !!this.get(code)?.here;
+    return this.manga ? !!this.allHigh.find((l) => l.code === code)?.here : !!this.high?.here;
+  }
+
+  /** What a manga's pages need, in one go. */
+  async downloadPages(to: string, high: boolean) {
+    this.downloading = to;
+    this.progress = 0;
+    const look = setInterval(() => void api.translatePages<{ percent: number }>({ do: "progress" }).then((r) => (this.progress = r.percent / 100)).catch(() => {}), 500);
+    try {
+      await api.translatePages({ do: "download", from: this.from, to, high });
+      await this.refresh(this.from);
+    } finally {
+      clearInterval(look);
+      this.downloading = null;
+    }
   }
 
   get(code: string) {

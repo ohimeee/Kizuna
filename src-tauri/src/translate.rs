@@ -280,6 +280,15 @@ pub fn pages(app: &tauri::AppHandle, ask: &serde_json::Value) -> Result<serde_js
             llm::stop();
             json!({})
         }
+        "chapter" => {
+            let _ = app.emit("translate-chapter", ask["percent"].as_u64().unwrap_or(0));
+            json!({})
+        }
+        // The notification's Pause button.
+        "pause" => {
+            let _ = app.emit("translate-paused", true);
+            json!({})
+        }
         "hold" => {
             llm::hold(ask["on"].as_bool() == Some(true));
             json!({})
@@ -480,7 +489,15 @@ fn stored(dir: &Path) -> Vec<Stored> {
 /// More, Data and storage: what the translators take up.
 #[tauri::command]
 pub async fn translate_storage(app: tauri::AppHandle) -> CmdResult<Vec<Stored>> {
-    off_thread(&app, |d| Ok(stored(d))).await
+    off_thread(&app, |d| {
+        let mut all = stored(d);
+        let size = kept_size();
+        if size > 0 {
+            all.push(Stored { name: CHAPTERS.into(), kind: "chapters", size });
+        }
+        Ok(all)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -488,7 +505,18 @@ pub async fn translate_storage_delete(app: tauri::AppHandle, name: String) -> Cm
     off_thread(&app, move |d| delete_stored(d, &name)).await
 }
 
+/// Chapters translated from the chapter list, all together.
+const CHAPTERS: &str = "translated-chapters";
+
+fn kept_size() -> u64 {
+    let files = |d: &Path| std::fs::read_dir(d).into_iter().flatten().flatten();
+    KEPT.get().map_or(0, |all| files(all).flat_map(|c| files(&c.path()).filter_map(|f| f.metadata().ok()).collect::<Vec<_>>()).map(|m| m.len()).sum())
+}
+
 fn delete_stored(dir: &Path, name: &str) -> Result<()> {
+    if name == CHAPTERS {
+        return Ok(std::fs::remove_dir_all(KEPT.get().context("not ready")?)?);
+    }
     // Only what the list shows, never a path.
     let it = stored(dir).into_iter().find(|s| s.name == name).context("it's already gone")?;
     if it.kind == "high" {
@@ -577,15 +605,124 @@ fn chapters(app: &tauri::AppHandle) -> CmdResult<PathBuf> {
     Ok(app.path().app_cache_dir().map_err(|e| e.to_string())?.join("translations"))
 }
 
+/// `<app data>/translated/<chapter id>/`: chapters translated from the chapter list, kept as long as their
+/// download. A novel's text as `<language>.json`, a manga's pages (ChapterTranslator.kt), and an empty
+/// `done-<language>` once all of it is there.
+static KEPT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+pub fn init_kept(data_dir: &Path) {
+    let _ = KEPT.set(data_dir.join("translated"));
+}
+
+/// Deletes the translations kept of these chapters.
+pub fn forget(chapter_ids: &[i64]) {
+    for id in chapter_ids {
+        if let Some(dir) = KEPT.get() {
+            let _ = std::fs::remove_dir_all(dir.join(id.to_string()));
+        }
+    }
+}
+
+fn kept(chapter_id: i64) -> Result<PathBuf> {
+    Ok(KEPT.get().context("not ready")?.join(chapter_id.to_string()))
+}
+
+/// Deletes the translations of these chapters; their downloads stay.
+#[tauri::command]
+pub async fn translated_forget(chapter_ids: Vec<i64>) {
+    forget(&chapter_ids);
+}
+
+/// Marks a chapter as translated to `to` ("fr", "fr-hq").
+#[tauri::command]
+pub async fn translated_mark(chapter_id: i64, to: String) -> CmdResult<()> {
+    (|| -> Result<()> {
+        let dir = kept(chapter_id)?;
+        std::fs::create_dir_all(&dir)?;
+        Ok(std::fs::write(dir.join(format!("done-{}", plain(&to)?)), b"")?)
+    })()
+    .map_err(|e| format!("{e:#}"))
+}
+
+/// The chapters that are translated, and to what.
+#[tauri::command]
+pub async fn translated_chapters() -> CmdResult<BTreeMap<i64, Vec<String>>> {
+    let mut all = BTreeMap::new();
+    for dir in KEPT.get().and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten() {
+        let Ok(id) = dir.file_name().to_string_lossy().parse::<i64>() else { continue };
+        let to: Vec<String> = std::fs::read_dir(dir.path()).into_iter().flatten().flatten().filter_map(|f| f.file_name().to_str()?.strip_prefix("done-").map(String::from)).collect();
+        if !to.is_empty() {
+            all.insert(id, to);
+        }
+    }
+    Ok(all)
+}
+
+/// `pages` for the chapter list: a manga's languages and the download of what it needs.
+#[tauri::command]
+pub async fn translate_pages(app: tauri::AppHandle, ask: serde_json::Value) -> CmdResult<serde_json::Value> {
+    tauri::async_runtime::spawn_blocking(move || pages(&app, &ask)).await.map_err(|e| e.to_string())?.map_err(|e| format!("{e:#}"))
+}
+
+/// Translates a manga chapter without the reader (ChapterTranslator.kt); emits `translate-chapter`, percent.
+/// True when it was stopped before the end.
+#[tauri::command]
+pub async fn manga_translate_chapter(ask: serde_json::Value) -> CmdResult<bool> {
+    tauri::async_runtime::spawn_blocking(move || -> Result<bool> {
+        #[cfg(target_os = "android")]
+        let reply: serde_json::Value = serde_json::from_str(&crate::android_bg::translate_chapter(&ask.to_string())?)?;
+        #[cfg(not(target_os = "android"))]
+        let reply = serde_json::json!({ "error": format!("only on Android: {ask}") });
+        match reply["error"].as_str() {
+            Some(e) => anyhow::bail!("{e}"),
+            None => Ok(reply["stopped"].as_bool() == Some(true)),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| format!("{e:#}"))
+}
+
+/// Ends `manga_translate_chapter` after the pages under way; with `close` its memory is freed as well.
+#[tauri::command]
+pub async fn manga_translate_stop(close: bool) {
+    #[cfg(target_os = "android")]
+    let _ = crate::android_bg::translate_chapter(&format!("{{\"stop\":true,\"close\":{close}}}"));
+    let _ = close;
+}
+
+/// The notification of the translation queue; `title` empty: it's over.
+#[tauri::command]
+pub async fn translate_notice(title: String, text: String, percent: u64) {
+    crate::notices::translating(&title, &text, percent);
+}
+
+/// What the translation queue did, once it's through.
+#[tauri::command]
+pub async fn translate_finished(title: String, text: String) {
+    crate::notices::translated(&title, &text);
+}
+
 /// A finished translation, as the page saved it.
 #[tauri::command]
 pub async fn translation_get(app: tauri::AppHandle, chapter_id: i64, to: String) -> CmdResult<Option<String>> {
     let name = plain(&to).map_err(|e| e.to_string())?;
+    if let Some(body) = kept(chapter_id).ok().and_then(|d| std::fs::read_to_string(d.join(format!("{name}.json"))).ok()) {
+        return Ok(Some(body));
+    }
     Ok(std::fs::read_to_string(chapters(&app)?.join(format!("{chapter_id}-{name}.json"))).ok())
 }
 
 #[tauri::command]
-pub async fn translation_put(app: tauri::AppHandle, chapter_id: i64, to: String, body: String) -> CmdResult<()> {
+pub async fn translation_put(app: tauri::AppHandle, chapter_id: i64, to: String, body: String, keep: Option<bool>) -> CmdResult<()> {
+    if keep == Some(true) {
+        return (|| -> Result<()> {
+            let dir = kept(chapter_id)?;
+            std::fs::create_dir_all(&dir)?;
+            Ok(std::fs::write(dir.join(format!("{}.json", plain(&to)?)), &body)?)
+        })()
+        .map_err(|e| format!("{e:#}"));
+    }
     save(&chapters(&app)?, chapter_id, &to, &body).map_err(|e| e.to_string())
 }
 

@@ -21,6 +21,7 @@ static WIDGET: OnceLock<GlobalRef> = OnceLock::new();
 static BACKUP_JOB: OnceLock<GlobalRef> = OnceLock::new();
 static READER: OnceLock<GlobalRef> = OnceLock::new();
 static WORK_SERVICE: OnceLock<GlobalRef> = OnceLock::new();
+static CHAPTER_TRANSLATOR: OnceLock<GlobalRef> = OnceLock::new();
 
 /// KizunaNative.initBridge: called from the main thread at startup, where app classes can be found
 /// (a Rust-spawned thread only sees the system class loader).
@@ -48,6 +49,8 @@ fn init_bridge(env: &mut JNIEnv) -> anyhow::Result<()> {
     let _ = BACKUP_JOB.set(env.new_global_ref(backup)?);
     let work = env.find_class("app/kizuna/beta/WorkService")?;
     let _ = WORK_SERVICE.set(env.new_global_ref(work)?);
+    let chapters = env.find_class("app/kizuna/beta/reader/ChapterTranslator")?;
+    let _ = CHAPTER_TRANSLATOR.set(env.new_global_ref(chapters)?);
     let reader = env.find_class("app/kizuna/beta/reader/ReaderActivity")?;
     let _ = READER.set(env.new_global_ref(reader)?);
     crate::manga::host::set_android_backend(Box::new(bridge_call));
@@ -164,6 +167,27 @@ pub fn notice(ask: &str) {
         let _ = env.exception_describe();
         let _ = env.exception_clear();
     }
+}
+
+/// ChapterTranslator.run: blocks until the chapter is translated; answers as JSON.
+pub fn translate_chapter(ask: &str) -> anyhow::Result<String> {
+    let (vm, class) = JVM.get().zip(CHAPTER_TRANSLATOR.get()).ok_or_else(|| anyhow::anyhow!("not ready"))?;
+    let mut env = vm.attach_current_thread_permanently()?;
+    let r = (|| -> jni::errors::Result<String> {
+        let class = JClass::from(env.new_local_ref(class.as_obj())?);
+        let json = env.new_string(ask)?;
+        let out = JString::from(env.call_static_method(&class, "run", "(Ljava/lang/String;)Ljava/lang/String;", &[(&json).into()])?.l()?);
+        let text: String = env.get_string(&out)?.into();
+        env.delete_local_ref(out)?;
+        env.delete_local_ref(json)?;
+        env.delete_local_ref(class)?;
+        Ok(text)
+    })();
+    if r.is_err() {
+        let _ = env.exception_describe();
+        let _ = env.exception_clear();
+    }
+    Ok(r?)
 }
 
 /// What the notification `id` counts, as JSON; empty when it's gone (WorkService.counted).

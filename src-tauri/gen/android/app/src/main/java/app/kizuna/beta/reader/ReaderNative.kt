@@ -81,6 +81,12 @@ object ReaderNative {
   /** High quality waits while `on` (translate_llm.rs `hold`). */
   fun translateHold(on: Boolean) { translate(ask("hold").put("on", on).toString()) }
 
+  /** How far the chapter being translated for the queue is. */
+  fun translatedSoFar(percent: Int) { translate(ask("chapter").put("percent", percent).toString()) }
+
+  /** The notification's Pause button. */
+  fun pauseTranslating() { translate(ask("pause").toString()) }
+
   fun assetOrNull(path: String): ByteArray? = asset(path)
 
   private fun answer(json: String): JSONObject {

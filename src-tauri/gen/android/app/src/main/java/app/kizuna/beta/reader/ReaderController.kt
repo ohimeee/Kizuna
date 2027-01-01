@@ -230,6 +230,7 @@ class ReaderController(
     }
     change(JSONObject().put("setting", "translateNovels").put("value", session.translateThis(to.isNotEmpty())))
     if (to.isEmpty()) translator.close()
+    ReaderActivity.translating = to.isNotEmpty()
     preparedFor = -1
     onwardFor = ""
     pump()
@@ -519,7 +520,7 @@ class ReaderController(
     by.percent = 0
     launchInChapter {
       try {
-        val out = translator.translate(file, session.sourceLanguage, to, by !== fast, both)
+        val out = translator.translate(At(ch.id, p.index, p.dark), file, session.sourceLanguage, to, by !== fast, both)
         if (p.file == file && session.translateMark == mark) {
           if (out != null) swap(p, withContext(Dispatchers.IO) { PageImage(out) })
           // Nothing to translate: the better translator needn't look again.
@@ -763,7 +764,7 @@ class ReaderController(
               val i = take() ?: break
               try {
                 val file = withContext(Dispatchers.IO) { ReaderNative.pagePath(id, i, dark) }
-                translator.translate(file, session.sourceLanguage, to, high, both)
+                translator.translate(At(id, i, dark), file, session.sourceLanguage, to, high, both)
                 translated.getOrPut("$id $mark") { mutableStateMapOf() }[i] = true
                 failed = 0
               } catch (_: ReaderException) {

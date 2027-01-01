@@ -15,6 +15,20 @@ export type LibrarySort =
   | "title" | "lastRead" | "unread" | "dateAdded" | "totalChapters"
   | "latestChapter" | "chapterFetch" | "lastUpdate" | "random";
 
+/** A chapter waiting to be translated (translations.svelte.ts). */
+export interface QueuedTranslation {
+  chapterId: number;
+  name: string;
+  novelId: number;
+  title: string;
+  manga: boolean;
+  /** Files on the phone: nothing to download. */
+  local: boolean;
+  from: string;
+  to: string;
+  high: boolean;
+}
+
 export const defaults = {
   // App
   appTheme: "kizuna",
@@ -205,6 +219,8 @@ export const defaults = {
   translateSeveral: false,
   /** Manga chapters translated after the open one (Android's native reader), 0 to 5. */
   translateChaptersAhead: 1,
+  /** Chapters waiting to be translated (translations.svelte.ts). */
+  translateQueue: [] as QueuedTranslation[],
 };
 
 export type Settings = typeof defaults;

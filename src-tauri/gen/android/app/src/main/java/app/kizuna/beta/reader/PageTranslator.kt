@@ -39,7 +39,10 @@ import org.json.JSONObject
  * (static/translate/pages.html), so it works the same on every phone. Results are kept in the cache.
  * Main thread only, apart from what WebView calls.
  */
-class PageTranslator(private val context: Context, private val title: String, private val log: (String) -> Unit) {
+/** A page by its place. */
+class At(val chapter: Long, val page: Int, val dark: Boolean)
+
+class PageTranslator(private val context: Context, val title: String, private val log: (String) -> Unit) {
   /** How far a page is, in percent: `high` = by High quality. */
   var onProgress: (path: String, high: Boolean, percent: Int) -> Unit = { _, _, _ -> }
   /** High quality writes several pages at once. */
@@ -85,7 +88,8 @@ class PageTranslator(private val context: Context, private val title: String, pr
 
   /** The file to show for the page at [path], or null when it has nothing to translate. */
   /** `high`: this page by High quality; `both`: the small translator is wanted beside it. */
-  suspend fun translate(path: String, from: String, to: String, high: Boolean, both: Boolean): String? {
+  suspend fun translate(at: At, path: String, from: String, to: String, high: Boolean, both: Boolean): String? {
+    kept(lasting(at, to, high))?.let { return it.ifEmpty { null } }
     val source = File(path)
     val kept = withContext(Dispatchers.IO) { File(folder, name(source, from, if (high) "$to+" else to)) }
     kept(kept)?.let { return it.ifEmpty { null } }
@@ -141,6 +145,21 @@ class PageTranslator(private val context: Context, private val title: String, pr
 
   private suspend fun kept(f: File): String? = withContext(Dispatchers.IO) {
     if (!f.isFile) null else if (f.length() == 0L) "" else f.path
+  }
+
+  /** Where a page translated for good is kept: by its place in the chapter, so it's found with or without
+   *  the chapter's download. `dark`: with dark space between the panels. Empty: nothing to translate on it. */
+  private fun lasting(at: At, to: String, high: Boolean) = File(context.dataDir, "translated/${at.chapter}/${at.page}-$to${if (high) "-hq" else ""}${if (at.dark) "-dark" else ""}")
+
+  /** Keeps a page translated just now with its chapter, out of reach of the cache's clearing up. */
+  suspend fun keep(at: At, path: String, from: String, to: String, high: Boolean) = withContext(Dispatchers.IO) {
+    val out = lasting(at, to, high)
+    val made = File(folder, name(File(path), from, if (high) "$to+" else to))
+    if (out.isFile || !made.isFile) return@withContext
+    out.parentFile?.mkdirs()
+    val part = File(out.path + ".part")
+    made.copyTo(part, overwrite = true)
+    part.renameTo(out)
   }
 
   private fun name(f: File, from: String, to: String): String {
