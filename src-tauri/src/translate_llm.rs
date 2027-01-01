@@ -529,6 +529,15 @@ fn checked(source: &str, line: &str, to: &str) -> Option<String> {
     (!line.trim().is_empty()).then(|| line.trim().to_string())
 }
 
+/// Has the model loaded (some seconds) before the first page is read and its texts are there.
+pub fn warm(dir: &Path, together: usize) {
+    if !file(dir).is_file() {
+        return;
+    }
+    let dir = dir.to_path_buf();
+    std::thread::spawn(move || ask(&dir, "Hi", 1, together, &mut |_, _| {}));
+}
+
 /// Answers one request in the model's own chat form; None when the answer is no good (stuck, cut off).
 /// `max` = the most tokens to write; `on_line` gets each finished line with its number.
 fn ask(dir: &Path, request: &str, max: usize, together: usize, on_line: &mut dyn FnMut(usize, &str)) -> Result<Option<String>> {

@@ -61,7 +61,8 @@ object ReaderNative {
   /** How much of a page's text High quality has written, in percent. */
   fun translateWritten(page: Int): Int = answer(translate(ask("progress").put("page", page).toString())).optInt("written")
 
-  fun translatePlan(from: String, to: String, high: Boolean): String = answer(translate(ask("plan", from, to, high).toString())).toString()
+  /** High quality starts loading, for as many at once as will be asked. */
+  fun translatePlan(from: String, to: String, high: Boolean, several: Boolean): String = answer(translate(ask("plan", from, to, high).put("several", several).toString())).toString()
 
   /** High quality: a page's texts (a JSON list); answers `{texts}` or `{error}`. `several`: other pages are written beside it. */
   fun translateHigh(page: Int, texts: String, to: String, several: Boolean): String =

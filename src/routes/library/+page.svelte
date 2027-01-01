@@ -27,6 +27,8 @@
   import { coverSrc } from "$lib/manga";
   import Dialog from "$lib/components/Dialog.svelte";
   import { longpress } from "$lib/longpress";
+  import { translations, type Picked } from "$lib/translations.svelte";
+  import TranslateSheet from "$lib/reader/TranslateSheet.svelte";
   import { pullRefresh } from "$lib/pullRefresh";
   import * as haptics from "$lib/haptics";
 
@@ -102,6 +104,24 @@
       const ids = v.chapters.filter((c) => !c.read && !have.has(c.id)).map((c) => c.id);
       if (ids.length) await api.downloadsEnqueue(ids);
     }, "Downloading unread chapters");
+  // Android: the selected titles' unread chapters, translated one after another.
+  let toTranslate = $state<Picked[]>([]);
+  let translateOpen = $state(false);
+  async function askTranslate() {
+    try {
+      toTranslate = await translations.unreadOf([...selected]);
+      if (toTranslate.length) translateOpen = true;
+      else toast("Nothing left to translate");
+    } catch (e) {
+      toast(errorText(e));
+    }
+  }
+  async function translateUnread() {
+    const n = await translations.addAll(toTranslate);
+    if (n === null) return toast("Not enough free space for that many chapters", undefined, 6000);
+    selected = new Set();
+    toast(`Translating ${n} chapter${n === 1 ? "" : "s"}`);
+  }
   let removeOpen = $state(false);
   const removeSelected = () => {
     removeOpen = false;
@@ -432,8 +452,11 @@
   <button class="icon-btn" title="Mark as read" onclick={() => markRead(true)}><Icon name="done_all" /></button>
   <button class="icon-btn" title="Mark as unread" onclick={() => markRead(false)}><Icon name="remove_done" /></button>
   <button class="icon-btn" title="Download unread chapters" onclick={downloadUnread}><Icon name="download" /></button>
+  {#if isAndroid}<button class="icon-btn" title="Translate unread chapters" onclick={askTranslate}><Icon name="translate" /></button>{/if}
   <button class="icon-btn" title="Remove from library" onclick={() => (removeOpen = true)}><Icon name="delete" /></button>
 {/snippet}
+
+{#if translateOpen}<TranslateSheet bind:open={translateOpen} source={toTranslate[0].from} on={false} manga={toTranslate.some((p) => p.novel.kind === "manga")} chapters={toTranslate.reduce((n, p) => n + p.chapters.length, 0)} onturn={(on) => { if (on) void translateUnread(); }} />{/if}
 
 <Dialog bind:open={catOpen} title="Set categories">
   {#each categories as c (c.id)}

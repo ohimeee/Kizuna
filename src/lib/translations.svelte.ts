@@ -19,6 +19,8 @@ const KEEP_FREE = 500e6;
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+export type Picked = { novel: Novel; chapters: Chapter[]; from: string };
+
 class Translations {
   queue = $state<QueuedTranslation[]>([]);
   /** The chapter being worked on, and how far it is. */
@@ -112,6 +114,27 @@ class Translations {
     this.save(rest);
   }
 
+  /** The unread chapters of these titles that aren't translated yet, for the library's Translate. */
+  async unreadOf(ids: number[]): Promise<Picked[]> {
+    const sources = await mangaApi.sourcesCached().catch(() => null);
+    const out: Picked[] = [];
+    for (const id of ids) {
+      const v = await api.novelGet(id);
+      const chapters = v.chapters.filter((c) => !c.read && !c.locked && !this.has(c.id) && !this.done[c.id]);
+      if (chapters.length) out.push({ novel: v.novel, chapters, from: baseLanguage(v.source?.lang ?? sources?.[v.novel.sourceId]?.lang) });
+    }
+    return out;
+  }
+
+  /** Queues them; their titles open translated from now on. Returns how many, or null when they don't fit. */
+  async addAll(picked: Picked[]): Promise<number | null> {
+    const manga = picked.filter((p) => p.novel.kind === "manga").reduce((n, p) => n + p.chapters.length, 0);
+    if (manga && (await this.fits(manga)) === false) return null;
+    const on = settings.values.translateNovels;
+    await settings.set("translateNovels", [...on, ...picked.map((p) => p.novel.id).filter((id) => !on.includes(id))]);
+    return picked.reduce((n, p) => n + this.add(p.novel, p.chapters, p.from), 0);
+  }
+
   cancel(ids: number[]) {
     const stop = this.current !== null && ids.includes(this.current);
     this.save(this.queue.filter((q) => !ids.includes(q.chapterId)));
@@ -185,13 +208,18 @@ class Translations {
   }
 
   /** The chapter on the phone: downloaded now if it isn't yet. */
-  private async download(q: QueuedTranslation, wanted: () => boolean) {
+  private async download(q: QueuedTranslation, wanted: () => boolean, again = true): Promise<void> {
     await api.downloadsEnqueue([q.chapterId]); // nothing happens if it's there
     for (;;) {
       const s = await api.downloadsState();
       if (![...s.active, ...s.queue].some((d) => d.chapterId === q.chapterId)) break;
       if (!wanted()) return;
       await wait(700);
+    }
+    if (downloads.status[q.chapterId] === "failed" && again) {
+      // Often the site just didn't answer in time: once more, a little later.
+      for (let s = 0; s < 20 && wanted(); s++) await wait(1000);
+      if (wanted()) return this.download(q, wanted, false);
     }
     if (downloads.status[q.chapterId] === "failed") throw new Error(downloads.errors[q.chapterId] ?? "Couldn't download it");
   }

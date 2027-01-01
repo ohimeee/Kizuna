@@ -104,6 +104,7 @@ class PageTranslator(private val context: Context, val title: String, private va
   private suspend fun make(source: File, kept: File, from: String, to: String, high: Boolean, both: Boolean): String? {
     return turns.getValue(high).withPermit {
       kept(kept)?.let { return@withPermit it.ifEmpty { null } }
+      // Side by side: what reads the page, and High quality's model, load while the bubbles are found.
       val bubbles = find(source)
       starting.withLock { start(from, to, high || both, both) }
       val found = bubbles.await()
@@ -176,7 +177,7 @@ class PageTranslator(private val context: Context, val title: String, private va
     val wanted = "$from>$to $both $high"
     if (web != null && pair == wanted && !ready.isCancelled) return ready.await()
     // The series' name: its logo on a page is left as it is.
-    val plan = withContext(Dispatchers.IO) { JSONObject(ReaderNative.translatePlan(from, to, high)).put("title", title) }
+    val plan = withContext(Dispatchers.IO) { JSONObject(ReaderNative.translatePlan(from, to, high, several)).put("title", title) }
     if (web == null) open()
     pair = wanted
     target = to
@@ -288,7 +289,7 @@ class PageTranslator(private val context: Context, val title: String, private va
     private const val HOST = "https://pages.kizuna.invalid"
     /** Pages kept; raise [VERSION] when the translator changes what it draws. */
     private const val KEEP = 500
-    private const val VERSION = 2
+    private const val VERSION = 4
     private const val KEEP_FINDS = 40
   }
 }

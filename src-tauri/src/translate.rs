@@ -244,6 +244,9 @@ pub fn pages(app: &tauri::AppHandle, ask: &serde_json::Value) -> Result<serde_js
         }
         // What the page's worker has to load.
         "plan" => {
+            if high {
+                llm::warm(&dir, together(ask["several"].as_bool() == Some(true)));
+            }
             let reader = page_reader(from).context("Pages in this language can't be read yet")?;
             let list = list(&dir)?;
             let steps: Vec<_> = if missing_steps(&dir, &list, from, to)?.0.is_empty() { steps(&list, from, to) } else { vec![] }
