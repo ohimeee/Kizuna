@@ -703,7 +703,7 @@ class ReaderController(
   /** Near the end, the next chapter's page list and first pages are fetched, so it opens at once. */
   /** From halfway: the next chapter's first pages, translated while this one has nothing left to do, the
    *  way the reader picked: Fast, High quality or both, and one or several at once. */
-  private fun translateNextChapter(ch: LoadedChapter, n: ReaderSession.Item) {
+  private fun translateNextChapter(ch: LoadedChapter, n: ReaderSession.Entry) {
     val to = session.translateTo
     if (to.isEmpty() || translateError != null || translatedFor == n.id || current * 2 < ch.pages.size) return
     translatedFor = n.id
