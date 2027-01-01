@@ -130,7 +130,7 @@ fn serve(
     Ok((bytes, mime))
 }
 
-/// A page with its panel gaps turned dark, kept next to `original` in the image cache as `.dark2` (2: the second version of panels.rs, so older copies are made again).
+/// A page with its panel gaps turned dark, kept next to `original` in the image cache as `.dark3` (3: the third version of panels.rs, so older copies are made again).
 /// None when the page stays as it is: no gaps (remembered as an empty file), or a picture that can't
 /// be read here (AVIF, JPEG XL) or moves (GIF).
 fn dark_gaps(bytes: &[u8], original: &Path) -> Option<Vec<u8>> {
@@ -138,7 +138,7 @@ fn dark_gaps(bytes: &[u8], original: &Path) -> Option<Vec<u8>> {
         return None;
     }
     let mut kept = original.as_os_str().to_os_string();
-    kept.push(".dark2");
+    kept.push(".dark3");
     let kept = PathBuf::from(kept);
     // One page at a time: a long webtoon page takes some 100 MB while it's worked on.
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -177,7 +177,7 @@ pub fn dark_file(cache_dir: &Path, page: &Path, local: Option<&str>, again: bool
         None => page.to_path_buf(),
     };
     let mut kept = original.as_os_str().to_os_string();
-    kept.push(".dark2");
+    kept.push(".dark3");
     let kept = PathBuf::from(kept);
     if again {
         let _ = std::fs::remove_file(&kept);
@@ -439,12 +439,12 @@ mod tests {
         let out = super::dark_gaps(&page, &dir.join("a")).expect("a white page has gaps");
         assert_eq!(sniff(&out), "image/jpeg");
         assert!(image::load_from_memory(&out).unwrap().into_rgb8().get_pixel(50, 50).0[0] < 30);
-        std::fs::write(dir.join("a.dark2"), b"kept").unwrap();
+        std::fs::write(dir.join("a.dark3"), b"kept").unwrap();
         assert_eq!(super::dark_gaps(&page, &dir.join("a")).unwrap(), b"kept");
 
         let art = png(image::RgbImage::from_pixel(200, 100, image::Rgb([20, 90, 160])));
         assert!(super::dark_gaps(&art, &dir.join("b")).is_none());
-        assert_eq!(std::fs::metadata(dir.join("b.dark2")).unwrap().len(), 0, "remembered as unchanged");
+        assert_eq!(std::fs::metadata(dir.join("b.dark3")).unwrap().len(), 0, "remembered as unchanged");
         assert!(super::dark_gaps(b"GIF89a", &dir.join("c")).is_none());
 
         // The native reader's files: beside a cached page, but never beside a downloaded one.
@@ -455,7 +455,7 @@ mod tests {
         let local = super::dark_file(&cache, &file, Some("7/001.png"), false).expect("a dark copy");
         assert!(local.starts_with(&cache));
         assert_eq!(std::fs::read_dir(&chapter).unwrap().count(), 1);
-        assert_eq!(super::dark_file(&cache, &file, None, false).unwrap(), chapter.join("001.png.dark2"));
+        assert_eq!(super::dark_file(&cache, &file, None, false).unwrap(), chapter.join("001.png.dark3"));
         std::fs::write(&local, b"damaged").unwrap();
         assert_eq!(super::dark_file(&cache, &file, Some("7/001.png"), true).unwrap(), local);
         assert_eq!(sniff(&std::fs::read(&local).unwrap()), "image/jpeg", "made again");
