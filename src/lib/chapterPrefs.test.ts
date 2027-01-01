@@ -20,6 +20,8 @@ describe("applyChapterPrefs", () => {
     expect(ids(applyChapterPrefs(list, { ...D, bookmarked: "only", unread: "only" }, new Set()))).toEqual([2]);
     expect(ids(applyChapterPrefs(list, { ...D, downloaded: "only" }, new Set([3])))).toEqual([3]);
     expect(ids(applyChapterPrefs(list, { ...D, downloaded: "exclude" }, new Set([3])))).toEqual([1, 2, 4]);
+    expect(ids(applyChapterPrefs(list, { ...D, translated: "only" }, new Set(), (id) => id === 2))).toEqual([2]);
+    expect(ids(applyChapterPrefs(list, { ...D, translated: "only" }, new Set()))).toEqual([1, 2, 3, 4]);
   });
   it("sorts by number and upload date, keeping unnumbered rows in place", () => {
     const l = [ch(1, { chapterNumber: 3 }), ch(2, { chapterNumber: 1 }), ch(3, { chapterNumber: 2, dateUpload: 5 })];

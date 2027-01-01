@@ -244,7 +244,8 @@ Translation is the work of [Mozilla's translator](https://github.com/browsermt/b
 models, Tencent's [Hy-MT3](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF) running on
 [llama.cpp](https://github.com/ggml-org/llama.cpp), and
 [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) and ogkalu's
-[bubble detector](https://huggingface.co/ogkalu/comic-text-and-bubble-detector) for reading manga pages.
+[bubble detector](https://huggingface.co/ogkalu/comic-text-and-bubble-detector) for reading manga pages, which
+run on Microsoft's [ONNX Runtime](https://github.com/microsoft/onnxruntime).
 
 The woodblock art in this README was drawn in code for Kizuna and is under the same license as the app.
 

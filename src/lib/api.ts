@@ -201,6 +201,8 @@ export const api = {
   translationGet: (chapterId: number, to: string) => invoke<string | null>("translation_get", { chapterId, to }),
   /** `keep`: with the chapter's download instead of in the cache. */
   translationPut: (chapterId: number, to: string, body: string, keep = false) => invoke<void>("translation_put", { chapterId, to, body, keep }),
+  /** Free space in bytes, and whether the phone is too hot (empty when that can't be told). */
+  phoneState: () => invoke<{ free?: number; hot?: boolean }>("phone_state"),
   translatedForget: (chapterIds: number[]) => invoke<void>("translated_forget", { chapterIds }),
   translatedMark: (chapterId: number, to: string) => invoke<void>("translated_mark", { chapterId, to }),
   translatedChapters: () => invoke<Record<number, string[]>>("translated_chapters"),

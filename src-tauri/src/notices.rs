@@ -91,6 +91,7 @@ pub fn library_update(
         && !r.updated.is_empty()
     {
         send(json!({ "do": "chapters", "updated": r.updated, "hideContent": r.hide_content }));
+        crate::translate::queue_new(s, r)?;
     }
     res
 }

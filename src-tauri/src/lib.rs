@@ -296,6 +296,7 @@ pub fn run() {
             translate::translate_storage_delete,
             translate::translation_get,
             translate::translated_mark,
+            translate::phone_state,
             translate::translated_forget,
             translate::translated_chapters,
             translate::translate_pages,

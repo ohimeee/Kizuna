@@ -653,6 +653,13 @@ impl Downloads {
 
 static APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
 
+/// An event for the app's pages, if they're there.
+pub(crate) fn tell(event: &str) {
+    if let Some(app) = APP.get() {
+        let _ = app.emit(event, ());
+    }
+}
+
 /// The Android notification's Pause button: pauses the queue and tells the UI.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub(crate) fn pause_from_notification() {

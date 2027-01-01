@@ -1,5 +1,7 @@
 package app.kizuna.beta.reader
 
+import android.os.Build
+import android.os.PowerManager
 import android.util.Log
 import app.kizuna.beta.LibraryUpdateJob
 import kotlinx.coroutines.CancellationException
@@ -29,6 +31,7 @@ object ChapterTranslator {
       if (o.optBoolean("close")) runBlocking { withContext(Dispatchers.Main) { translator?.close(); translator = null } }
       return "{}"
     }
+    if (o.optBoolean("phone")) return phone()
     stopped = false
     return try {
       runBlocking { withContext(Dispatchers.Main) { chapter(o) } }
@@ -39,6 +42,13 @@ object ChapterTranslator {
       Log.w("Kizuna", "translating a chapter", e)
       JSONObject().put("error", e.message ?: e.toString()).toString()
     }
+  }
+
+  /** Free space in bytes, and whether the phone is hot enough to slow down. */
+  private fun phone(): String {
+    val context = LibraryUpdateJob.appContext ?: return "{}"
+    val hot = Build.VERSION.SDK_INT >= 29 && context.getSystemService(PowerManager::class.java).currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE
+    return JSONObject().put("free", context.dataDir.usableSpace).put("hot", hot).toString()
   }
 
   private suspend fun chapter(o: JSONObject) {

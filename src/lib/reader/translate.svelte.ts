@@ -154,10 +154,10 @@ export async function translationSoFar(chapterId: number, to: string, paragraphs
 /**
  * Translates what's left of a chapter. `from` = the paragraph being read, asked again before every
  * batch, so scrolling on moves the work along. `several`: High quality writes several parts at once;
- * with `waited` the first goes alone, as it's there sooner that way. `wanted` false stops it (what's done is kept).
+ * with `waited` the first goes alone, as it's there sooner that way. `rest` is awaited before each. `wanted` false stops it (what's done is kept).
  */
 export async function translateRest(
-  o: { chapterId: number; source: string; to: string; high: boolean; several?: () => boolean; waited?: boolean; paragraphs: string[]; from: () => number; wanted: () => boolean; onDone?: (i: number, text: string) => void; onProgress?: (percent: number) => void },
+  o: { chapterId: number; source: string; to: string; high: boolean; several?: () => boolean; waited?: boolean; rest?: () => Promise<void>; paragraphs: string[]; from: () => number; wanted: () => boolean; onDone?: (i: number, text: string) => void; onProgress?: (percent: number) => void },
 ): Promise<void> {
   const kind = keptAs(o.to, o.high);
   const terms = o.high ? findTerms(o.paragraphs.map(paragraphText)) : [];
@@ -191,6 +191,7 @@ export async function translateRest(
   const going = new Set<Promise<void>>();
   try {
     while (o.wanted()) {
+      await o.rest?.();
       progress();
       const left = workOrder(o.paragraphs.length, o.from(), (i) => job.out[i] !== undefined || taken.has(i));
       const several = o.high && !!o.several?.();

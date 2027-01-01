@@ -98,9 +98,20 @@
 
   // Android: the selected chapters are translated one after another (translations.svelte.ts).
   let translateOpen = $state(false);
+  let showTrMenu = $state(false);
+  /** What the Translate sheet is open for. */
+  let toTranslate = $state<Chapter[]>([]);
   let sourceLang = $state("en");
-  async function askTranslate() {
+  function translateNext(n: number | "unread" | "all") {
+    showTrMenu = false;
+    const list = (n === "all" ? visible : visible.filter((c) => !c.read)).filter((c) => !c.locked && !translations.has(c.id) && !translations.done[c.id]);
+    const pick = typeof n === "number" ? list.slice(0, n) : list;
+    if (pick.length) void askTranslate(pick);
+    else toast("Already translated");
+  }
+  async function askTranslate(chapters: Chapter[]) {
     if (!view) return;
+    toTranslate = chapters;
     const { kind, sourceId } = view.novel;
     const lang = view.source?.lang ?? (kind === "manga" ? (await mangaApi.sourcesCached().catch(() => null))?.[sourceId]?.lang : null);
     sourceLang = baseLanguage(lang);
@@ -110,7 +121,11 @@
     if (!view) return;
     const { id, title, kind, sourceId } = view.novel, on = settings.values.translateNovels;
     const order = new Map(view.chapters.map((c, i) => [c.id, i]));
-    const picked = [...selectedList].sort((a, b) => a.chapterNumber - b.chapterNumber || order.get(a.id)! - order.get(b.id)!);
+    const picked = [...toTranslate].sort((a, b) => a.chapterNumber - b.chapterNumber || order.get(a.id)! - order.get(b.id)!);
+    if (kind === "manga" && (await translations.fits(picked.length)) === false) {
+      toast(`Not enough free space for ${picked.length} chapter${picked.length === 1 ? "" : "s"}`, undefined, 6000);
+      return;
+    }
     // They open translated.
     if (!on.includes(id)) await settings.set("translateNovels", [...on, id]);
     const n = translations.add({ id, title, kind, sourceId }, picked, sourceLang);
@@ -445,7 +460,7 @@
 
   const shown = $derived.by(() => {
     if (!view) return [] as Chapter[];
-    return applyChapterPrefs(visible, prefs, downloaded);
+    return applyChapterPrefs(visible, prefs, downloaded, isAndroid ? (id) => !!translations.done[id] : undefined);
   });
 
   // ---- chapter list options (sheet): per title, else the saved default ----
@@ -465,7 +480,7 @@
     toast("Chapter options set as default");
   }
   const SORTS: [ChapterPrefs["sort"], string][] = [["source", "By source"], ["number", "By chapter number"], ["upload", "By upload date"]];
-  const FILTERS: ["unread" | "downloaded" | "bookmarked", string][] = [["unread", "Unread"], ["downloaded", "Downloaded"], ["bookmarked", "Bookmarked"]];
+  const FILTERS: ["unread" | "downloaded" | "translated" | "bookmarked", string][] = [["unread", "Unread"], ["downloaded", "Downloaded"], ...(isAndroid ? [["translated", "Translated"] as ["translated", string]] : []), ["bookmarked", "Bookmarked"]];
 
   /** Next chapter to read: the first unread in reading order (resumes a half-read one). */
   const nextChapter = $derived(visible.find((c) => !c.read) ?? null);
@@ -629,6 +644,23 @@
               <button onclick={() => downloadNext(25)}>Next 25 chapters</button>
               <button onclick={() => downloadNext("unread")}>Unread</button>
               <button onclick={() => downloadNext("all")}>All</button>
+            </div>
+          {/if}
+        </div>
+      {/if}
+      {#if view && isAndroid}
+        <div class="menu-wrap">
+          <button class="icon-btn" title="Translate" onclick={() => (showTrMenu = !showTrMenu)}><Icon name="translate" /></button>
+          {#if showTrMenu}
+            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+            <div class="menu-scrim" onclick={() => (showTrMenu = false)}></div>
+            <div class="menu">
+              <button onclick={() => translateNext(1)}>Next chapter</button>
+              <button onclick={() => translateNext(5)}>Next 5 chapters</button>
+              <button onclick={() => translateNext(10)}>Next 10 chapters</button>
+              <button onclick={() => translateNext(25)}>Next 25 chapters</button>
+              <button onclick={() => translateNext("unread")}>Unread</button>
+              <button onclick={() => translateNext("all")}>All</button>
             </div>
           {/if}
         </div>
@@ -800,14 +832,14 @@
   {#if isAndroid}
     {#if selectedList.some((c) => translations.has(c.id))}
       <button class="icon-btn" title="Stop translating" onclick={() => { translations.cancel([...selected]); selected = new Set(); }}><Icon name="close" /></button>
-    {:else}<button class="icon-btn" title="Translate" onclick={askTranslate}><Icon name="translate" /></button>{/if}
+    {:else}<button class="icon-btn" title="Translate" onclick={() => askTranslate(selectedList)}><Icon name="translate" /></button>{/if}
   {/if}
   <button class="icon-btn" title="Bookmark" onclick={() => setBookmark([...selected], !selectedList.every((c) => c.bookmark))}><Icon name="bookmark" /></button>
   <button class="icon-btn" title="Mark as read" onclick={() => setRead([...selected], true)}><Icon name="done_all" /></button>
   <button class="icon-btn" title="Mark as unread" onclick={() => setRead([...selected], false)}><Icon name="remove_done" /></button>
 {/snippet}
 
-{#if translateOpen}<TranslateSheet bind:open={translateOpen} source={sourceLang} on={false} manga={view?.novel.kind === "manga"} chapters={selected.size} onturn={(on) => { if (on) void translateSelected(); }} />{/if}
+{#if translateOpen}<TranslateSheet bind:open={translateOpen} source={sourceLang} on={false} manga={view?.novel.kind === "manga"} chapters={toTranslate.length} onturn={(on) => { if (on) void translateSelected(); }} />{/if}
 
 <Dialog bind:open={confirmDeleteOpen} title={confirmDelete.translations.length ? (confirmDelete.downloads.length ? "Delete from this device?" : "Delete translations?") : "Delete downloads?"} width={340}>
   {#if confirmDelete.downloads.length && confirmDelete.translations.length}
@@ -877,7 +909,7 @@
   <div class="opt-label label-large">Filter</div>
   <div class="opt-chips">
     {#each FILTERS as [k, label] (k)}
-      {@const t = prefs[k]}
+      {@const t = prefs[k] ?? "off"}
       <button class="chip" class:selected={t !== "off"} onclick={() => setPrefs({ [k]: nextTri(t) })}>
         {#if t === "only"}<Icon name="check" size={16} />{:else if t === "exclude"}<Icon name="close" size={16} />{/if}{label}
       </button>

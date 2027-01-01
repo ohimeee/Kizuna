@@ -18,6 +18,7 @@
   import { darkPanels, mangaApi, mangaPageImage, type MangaPageRef } from "$lib/manga";
   import { progressPercent } from "$lib/reader/paragraphs";
   import { settings, type MangaMode } from "$lib/settings.svelte";
+  import { translations } from "$lib/translations.svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { openWebView, pageAddress } from "$lib/webPage";
   import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -95,7 +96,7 @@
   const skipRules = $derived({ skipRead: s.readerSkipRead, skipFiltered: s.readerSkipFiltered, skipDuplicates: s.readerSkipDuplicates });
   const isHidden = $derived.by(() => {
     const p = prefsFor(s.chapterPrefsBySeries, s.chapterPrefsDefault, chapter?.novelId ?? 0);
-    return (c: Chapter) => hiddenByPrefs(c, p, downloadedIds);
+    return (c: Chapter) => hiddenByPrefs(c, p, downloadedIds, isAndroid ? (id) => !!translations.done[id] : undefined);
   });
   const prev = $derived(index >= 0 ? neighbour(order, chapterId, -1, skipRules, isHidden) : null);
   const next = $derived(index >= 0 ? neighbour(order, chapterId, 1, skipRules, isHidden) : null);

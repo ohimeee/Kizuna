@@ -27,6 +27,7 @@
   import { paragraphHtml, paragraphText, type TextHighlight } from "$lib/reader/richtext";
   import { findMatches, isSearchable, MAX_SEARCH_MATCHES, MIN_SEARCH_LENGTH, SEARCH_DEBOUNCE_MS } from "$lib/reader/search";
   import { readerColours, settings } from "$lib/settings.svelte";
+  import { translations } from "$lib/translations.svelte";
   import { formatTime } from "$lib/format";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { openWebView } from "$lib/webPage";
@@ -86,7 +87,7 @@
   const skipRules = $derived({ skipRead: s.readerSkipRead, skipFiltered: s.readerSkipFiltered, skipDuplicates: s.readerSkipDuplicates });
   const isHidden = $derived.by(() => {
     const p = prefsFor(s.chapterPrefsBySeries, s.chapterPrefsDefault, chapter?.novelId ?? 0);
-    return (c: Chapter) => hiddenByPrefs(c, p, downloadedIds);
+    return (c: Chapter) => hiddenByPrefs(c, p, downloadedIds, isAndroid ? (id) => !!translations.done[id] : undefined);
   });
   const prev = $derived(index >= 0 ? neighbour(chapters, chapterId, -1, skipRules, isHidden) : null);
   const next = $derived(index >= 0 ? neighbour(chapters, chapterId, 1, skipRules, isHidden) : null);

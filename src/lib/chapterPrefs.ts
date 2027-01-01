@@ -9,6 +9,8 @@ export interface ChapterPrefs {
   unread: TriState;
   downloaded: TriState;
   bookmarked: TriState;
+  /** Android; missing in choices saved before. */
+  translated?: TriState;
   sort: ChapterSort;
   /** Newest first. */
   desc: boolean;
@@ -31,8 +33,8 @@ type Row = { id: number; read: boolean; bookmark: boolean; chapterNumber: number
 const passes = (t: TriState, has: boolean) => t === "off" || (t === "only" ? has : !has);
 
 /** Whether the filters hide one chapter (the readers' "skip filtered chapters"). */
-export function hiddenByPrefs(c: { id: number; read: boolean; bookmark: boolean }, p: ChapterPrefs, downloaded: ReadonlySet<number>): boolean {
-  return !(passes(p.unread, !c.read) && passes(p.bookmarked, c.bookmark) && passes(p.downloaded, downloaded.has(c.id)));
+export function hiddenByPrefs(c: { id: number; read: boolean; bookmark: boolean }, p: ChapterPrefs, downloaded: ReadonlySet<number>, translated?: (id: number) => boolean): boolean {
+  return !(passes(p.unread, !c.read) && passes(p.bookmarked, c.bookmark) && passes(p.downloaded, downloaded.has(c.id)) && (!translated || passes(p.translated ?? "off", translated(c.id))));
 }
 
 /** The prefs in force for a title: its own, else the saved default. */
@@ -41,10 +43,8 @@ export function prefsFor(bySeries: Record<string, ChapterPrefs>, fallback: Parti
 }
 
 /** The rows to show. `chapters` comes in reading order (source order, oldest first). */
-export function applyChapterPrefs<T extends Row>(chapters: T[], p: ChapterPrefs, downloaded: ReadonlySet<number>): T[] {
-  let list = chapters.filter(
-    (c) => passes(p.unread, !c.read) && passes(p.bookmarked, c.bookmark) && passes(p.downloaded, downloaded.has(c.id)),
-  );
+export function applyChapterPrefs<T extends Row>(chapters: T[], p: ChapterPrefs, downloaded: ReadonlySet<number>, translated?: (id: number) => boolean): T[] {
+  let list = chapters.filter((c) => !hiddenByPrefs(c, p, downloaded, translated));
   if (p.sort === "number") {
     // Chapters without a number keep their place relative to each other (stable sort).
     list = [...list].sort((a, b) => (a.chapterNumber >= 0 && b.chapterNumber >= 0 ? a.chapterNumber - b.chapterNumber : 0));
@@ -60,4 +60,4 @@ export function chapterLabel(c: { name: string; chapterNumber: number }, display
   return `Chapter ${Number.isInteger(c.chapterNumber) ? c.chapterNumber : +c.chapterNumber.toFixed(2)}`;
 }
 
-export const anyFilter = (p: ChapterPrefs) => p.unread !== "off" || p.downloaded !== "off" || p.bookmarked !== "off";
+export const anyFilter = (p: ChapterPrefs) => p.unread !== "off" || p.downloaded !== "off" || p.bookmarked !== "off" || (p.translated ?? "off") !== "off";

@@ -560,6 +560,12 @@
             </div>
           </div>
         {/if}
+        {#if isAndroid}<label class="row link toggle">
+          <Icon name="translate" />
+          <span class="two-line"><span>Translate new chapters</span><span class="body-small muted">Downloads and translates them for titles you read translated, as soon as the app is running. Your phone can get warm, and it uses more battery</span></span>
+          <input type="checkbox" checked={settings.values.translateNew} onchange={(e) => settings.set("translateNew", (e.target as HTMLInputElement).checked)} />
+          <span class="switch"></span>
+        </label>{/if}
         <Select variant="row" icon="download" title="Download ahead while reading" description="Library titles: the next unread chapters"
           value={settings.values.downloadAhead} options={[[0, "Off"], ...[2, 3, 5, 10].map((n) => [n, `Next ${n} chapters`] as const)]}
           onchange={(v) => settings.set("downloadAhead", v)} />
@@ -857,7 +863,7 @@
           <Icon name="open_in_new" size={18} class="ext" />
         </button>{/if}
         <div class="body-small muted note">
-          Free and open source under the Apache 2.0 license. Reader fonts Lora, Nunito, Literata, Bitter, Atkinson Hyperlegible and OpenDyslexic are under the SIL Open Font License.
+          Free and open source under the Apache 2.0 license. Reader fonts Lora, Nunito, Literata, Bitter, Atkinson Hyperlegible and OpenDyslexic are under the SIL Open Font License.{#if isAndroid} Translation uses Mozilla's Bergamot (MPL 2.0), Tencent's Hy-MT3, PaddleOCR and ogkalu's bubble detector (Apache 2.0), and llama.cpp and Microsoft's ONNX Runtime (MIT).{/if}
         </div>
       </section>
       {/if}

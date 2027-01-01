@@ -221,6 +221,9 @@ export const defaults = {
   translateChaptersAhead: 1,
   /** Chapters waiting to be translated (translations.svelte.ts). */
   translateQueue: [] as QueuedTranslation[],
+  /** New chapters of titles read translated are translated on their own, and those that wait for it (translate.rs). */
+  translateNew: false,
+  translatePending: [] as number[],
 };
 
 export type Settings = typeof defaults;

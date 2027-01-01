@@ -5,11 +5,17 @@ import { listen } from "@tauri-apps/api/event";
 import { api, errorText, type Chapter, type Novel } from "./api";
 import { toast } from "./components/Toasts.svelte";
 import { downloads } from "./downloads.svelte";
+import { mangaApi } from "./manga";
 import { isAndroid } from "./platform";
 import { chapterText } from "./reader/chapterText";
+import { baseLanguage } from "./reader/language";
 import { splitNovelParagraphs, withChapterTitle } from "./reader/paragraphs";
 import { keptAs, keptBody, languageName, translateRest, translationSoFar } from "./reader/translate.svelte";
 import { settings, type QueuedTranslation } from "./settings.svelte";
+
+/** What a translated manga chapter takes with its download, more or less, and what has to stay free. */
+const MANGA_BYTES = 20e6;
+const KEEP_FREE = 500e6;
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -32,7 +38,44 @@ class Translations {
     await listen<number>("translate-chapter", (e) => this.show(e.payload));
     await listen("translate-paused", () => this.pause(true));
     this.queue = settings.values.translateQueue;
+    await listen("translate-new", () => void this.takeNew());
+    // A background update may have found some while the app slept.
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") void this.takeNew(); });
+    await this.takeNew();
     void this.run();
+  }
+
+  /** New chapters an update put aside ("Translate new chapters"). */
+  private async takeNew() {
+    const ids = (await api.settingsGet().catch(() => null))?.translatePending as number[] | undefined;
+    if (!ids?.length) return;
+    await settings.set("translatePending", []);
+    const sources = await mangaApi.sourcesCached().catch(() => null);
+    const byNovel = new Map<number, Chapter[]>();
+    for (const id of ids) {
+      const c = await api.chapterGet(id).catch(() => null);
+      if (c && !c.read) byNovel.set(c.novelId, [...(byNovel.get(c.novelId) ?? []), c]);
+    }
+    for (const [id, chapters] of byNovel) {
+      const view = await api.novelGet(id).catch(() => null);
+      if (!view) continue;
+      const from = baseLanguage(view.source?.lang ?? sources?.[view.novel.sourceId]?.lang);
+      if (from !== settings.values.translateTo) this.add(view.novel, chapters, from);
+    }
+  }
+
+  /** Whether `n` more manga chapters fit; null when that can't be told. */
+  async fits(n: number): Promise<boolean | null> {
+    const { free } = await api.phoneState().catch(() => ({ free: undefined }));
+    return free === undefined ? null : free - KEEP_FREE > n * MANGA_BYTES;
+  }
+
+  /** A hot phone gets a rest (manga pages see to it themselves: ChapterTranslator.kt). */
+  private looked = 0;
+  private async rest(wanted: () => boolean) {
+    if (Date.now() - this.looked < 15_000) return;
+    while (wanted() && (await api.phoneState().catch(() => ({ hot: false }))).hot) await wait(5000);
+    this.looked = Date.now();
   }
 
   async refresh() {
@@ -108,6 +151,11 @@ class Translations {
         this.show(0);
         const wanted = () => !this.paused && this.queue[0]?.chapterId === q.chapterId;
         try {
+          if ((await this.fits(1)) === false) {
+            this.pause(true);
+            api.translateFinished("Translating is paused", "There's hardly any space left on your phone.").catch(() => {});
+            break;
+          }
           if (!q.local) await this.download(q, wanted);
           if (wanted() && (await (q.manga ? this.manga(q, wanted) : this.novel(q, wanted)))) {
             const kind = keptAs(q.to, q.high);
@@ -161,7 +209,7 @@ class Translations {
     const kind = keptAs(q.to, q.high);
     await translationSoFar(q.chapterId, kind, paragraphs);
     await translateRest({
-      chapterId: q.chapterId, source: q.from, to: q.to, high: q.high, several: () => settings.values.translateSeveral,
+      chapterId: q.chapterId, source: q.from, to: q.to, high: q.high, several: () => settings.values.translateSeveral, rest: () => this.rest(wanted),
       paragraphs, from: () => 0, wanted, onProgress: (p) => this.show(p),
     });
     const out = await translationSoFar(q.chapterId, kind, paragraphs);

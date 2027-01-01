@@ -633,20 +633,69 @@ pub async fn translated_forget(chapter_ids: Vec<i64>) {
     forget(&chapter_ids);
 }
 
+/// Free space in bytes and whether the phone is too hot, for the translation queue: `{free, hot}`.
+#[tauri::command]
+pub async fn phone_state() -> serde_json::Value {
+    #[cfg(target_os = "android")]
+    if let Some(v) = crate::android_bg::translate_chapter("{\"phone\":true}").ok().and_then(|s| serde_json::from_str(&s).ok()) {
+        return v;
+    }
+    serde_json::json!({})
+}
+
+/// Setting `translateNew`: the new chapters of titles that are read translated (`translateNovels`) wait in
+/// `translatePending` for the app's queue (translations.svelte.ts), which is told if it's running.
+pub fn queue_new(s: &crate::commands::AppState, res: &crate::commands::LibraryUpdateResult) -> Result<()> {
+    let settings = s.db.settings()?;
+    if settings.get("translateNew").and_then(|v| v.as_bool()) != Some(true) || settings.get("translateTo").and_then(|v| v.as_str()).unwrap_or("").is_empty() {
+        return Ok(());
+    }
+    let ids = |key: &str| -> Vec<i64> { settings.get(key).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default() };
+    let (on, mut pending) = (ids("translateNovels"), ids("translatePending"));
+    let before = pending.len();
+    for t in res.updated.iter().filter(|t| on.contains(&t.id)) {
+        // Oldest first, as they're read.
+        for (id, _) in s.db.new_chapters_since(t.id, res.started)?.into_iter().rev() {
+            if !pending.contains(&id) {
+                pending.push(id);
+            }
+        }
+    }
+    if pending.len() > before {
+        s.db.set_setting("translatePending", &serde_json::json!(pending))?;
+        crate::downloads::tell("translate-new");
+    }
+    Ok(())
+}
+
+/// Deletes translations whose chapter is gone. Its address is kept in the mark: a chapter added later can
+/// get the same number.
+fn clean_kept(db: &crate::db::Db) {
+    for dir in KEPT.get().and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten() {
+        let Ok(id) = dir.file_name().to_string_lossy().parse::<i64>() else { continue };
+        let url = db.chapter(id).ok().map(|c| c.url);
+        let of = std::fs::read_dir(dir.path()).into_iter().flatten().flatten().find(|f| f.file_name().to_string_lossy().starts_with("done-")).and_then(|f| std::fs::read_to_string(f.path()).ok());
+        if url.is_none() || of.is_some_and(|o| !o.is_empty() && Some(&o) != url.as_ref()) {
+            let _ = std::fs::remove_dir_all(dir.path());
+        }
+    }
+}
+
 /// Marks a chapter as translated to `to` ("fr", "fr-hq").
 #[tauri::command]
-pub async fn translated_mark(chapter_id: i64, to: String) -> CmdResult<()> {
+pub async fn translated_mark(state: tauri::State<'_, std::sync::Arc<crate::commands::AppState>>, chapter_id: i64, to: String) -> CmdResult<()> {
     (|| -> Result<()> {
         let dir = kept(chapter_id)?;
         std::fs::create_dir_all(&dir)?;
-        Ok(std::fs::write(dir.join(format!("done-{}", plain(&to)?)), b"")?)
+        Ok(std::fs::write(dir.join(format!("done-{}", plain(&to)?)), state.db.chapter(chapter_id)?.url)?)
     })()
     .map_err(|e| format!("{e:#}"))
 }
 
 /// The chapters that are translated, and to what.
 #[tauri::command]
-pub async fn translated_chapters() -> CmdResult<BTreeMap<i64, Vec<String>>> {
+pub async fn translated_chapters(state: tauri::State<'_, std::sync::Arc<crate::commands::AppState>>) -> CmdResult<BTreeMap<i64, Vec<String>>> {
+    clean_kept(&state.db);
     let mut all = BTreeMap::new();
     for dir in KEPT.get().and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten() {
         let Ok(id) = dir.file_name().to_string_lossy().parse::<i64>() else { continue };
@@ -743,6 +792,19 @@ mod tests {
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), KEEP);
         assert!(save(&dir, 1, "../es", "x").is_err());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn translations_go_with_their_chapter() {
+        let dir = temp("kept");
+        init_kept(&dir);
+        let db = { std::fs::create_dir_all(&dir).unwrap(); crate::db::Db::open(&dir.join("x.db")).unwrap() };
+        let gone = kept(999).unwrap();
+        std::fs::create_dir_all(&gone).unwrap();
+        std::fs::write(gone.join("done-fr"), "/chapter").unwrap();
+        clean_kept(&db);
+        assert!(!gone.exists(), "no such chapter any more");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

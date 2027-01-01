@@ -356,6 +356,9 @@ pub extern "system" fn Java_app_kizuna_beta_LibraryUpdateJob_00024Updater_native
         for e in &res.errors {
             crate::log_warn!("update", "background: {e}");
         }
+        if let Err(e) = crate::translate::queue_new(&state, &res) {
+            crate::log_warn!("update", "queueing translations: {e:#}");
+        }
         if let Err(e) = crate::notices::check_updates(&state) {
             crate::log_info!("update", "looking for updates: {e:#}");
         }
