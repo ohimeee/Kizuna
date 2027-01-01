@@ -203,6 +203,8 @@ export const defaults = {
   translateFastFirst: true,
   /** High quality: four parts of a chapter, or four pages, at once. About twice as fast in all, but heavy on the phone. */
   translateSeveral: false,
+  /** Manga chapters translated after the open one (Android's native reader), 0 to 5. */
+  translateChaptersAhead: 1,
 };
 
 export type Settings = typeof defaults;

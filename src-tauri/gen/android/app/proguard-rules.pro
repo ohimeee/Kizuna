@@ -47,6 +47,7 @@
 -keep class rx.** { *; }
 -keep class uy.kohesive.injekt.** { *; }
 -keep class app.cash.quickjs.** { *; }
+-keep class ai.onnxruntime.** { *; }
 -keep class me.zhanghai.android.** { *; }
 -keep class com.squareup.zstd.** { *; }
 -keep class nl.adaptivity.xmlutil.** { *; }

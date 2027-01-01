@@ -35,6 +35,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -104,6 +105,7 @@ internal fun TranslateSheet(c: ReaderController, session: ReaderSession, onClose
   var high by remember { mutableStateOf(session.translateHigh) }
   var fastFirst by remember { mutableStateOf(session.translateFastFirst) }
   var several by remember { mutableStateOf(session.translateSeveral) }
+  var ahead by remember { mutableIntStateOf(session.translateChaptersAhead) }
   var highOffered by remember { mutableStateOf(false) }
   var highHere by remember { mutableStateOf(false) }
   var reader by remember { mutableStateOf(0L) }
@@ -211,6 +213,16 @@ internal fun TranslateSheet(c: ReaderController, session: ReaderSession, onClose
           Switch(several, { several = it; c.set("translateSeveral", it) }, enabled = !downloading)
         }
       }
+      Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+        Text("Chapters ahead", color = Ink, fontSize = 16.sp)
+        Text(
+          if (ahead > 1) "Your phone can get hot, and it uses a lot more battery" else "Translated while you read, so they're ready when you get there",
+          color = if (ahead > 1) MaterialTheme.colorScheme.error else Faint, fontSize = 13.sp,
+        )
+        Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(8.dp)) {
+          for (n in listOf(0, 1, 2, 3, 5)) FilterChip(n == ahead, { ahead = n; c.set("translateChaptersAhead", n) }, { Text(if (n == 0) "None" else "$n") })
+        }
+      }
       val wide = Modifier.fillMaxWidth().height(48.dp)
       if (on && to == session.translateTo && high == session.translateHigh && picked?.here != false) {
         FilledTonalButton({ c.showIn(""); onClose() }, wide) { Text("Show original") }
@@ -258,6 +270,7 @@ private fun About(high: Boolean) {
     if (high) "High quality" to "More accurate, but slower, and it uses more battery. Tencent's Hy-MT3, 1.3 GB once for every language." else null,
     if (high) "Show Fast first" to "Pages appear in the fast translation, then in the better one before you reach them. Off: you see the original page until High quality is ready." else null,
     if (high) "Several at once" to "High quality works on four pages together, up to twice as fast in all. It takes more memory and battery: turn it off if your phone gets hot or slow." else null,
+    "Chapters ahead" to "Once this chapter is done, the next ones are translated too. It waits while you're in another app or the phone is too hot. Every chapter more takes battery and makes the phone warmer.",
     "What stays as it is" to "Sound effects and lettering that's part of the art, the title's logo and credits.",
     "Private and offline" to "Everything is read and translated on your phone. Names and jokes can come out wrong.",
   )

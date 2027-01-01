@@ -212,7 +212,7 @@ fn together(several: bool) -> usize {
 }
 
 /// The manga reader's Translate, asked over JNI (native_reader.rs): `{do: "languages" | "download" |
-/// "progress" | "plan" | "high" | "stop" | "stored" | "delete", from, to, high}`.
+/// "progress" | "plan" | "high" | "stop" | "hold" | "stored" | "delete", from, to, high}`.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub fn pages(app: &tauri::AppHandle, ask: &serde_json::Value) -> Result<serde_json::Value> {
     use serde_json::json;
@@ -259,10 +259,16 @@ pub fn pages(app: &tauri::AppHandle, ask: &serde_json::Value) -> Result<serde_js
         "high" => {
             let page = ask["page"].as_u64().unwrap_or(0);
             let texts: Vec<String> = serde_json::from_value(ask["texts"].clone())?;
+            let (asked, t) = (llm::ASKED.load(Ordering::Relaxed), std::time::Instant::now());
             let out = llm::Job { dir: &dir, to, texts: &texts, terms: &[], together: together(ask["several"].as_bool() == Some(true)) }
                 .run(&mut |i, _| drop(written().insert(page, ((i + 1) * 100 / texts.len()) as u32)));
             written().remove(&page);
             let out = out?;
+            crate::log_info!(
+                "translate",
+                "page {page}: {} texts, {} characters, {} requests meanwhile, {} ms",
+                texts.len(), texts.iter().map(|t| t.chars().count()).sum::<usize>(), llm::ASKED.load(Ordering::Relaxed).wrapping_sub(asked), t.elapsed().as_millis()
+            );
             json!({ "texts": out.into_iter().map(Option::unwrap_or_default).collect::<Vec<_>>() })
         }
         "stored" => json!({ "stored": stored(&dir) }),
@@ -272,6 +278,10 @@ pub fn pages(app: &tauri::AppHandle, ask: &serde_json::Value) -> Result<serde_js
         }
         "stop" => {
             llm::stop();
+            json!({})
+        }
+        "hold" => {
+            llm::hold(ask["on"].as_bool() == Some(true));
             json!({})
         }
         other => anyhow::bail!("unknown request {other}"),

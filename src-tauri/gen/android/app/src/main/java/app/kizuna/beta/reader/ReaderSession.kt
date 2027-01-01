@@ -112,6 +112,7 @@ class ReaderSession(json: String) {
   val translateHigh: Boolean get() = text("translateQuality", "fast") == "high"
   /** High quality: pages are shown in the fast translation until the better one is there. */
   val translateSeveral: Boolean get() = s.optBoolean("translateSeveral", false)
+  val translateChaptersAhead: Int get() = s.optInt("translateChaptersAhead", 1).coerceIn(0, 5)
   val translateFastFirst: Boolean get() = s.optBoolean("translateFastFirst", true)
   /** What a translated page is marked with, so that a change of language or quality shows. */
   val translateMark: String get() = translateTo.let { if (it.isNotEmpty() && translateHigh) "$it+" else it }

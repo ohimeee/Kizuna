@@ -17,9 +17,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -95,10 +94,13 @@ class ReaderController(
   /** High quality: one page, or several at once when that's picked. */
   private val best = List(PageTranslator.SEVERAL) { Work() }
   private val works = best + fast
-  /** What to show of it: Fast while it's at something, as that's what is waited for. */
-  val translatingBy: String get() = if (fast.on || best.none { it.on }) "Fast" else "High quality"
   val translating: Boolean get() = works.any { it.on }
-  val translatingPercent: Int get() = (if (fast.on) fast else best.filter { it.on }.minByOrNull { it.page })?.percent ?: 0
+  /** How much of the chapter is translated: each page counts the same, those under way for their part. */
+  val translatedPercent: Int get() {
+    val pages = chapter?.pages ?: return 0
+    val mark = session.translateMark
+    return pages.sumOf { p -> if (isTranslated(chapter ?: return 0, p.index, mark)) 100 else percentOf(p.index) ?: 0 } / pages.size
+  }
   /** Percent of a page that's still in its own language, or null. */
   fun percentOf(page: Int): Int? = works.lastOrNull { it.page == page }?.percent
   init { translator.onProgress = { file, high, percent -> (if (high) best else listOf(fast)).find { it.on && it.file == file }?.percent = percent } }
@@ -135,7 +137,13 @@ class ReaderController(
   private var atEnd = false
   private var cameBack = false
   private var preparedFor = -1L
-  private var translatedFor = -1L
+  /** What [translateOnward] is at: chapter, language and settings. */
+  private var onwardFor = ""
+  private var onward: Job? = null
+  /** Pages known to be translated, by "chapter mark": the next chapter's are counted when it opens. */
+  private val translated = mutableStateMapOf<String, MutableMap<Int, Boolean>>()
+  /** The reader is on screen: nothing is translated ahead behind other apps. */
+  var inFront = true
   private var pendingSave: Job? = null
   /** Webtoon: where the screen begins, in pages, and when it last moved. */
   private var spot = 0.0
@@ -203,7 +211,7 @@ class ReaderController(
     if (key in LAYOUT_SETTINGS) relayout()
     if (key == "mangaPanels") {
       preparedFor = -1 // the next chapter's first pages too
-      translatedFor = -1
+      onwardFor = ""
       pump()
     }
   }
@@ -223,7 +231,7 @@ class ReaderController(
     change(JSONObject().put("setting", "translateNovels").put("value", session.translateThis(to.isNotEmpty())))
     if (to.isEmpty()) translator.close()
     preparedFor = -1
-    translatedFor = -1
+    onwardFor = ""
     pump()
   }
 
@@ -469,6 +477,7 @@ class ReaderController(
     }
     if (view.width > 0) start(ch, if (session.paged) wantedPages(ch) else wantedStrips(ch))
     translateNext(ch)
+    translateOnward(ch)
   }
 
   /** The page on screen first, then the next few, then the one before. */
@@ -495,6 +504,11 @@ class ReaderController(
         if (!both && !several) ready.firstOrNull { it !== p && it.language != mark }?.let { translator.readAhead(it.file) }
       }
     }
+    val waiting = ready.filter { p -> works.none { it.page == p.index } && p.language != mark }
+    // All four are busy writing: the next two are read meanwhile.
+    if (several && !both && !alone) waiting.take(2).forEach { translator.readAhead(it.file) }
+    val later = (current..minOf(ch.pages.lastIndex, current + LOOK_AHEAD)).map { ch.pages[it] }
+    translator.lookAhead(later.filter { it.image != null && !it.fetching && it.language.isEmpty() && it.file.isNotEmpty() }.map { it.file }, session.sourceLanguage, to, high && !both)
     if (!fast.on && (!high || both)) ready.firstOrNull { works.none { w -> w.page == it.index } && it.language != mark && it.language != to }?.let { translate(ch, it, fast, to, mark, both) }
   }
 
@@ -726,40 +740,68 @@ class ReaderController(
   }
 
   /** Near the end, the next chapter's page list and first pages are fetched, so it opens at once. */
-  /** From halfway: the next chapter's first pages, translated while this one has nothing left to do, the
-   *  way the reader picked: Fast, High quality or both, and one or several at once. */
-  private fun translateNextChapter(ch: LoadedChapter, n: ReaderSession.Entry) {
+  /** Whatever isn't about to be read: the rest of this chapter from where the reader is, then whole
+   *  chapters after it, as many as the reader picked ("Chapters ahead"). Only while the pages around the reader have nothing left to do. */
+  private fun translateOnward(ch: LoadedChapter) {
     val to = session.translateTo
-    if (to.isEmpty() || translateError != null || translatedFor == n.id || current * 2 < ch.pages.size) return
-    translatedFor = n.id
     val (mark, dark) = session.translateMark to session.darkPanels
+    val ahead = session.translateChaptersAhead
+    val what = "${ch.id} $mark $dark ${session.translateSeveral} $ahead"
+    if (to.isEmpty() || translateError != null || onwardFor == what) return
+    onwardFor = what
+    onward?.cancel()
     val high = session.translateHigh
     val both = high && session.translateFastFirst
-    launchInChapter {
-      try {
-        val pages = withContext(Dispatchers.IO) { ReaderNative.loadChapter(n.id).pages }
-        for (best in listOf(false, true).filter { if (it) high else !high || both }) {
-          val together = if (best && session.translateSeveral) PageTranslator.SEVERAL else 1
-          for (some in (0 until minOf(NEXT_TRANSLATE_PAGES, pages)).chunked(together)) {
-            while (translating) delay(500) // the pages of this chapter come first
-            if (session.translateMark != mark || session.darkPanels != dark) return@launchInChapter
-            some.map { i ->
-              async {
-                val file = withContext(Dispatchers.IO) { ReaderNative.pagePath(n.id, i, dark) }
-                translator.translate(file, session.sourceLanguage, to, best, both)
+    onward = launchInChapter {
+      /** Takes pages from `take` until there are none, as many at once as the translator does. */
+      suspend fun through(id: Long, take: () -> Int?) = coroutineScope {
+        var failed = 0
+        repeat(if (high && session.translateSeveral) PageTranslator.SEVERAL else 1) {
+          launch {
+            while (failed < 3) {
+              while (!mayGoOn(ch, to, mark)) delay(400)
+              val i = take() ?: break
+              try {
+                val file = withContext(Dispatchers.IO) { ReaderNative.pagePath(id, i, dark) }
+                translator.translate(file, session.sourceLanguage, to, high, both)
+                translated.getOrPut("$id $mark") { mutableStateMapOf() }[i] = true
+                failed = 0
+              } catch (_: ReaderException) {
+                failed++ // it gets its turn again when it's on screen
               }
-            }.awaitAll()
+            }
           }
         }
+      }
+      try {
+        val taken = mutableSetOf<Int>()
+        through(ch.id) {
+          val here = current
+          (here..ch.pages.lastIndex).plus(0 until here).firstOrNull { it !in taken && !isTranslated(ch, it, mark) && works.none { w -> w.page == it } }?.also(taken::add)
+        }
+        for (k in 1..ahead) {
+          val n = session.chapters.getOrNull(position + k) ?: break
+          while (!mayGoOn(ch, to, mark)) delay(400)
+          val pages = withContext(Dispatchers.IO) { ReaderNative.loadChapter(n.id).pages }
+          var at = 0
+          through(n.id) { if (at < pages) at++ else null }
+        }
       } catch (_: ReaderException) {
-        // They're translated when the chapter opens.
+        // A locked chapter, or no connection.
       }
     }
   }
 
+  private fun mayGoOn(ch: LoadedChapter, to: String, mark: String): Boolean {
+    val now = ch.pages[current]
+    val read = now.language == mark || now.language == to || now.error != null || isTranslated(ch, now.index, mark)
+    return inFront && read && !translating && !translator.hot()
+  }
+
+  private fun isTranslated(ch: LoadedChapter, page: Int, mark: String) = ch.pages[page].language == mark || translated["${ch.id} $mark"]?.get(page) == true
+
   private fun prepareNext(ch: LoadedChapter) {
     val n = next ?: return
-    translateNextChapter(ch, n)
     if (preparedFor == n.id || current < ch.pages.size - 3) return
     preparedFor = n.id
     val dark = session.darkPanels
@@ -823,7 +865,8 @@ class ReaderController(
     const val MAX_DECODES = 2
     const val FETCH_AHEAD = 8
     const val TRANSLATE_AHEAD = 4
-    const val NEXT_TRANSLATE_PAGES = 6
+    /** Pages whose bubbles are found already; that is quick. */
+    const val LOOK_AHEAD = 8
     const val NEXT_PRELOAD_PAGES = 3
     /** Source rows per strip in paged modes: most pages are one strip. */
     const val PAGED_ROWS = 4096

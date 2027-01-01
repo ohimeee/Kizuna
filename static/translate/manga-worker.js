@@ -23,7 +23,6 @@ let detect, lines, read, letters, from, to, title = "", known;
 
 async function load(o) {
   const session = (model) => ort.InferenceSession.create(new Uint8Array(model), { executionProviders: ["wasm"], graphOptimizationLevel: "all", logSeverityLevel: 3, enableCpuMemArena: false, enableMemPattern: false });
-  if (o.detect) detect = await session(o.detect);
   if (o.lines) lines = await session(o.lines);
   if (o.read) {
     read = await session(o.read);
@@ -35,6 +34,13 @@ async function load(o) {
     known = JOINED.test(from) || from === "ko" ? null : pieces(o.steps[0]?.vocabs?.[0]);
     await mt.load(o.steps);
   }
+}
+
+/** Only for a page the app couldn't look at itself (BubbleFinder.kt, several times as fast). */
+async function finder() {
+  const model = await fetch("/model/pages/detect");
+  if (!model.ok) throw new Error("Missing: detect");
+  return ort.InferenceSession.create(new Uint8Array(await model.arrayBuffer()), { executionProviders: ["wasm"], graphOptimizationLevel: "all", logSeverityLevel: 3, enableCpuMemArena: false, enableMemPattern: false });
 }
 
 const canvas = (w, h) => new OffscreenCanvas(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)));
@@ -117,6 +123,7 @@ function cut(page) {
 }
 
 async function findBubbles(page) {
+  detect ??= await finder();
   const W = page.width, H = page.height, found = [], cuts = cut(page), side = cuts.length > 1 ? 2 : 1;
   for (let n = 0; n < cuts.length; n += side) {
     const pair = cuts.slice(n, n + side), w = DETECT / pair.length, g = scratch(DETECT, DETECT);
@@ -462,11 +469,11 @@ function caption(text, sure, even) {
 }
 
 /** Finds and reads a page's texts. `report`: how far it is, 0..0.6 of the whole page's work. */
-async function readPage(bytes, report) {
+async function readPage(bytes, report, given) {
   const started = performance.now(), ms = {};
   const lap = (k) => { ms[k] = Math.round(performance.now() - started - Object.values(ms).reduce((a, b) => a + b, 0)); };
   const page = await createImageBitmap(new Blob([bytes]));
-  const found = await findBubbles(page);
+  const found = given?.found ?? (await findBubbles(page));
   lap("find");
   report(0.2);
   const regions = found.filter((f) => f.kind !== BUBBLE), bubbles = found.filter((f) => f.kind === BUBBLE);
@@ -584,20 +591,38 @@ async function drawPage(bytes, texts, out) {
 }
 
 /** One thing at a time on this thread; while High quality writes outside of it, other pages go on. */
-let busy = Promise.resolve();
-function inTurn(work) {
-  const done = busy.then(work);
-  busy = done.catch(() => {});
+const queue = [];
+let busy = false;
+/** `soon`: before what only waits to be read. A page that is as good as done goes first. */
+function inTurn(work, soon = false) {
+  const done = new Promise((ok, no) => {
+    const job = { soon, run: async () => work() };
+    job.go = () => job.run().then(ok, no);
+    const at = soon ? queue.findIndex((j) => !j.soon) : -1;
+    queue.splice(at < 0 ? queue.length : at, 0, job);
+  });
+  void turns();
   return done;
+}
+async function turns() {
+  if (busy) return;
+  busy = true;
+  // High quality writes on the same strong cores: side by side, finding a page's bubbles took 7 to 25 s
+  // instead of 3, and it lost time too. So it waits meanwhile.
+  const hold = mt.outside;
+  if (hold) postMessage({ busy: true });
+  while (queue.length) await queue.shift().go();
+  busy = false;
+  if (hold) postMessage({ busy: false });
 }
 
 /** Pages read, by key: the second translator doesn't read them again. Texts only, no pictures. */
 const read_ = new Map();
 const KEEP_READ = 24;
-function readOnce(key, bytes, report) {
+function readOnce(key, bytes, report, found) {
   let r = key && read_.get(key);
   if (!r) {
-    r = inTurn(() => readPage(bytes, report));
+    r = inTurn(() => readPage(bytes, report, found));
     if (key) {
       read_.set(key, r);
       r.catch(() => read_.delete(key));
@@ -607,8 +632,10 @@ function readOnce(key, bytes, report) {
   return r;
 }
 
-async function translatePage({ page: bytes, key, high = mt.high, id }, report) {
-  const got = await readOnce(key, bytes, report), ms = { ...got.ms };
+/** `found`: what BubbleFinder.kt found on the page, and in how long. */
+async function translatePage({ page: bytes, key, high = mt.high, id, found }, report) {
+  const got = await readOnce(key, bytes, report, found), ms = { ...got.ms };
+  if (found) ms.find = found.ms;
   if (!got.texts.length || high === null) return { page: null, bubbles: [], ms };
   const texts = structuredClone(got.texts); // lettering writes into them
   report(0.6);
@@ -618,7 +645,7 @@ async function translatePage({ page: bytes, key, high = mt.high, id }, report) {
   const out = await (high && mt.outside ? mt.translate(said, false, true, id) : inTurn(() => mt.translate(said, false, false)));
   lap("translate");
   report(0.93);
-  const done = await inTurn(() => drawPage(bytes, texts, out));
+  const done = await inTurn(() => drawPage(bytes, texts, out), true);
   lap("draw");
   return { ...done, ms };
 }

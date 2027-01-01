@@ -78,6 +78,8 @@ object ReaderNative {
   fun translateDelete(name: String) { answer(translate(ask("delete").put("name", name).toString())) }
 
   fun translateStop() { translate(ask("stop").toString()) }
+  /** High quality waits while `on` (translate_llm.rs `hold`). */
+  fun translateHold(on: Boolean) { translate(ask("hold").put("on", on).toString()) }
 
   fun assetOrNull(path: String): ByteArray? = asset(path)
 

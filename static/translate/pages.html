@@ -10,6 +10,7 @@
   const pages = new Map();
   let next = 1;
   worker.onmessage = ({ data }) => {
+    if (data.busy !== undefined) return host.busy(data.busy);
     if (data.progress !== undefined) return host.progress(pages.get(data.id) ?? 0, Math.round(data.progress * 100));
     waiting.get(data.id)?.(data); waiting.delete(data.id);
   };
@@ -41,9 +42,9 @@
         const [model, lex, ...vocabs] = await Promise.all(["model", "lex", ...s.vocabs].map((n) => file(at + n)));
         steps.push({ from: s.from, to: s.to, model, lex, vocabs });
       }
-      const [detect, lines, read] = await Promise.all(["detect", "lines", plan.read].map((n) => file("/model/pages/" + n)));
+      const [lines, read] = await Promise.all(["lines", plan.read].map((n) => file("/model/pages/" + n)));
       const letters = await (await fetch(`/translate/letters-${plan.read}.json`)).json();
-      await ask({ load: { detect, lines, read, letters, from: plan.from, to: plan.to, title: plan.title, steps: [...steps, ...outer] } }, [detect, lines, read, ...move]);
+      await ask({ load: { lines, read, letters, from: plan.from, to: plan.to, title: plan.title, steps: [...steps, ...outer] } }, [lines, read, ...move]);
       host.ready();
     } catch (e) {
       host.broken(String(e?.message ?? e));
@@ -54,12 +55,13 @@
   /** From the app, for the worker's page `id`: `{ texts }` or `{ error }`. */
   const answer = (id, r) => outside?.postMessage({ id, ...r });
 
-  /** `key` names the page: both translators work from one reading of it. `high` null: only reads it. */
-  async function translate(id, key, high) {
+  /** `key` names the page: both translators work from one reading of it. `high` null: only reads it.
+   *  `found`: its bubbles, if the app found them. */
+  async function translate(id, key, high, found) {
     try {
       const page = await file("/page/" + id);
       pages.set(next, id);
-      const r = await ask({ page, key, high }, [page]);
+      const r = await ask({ page, key, high, found }, [page]);
       if (!r.page) return host.done(id, "", JSON.stringify(r.ms));
       const reader = new FileReader();
       reader.onload = () => host.done(id, reader.result.slice(reader.result.indexOf(",") + 1), JSON.stringify(r.ms));

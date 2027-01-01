@@ -8,7 +8,7 @@ use anyhow::{Context, Result, anyhow, ensure};
 use std::ffi::CStr;
 use std::ffi::{CString, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
@@ -243,6 +243,10 @@ fn work(line: mpsc::Receiver<Asked>) {
         if places.iter().all(Option::is_none) {
             continue;
         }
+        if held() {
+            std::thread::sleep(Duration::from_millis(10));
+            continue;
+        }
         let left = unsafe { (e.step)(e.handle, on_text, on_end, (&raw mut places).cast()) };
         if left < 0 {
             for a in places.iter_mut().filter_map(Option::take) {
@@ -326,6 +330,9 @@ pub fn language(code: &str) -> Option<&'static str> {
 /// than one by one; more would make the first one wait longer.
 const TOGETHER: usize = 1200;
 
+/// Requests so far.
+pub static ASKED: AtomicU32 = AtomicU32::new(0);
+
 /// One job: its texts go out several at a time, a line each, and come back a line each.
 pub struct Job<'a> {
     pub dir: &'a Path,
@@ -386,6 +393,7 @@ impl Job<'_> {
         Ok(out)
     }
 
+    /// `ASKED` counts the requests, for the log: lines that come back merged are asked for again.
     fn group(&self, name: &str, which: &[usize], out: &mut Vec<(usize, Option<String>)>, on_line: &Mutex<OnLine>) -> Result<()> {
         let lines: Vec<String> = which.iter().map(|&i| shorten_shouts(&self.texts[i].replace(['\r', '\n'], " "))).collect();
         let text = lines.join("\n");
@@ -402,6 +410,7 @@ impl Job<'_> {
         request.push_str(&format!("Translate the following text into {name}. Note that you {only} the translated result without any additional explanation**:\n\n{text}"));
         // No real translation is longer than about three times its source.
         let tokens: usize = text.chars().map(|c| if is_cjk(c) { 3 } else { 1 }).sum::<usize>() / 3;
+        ASKED.fetch_add(1, Ordering::Relaxed);
         let answer = ask(self.dir, &request, tokens * 3 + 40, self.together, &mut |n, line| {
             if n < which.len() {
                 (on_line.lock().unwrap_or_else(|e| e.into_inner()))(which[n], line)
@@ -554,6 +563,20 @@ fn ask(dir: &Path, request: &str, max: usize, together: usize, on_line: &mut dyn
     Err(anyhow!("stopped"))
 }
 
+/// Since when the engine waits for something else that needs the strong cores.
+static HELD: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+/// Longer than that is a mistake (the page that asked for it is gone): on it goes.
+const HOLD_AT_MOST: Duration = Duration::from_secs(20);
+
+/// The engine waits between two tokens while `on`: pages being read or drawn (manga-worker.js).
+pub fn hold(on: bool) {
+    *HELD.lock().unwrap_or_else(|e| e.into_inner()) = on.then(std::time::Instant::now);
+}
+
+fn held() -> bool {
+    HELD.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|t| t.elapsed() < HOLD_AT_MOST)
+}
+
 /// Stops what's being written now.
 pub fn stop() {
     STOP.fetch_add(1, Ordering::Relaxed);
@@ -629,6 +652,14 @@ mod tests {
         assert_eq!(strong(&[871, 871, 871, 871, 871, 871, 1024, 1024], 8), 4); // 8 Elite
         assert_eq!(strong(&[], 8), 4); // it doesn't say
         assert_eq!(strong(&[1024], 1), 2);
+    }
+
+    #[test]
+    fn waits_only_while_held() {
+        hold(true);
+        assert!(held());
+        hold(false);
+        assert!(!held());
     }
 
     #[test]

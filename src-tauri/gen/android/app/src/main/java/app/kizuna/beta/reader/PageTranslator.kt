@@ -2,8 +2,10 @@ package app.kizuna.beta.reader
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.util.Base64
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
@@ -11,20 +13,26 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /**
  * Translates page files: a WebView nobody sees runs the app's own translator
@@ -51,20 +59,55 @@ class PageTranslator(private val context: Context, private val title: String, pr
   private val jobs = ConcurrentHashMap<Int, Job>()
   private var number = 0
 
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+  private val finder = BubbleFinder(File(context.dataDir, "translate/pages/detect"))
+  private val oneByOne = Dispatchers.IO.limitedParallelism(1)
+  /** The bubbles of the latest pages, found or being looked for. */
+  private val finds = object : LinkedHashMap<String, Deferred<String>>() {
+    override fun removeEldestEntry(eldest: Map.Entry<String, Deferred<String>>) = size > KEEP_FINDS
+  }
+  /** Pages sent to be read before their turn. */
+  private val reading = mutableSetOf<String>()
+
+  /** As JSON for the worker; "null" has it look itself. */
+  private fun find(page: File) = finds.getOrPut(page.path) {
+    scope.async(oneByOne) {
+      runCatching { finder.find(page) }.onFailure { log("finding bubbles: $it") }.getOrNull() ?: "null"
+    }
+  }
+
+  /** Has the bubbles of pages found that come up later: most of the wait is over when it's their turn. */
+  fun lookAhead(paths: List<String>, from: String, to: String, high: Boolean) {
+    scope.launch {
+      for (path in paths) if (path !in finds && kept(withContext(Dispatchers.IO) { File(folder, name(File(path), from, if (high) "$to+" else to)) }) == null) find(File(path))
+    }
+  }
+
   /** The file to show for the page at [path], or null when it has nothing to translate. */
   /** `high`: this page by High quality; `both`: the small translator is wanted beside it. */
   suspend fun translate(path: String, from: String, to: String, high: Boolean, both: Boolean): String? {
     val source = File(path)
     val kept = withContext(Dispatchers.IO) { File(folder, name(source, from, if (high) "$to+" else to)) }
     kept(kept)?.let { return it.ifEmpty { null } }
+    // Once, whoever asks, and to its end even if the chapter is left: it's most likely the next one's.
+    return underWay.getOrPut(kept.path) {
+      scope.async { make(source, kept, from, to, high, both) }.also { job -> job.invokeOnCompletion { main.post { underWay.remove(kept.path, job) } } }
+    }.await()
+  }
+
+  private val underWay = HashMap<String, Deferred<String?>>()
+
+  private suspend fun make(source: File, kept: File, from: String, to: String, high: Boolean, both: Boolean): String? {
     return turns.getValue(high).withPermit {
-      kept(kept)?.let { return it.ifEmpty { null } } // the page ahead was this one
+      kept(kept)?.let { return@withPermit it.ifEmpty { null } }
+      val bubbles = find(source)
       starting.withLock { start(from, to, high || both, both) }
+      val found = bubbles.await()
       val job = Job(source, high, CompletableDeferred())
       val id = ++number
       jobs[id] = job
       val bytes = try {
-        web?.evaluateJavascript("translate($id, ${JSONObject.quote(source.path)}, $high)", null) ?: throw ReaderException("closed")
+        web?.evaluateJavascript("translate($id, ${JSONObject.quote(source.path)}, $high, $found)", null) ?: throw ReaderException("closed")
         job.result.await()
       } finally {
         jobs.remove(id)
@@ -80,14 +123,20 @@ class PageTranslator(private val context: Context, private val title: String, pr
     }
   }
 
+  /** The phone is hot enough to slow down: no more work than what's being read. */
+  fun hot() = Build.VERSION.SDK_INT >= 29 && context.getSystemService(PowerManager::class.java).currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE
+
   /** Has a page read while High quality writes another, so that its turn is shorter. */
   fun readAhead(path: String) {
-    if (web == null || !ready.isCompleted) return
-    val id = ++number
-    val job = Job(File(path), false, CompletableDeferred())
-    jobs[id] = job
-    job.result.invokeOnCompletion { jobs.remove(id) }
-    web?.evaluateJavascript("translate($id, ${JSONObject.quote(path)}, null)", null)
+    if (web == null || !ready.isCompleted || !reading.add(path)) return
+    scope.launch {
+      val found = find(File(path)).await()
+      val id = ++number
+      val job = Job(File(path), false, CompletableDeferred())
+      jobs[id] = job
+      job.result.invokeOnCompletion { jobs.remove(id) }
+      web?.evaluateJavascript("translate($id, ${JSONObject.quote(path)}, null, $found)", null) ?: jobs.remove(id)
+    }
   }
 
   private suspend fun kept(f: File): String? = withContext(Dispatchers.IO) {
@@ -165,10 +214,18 @@ class PageTranslator(private val context: Context, private val title: String, pr
 
   /** Frees its memory; the next page starts it again. */
   fun close() {
-    if (pair.endsWith("true")) thread { ReaderNative.translateStop() }
+    if (pair.endsWith("true")) thread {
+      ReaderNative.translateStop()
+      ReaderNative.translateHold(false)
+    }
     fail("closed")
     web?.destroy()
     web = null
+    scope.coroutineContext.cancelChildren()
+    finds.clear()
+    underWay.clear()
+    reading.clear()
+    thread { finder.close() }
     pair = ""
   }
 
@@ -192,6 +249,8 @@ class PageTranslator(private val context: Context, private val title: String, pr
       }
     }
     @JavascriptInterface fun progress(id: Int, percent: Int) { main.post { jobs[id]?.let { onProgress(it.file.path, it.high, percent) } } }
+    /** The worker reads or draws a page: High quality leaves it the processor. */
+    @JavascriptInterface fun busy(on: Boolean) { runCatching { ReaderNative.translateHold(on) } }
     @JavascriptInterface fun ready() { main.post { ready.complete(Unit) } }
     @JavascriptInterface fun broken(why: String) { main.post { fail(why); close() } }
     @JavascriptInterface fun failed(id: Int, why: String) { main.post { jobs[id]?.result?.completeExceptionally(ReaderException(why)) } }
@@ -209,7 +268,8 @@ class PageTranslator(private val context: Context, private val title: String, pr
     const val SEVERAL = 4
     private const val HOST = "https://pages.kizuna.invalid"
     /** Pages kept; raise [VERSION] when the translator changes what it draws. */
-    private const val KEEP = 300
-    private const val VERSION = 1
+    private const val KEEP = 500
+    private const val VERSION = 2
+    private const val KEEP_FINDS = 40
   }
 }

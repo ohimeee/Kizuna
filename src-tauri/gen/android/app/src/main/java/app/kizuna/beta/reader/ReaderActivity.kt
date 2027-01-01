@@ -173,12 +173,14 @@ class ReaderActivity : ComponentActivity() {
   }
 
   override fun onStop() {
+    controller?.inFront = false
     if (stoppedAt == 0L) stoppedAt = SystemClock.elapsedRealtime()
     super.onStop()
   }
 
   override fun onStart() {
     super.onStart()
+    controller?.inFront = true
     if (lockDue()) close("locked")
     stoppedAt = 0
   }

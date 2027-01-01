@@ -112,6 +112,9 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.12.4")
     // Must match the rustls-platform-verifier-android version in src-tauri/Cargo.lock.
     implementation("org.rustls:rustls-platform-verifier:0.2.0")
+    // Finds speech bubbles for the page translator (BubbleFinder.kt). MIT. Not newer without a look inside:
+    // 1.32 (at least) sends telemetry to Microsoft; 1.22 to 1.26 have none.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.4")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.0")

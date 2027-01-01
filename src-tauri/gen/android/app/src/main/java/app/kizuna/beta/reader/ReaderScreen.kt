@@ -546,7 +546,7 @@ private fun BottomBar(c: ReaderController, session: ReaderSession, ch: LoadedCha
       .navigationBarsPadding().padding(horizontal = 12.dp, vertical = 4.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    Text("${c.current + 1} / ${ch.pages.size}${if (c.translating) " · Translating · ${c.translatingBy} ${c.translatingPercent}%" else ""}", color = Ink, fontSize = 13.sp)
+    Text("${c.current + 1} / ${ch.pages.size}${if (session.translateTo.isNotEmpty()) " · ${c.translatedPercent}% of chapter translated" else ""}", color = Ink, fontSize = 13.sp)
     if (ch.pages.size > 1) {
       // Right to left: the slider runs the way the pages do.
       CompositionLocalProvider(LocalLayoutDirection provides if (session.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
